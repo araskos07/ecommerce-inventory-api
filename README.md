@@ -221,6 +221,8 @@ The repository contains a [`render.yaml`](render.yaml) blueprint. On [Render](ht
 
 On the free plan the app sleeps after 15 idle minutes (the next visit wakes it in about a minute), the free database expires after 30 days, and uploaded product photos do not survive a redeploy.
 
+Renewing the free database takes two minutes, because the demo data is created by the app itself on an empty database: in the Render dashboard delete `depotly-db`, open the Blueprint and click **Manual sync** (it creates a new free database with the same name), then **Manual Deploy** the web service. The app runs the migrations and loads the demo shop again.
+
 ### Configuration
 
 | Variable | Default | Purpose |
@@ -284,15 +286,14 @@ Set `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` to write the same information as JSO
 ```
 
 - **Unit tests** for the stock rules (no negative stock, every change logged), user creation (password hashing, email normalisation, duplicate checks), the sign-in throttle, the password policy, the rate limiter, device detection and the demo-account guard
-- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, the public health check, the sign-in throttle, ending sessions on one or every device, the sign-in history, the password policy, security headers, and validation errors (32 tests in total)
+- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, the public health check, the sign-in throttle, ending sessions on one or every device, the sign-in history, the password policy, security headers, and validation errors (33 tests in total, including the PostgreSQL test below)
 
-The tests use an in-memory H2 database, so they run anywhere, including GitHub Actions on every push.
+Most tests use an in-memory H2 database, so they run anywhere in seconds. `PostgresIntegrationTests` starts a real PostgreSQL 17 in Docker with **Testcontainers**, runs every Flyway migration, lets Hibernate validate each entity against the resulting schema and loads the full demo shop through the services, so the production database path is tested too. It runs on GitHub Actions on every push and is skipped on machines without Docker.
 
 ## Roadmap
 
 - Flutter mobile app for warehouse staff (scan, count, receive goods) on top of the same API
 - Email or Slack delivery for notifications
-- Testcontainers for integration tests against real PostgreSQL
 
 ## Author
 

@@ -17,3 +17,7 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # The project targets the Java 21 LTS; a jump to a new Java version is a deliberate decision, not a routine update
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]

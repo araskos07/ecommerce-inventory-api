@@ -31,13 +31,19 @@ import java.util.List;
 
 /**
  * Stateless security: every API call carries a JWT in the Authorization header.
- * The token holds the user's role; the role is turned into its permissions on every request,
- * so changing what a role may do needs no new tokens.
+ * The token only proves who is calling. Their role is read from the database on every request,
+ * so a role change or a deactivated account takes effect immediately, not when the token expires.
  */
 @Configuration
 @EnableMethodSecurity
 @EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
+
+    private final com.araskos.ecommerce.user.UserRepository userRepository;
+
+    public SecurityConfig(com.araskos.ecommerce.user.UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -67,22 +73,21 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** Turns the "roles" claim (e.g. WAREHOUSE) into ROLE_WAREHOUSE plus every permission of that role. */
+    /**
+     * Looks the caller up and grants ROLE_X plus every permission of their current role.
+     * Deactivated accounts and customers are refused with 401 even if their token has not expired.
+     */
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            Role role = userRepository.findByIdAndDeletedAtIsNull(Long.valueOf(jwt.getSubject()))
+                    .map(com.araskos.ecommerce.user.User::getRole)
+                    .filter(Role::isStaff)
+                    .orElseThrow(() -> new org.springframework.security.authentication.DisabledException(
+                            "This account is no longer active"));
             List<GrantedAuthority> authorities = new ArrayList<>();
-            List<String> roles = jwt.getClaimAsStringList("roles");
-            for (String name : roles == null ? List.<String>of() : roles) {
-                Role role;
-                try {
-                    role = Role.valueOf(name);
-                } catch (IllegalArgumentException unknown) {
-                    continue;
-                }
-                authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
-                role.permissions().forEach(p -> authorities.add(new SimpleGrantedAuthority(p.name())));
-            }
+            authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
+            role.permissions().forEach(p -> authorities.add(new SimpleGrantedAuthority(p.name())));
             return authorities;
         });
         return converter;

@@ -200,6 +200,33 @@ class ApiIntegrationTests {
     }
 
     @Test
+    void roleChangesAndDeactivationTakeEffectImmediately() throws Exception {
+        long salesId = id(body(call(sales, get("/api/auth/me")).andExpect(status().isOk())), "$.user.id");
+        call(sales, get("/api/customers")).andExpect(status().isOk());
+        // Demoted to warehouse: the same token loses access to customers at once
+        call(owner, put("/api/staff/" + salesId + "/role", "{\"role\":\"WAREHOUSE\"}")).andExpect(status().isOk());
+        call(sales, get("/api/customers")).andExpect(status().isForbidden());
+        call(sales, get("/api/stock")).andExpect(status().isOk());
+        // Deactivated: the token stops working altogether
+        call(owner, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/staff/" + salesId))
+                .andExpect(status().isNoContent());
+        call(sales, get("/api/stock")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void anOrderWithAPendingCancellationCannotBeShipped() throws Exception {
+        long productId = productWithStock(5);
+        long customerId = id(body(call(sales, post("/api/customers",
+                "{\"firstName\":\"Ship\",\"lastName\":\"Test\",\"email\":\"ship-%s@test.local\"}".formatted(UUID.randomUUID())))
+                .andExpect(status().isCreated())), "$.id");
+        long orderId = id(body(call(sales, post("/api/orders",
+                "{\"customerId\":%d,\"items\":[{\"productId\":%d,\"quantity\":1}]}".formatted(customerId, productId)))
+                .andExpect(status().isCreated())), "$.id");
+        call(sales, post("/api/orders/" + orderId + "/cancel", "{}")).andExpect(jsonPath("$.approval.status").value("PENDING"));
+        call(warehouse, post("/api/orders/" + orderId + "/complete", "{}")).andExpect(status().isConflict());
+    }
+
+    @Test
     void ownerCannotRemoveTheLastOwner() throws Exception {
         String list = body(call(owner, get("/api/staff")).andExpect(status().isOk()));
         assertThat((java.util.List<?>) JsonPath.read(list, "$[?(@.role == 'OWNER')]")).isNotEmpty();

@@ -11,66 +11,77 @@
 
   // ---------- Formatting ----------
 
+  const { t } = window.I18N;
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const moneyFmt = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
-  const money = (v) => moneyFmt.format(Number(v ?? 0));
+  // Formatters follow the chosen language (dates, decimal separators); prices stay in euro
+  const fmt = {};
+  function buildFormats() {
+    const loc = I18N.locale;
+    fmt.money = new Intl.NumberFormat(loc, { style: 'currency', currency: 'EUR' });
+    fmt.compact = new Intl.NumberFormat(loc, { style: 'currency', currency: 'EUR', notation: 'compact', maximumFractionDigits: 1 });
+    fmt.round = new Intl.NumberFormat(loc, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+    fmt.date = new Intl.DateTimeFormat(loc, { day: '2-digit', month: 'short', year: 'numeric' });
+    fmt.dateTime = new Intl.DateTimeFormat(loc, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  buildFormats();
+  const money = (v) => fmt.money.format(Number(v ?? 0));
+  // Large amounts in short form (€37.7k, 37,7 tys. €, 37,7 B €…), written the way the chosen language writes them
   const moneyShort = (v) => {
     const n = Number(v ?? 0);
-    return n >= 10000 ? '€' + (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k' : money(n);
+    return n >= 10000 ? fmt.compact.format(n) : money(n);
   };
-  const dateFmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  const dateTimeFmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const date = (v) => (v ? dateFmt.format(new Date(v)) : '—');
-  const dateTime = (v) => (v ? dateTimeFmt.format(new Date(v)) : '—');
+  const moneyRound = (v) => fmt.round.format(Number(v ?? 0));
+  const date = (v) => (v ? fmt.date.format(new Date(v)) : '—');
+  const dateTime = (v) => (v ? fmt.dateTime.format(new Date(v)) : '—');
   const ago = (v) => {
-    if (!v) return 'never';
+    if (!v) return t('never');
     const mins = Math.round((Date.now() - new Date(v).getTime()) / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return `${mins} min ago`;
+    if (mins < 1) return t('just now');
+    if (mins < 60) return t('{n} min ago', { n: mins });
     const h = Math.round(mins / 60);
-    if (h < 24) return `${h} h ago`;
+    if (h < 24) return t('{n} h ago', { n: h });
     const d = Math.round(h / 24);
-    return d < 30 ? `${d} d ago` : date(v);
+    return d < 30 ? t('{n} d ago', { n: d }) : date(v);
   };
   const today = () => new Date().toISOString().slice(0, 10);
   const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const plural = (n, noun) => I18N.n(n, noun);
 
   const I = {
-    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
-    edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
-    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
-    x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-    check: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>',
-    alert: '<svg viewBox="0 0 24 24"><path d="M12 8v5M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
-    clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg>',
-    sub: '<svg viewBox="0 0 24 24"><path d="M6 4v9a3 3 0 0 0 3 3h9M14 12l4 4-4 4"/></svg>',
-    key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg>',
-    shield: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
-    login: '<svg viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4"/></svg>',
-    logout: '<svg viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 16l4-4-4-4M18 12H8"/></svg>',
-    user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
-    moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>',
-    keyboard: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
-    print: '<svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>',
-    download: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
-    truck: '<svg viewBox="0 0 24 24"><path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>',
-    page: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
-    dashboard: '<svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zm10 7h6v-9h-6zM4 20h6v-4H4zm10-11h6V4h-6z"/></svg>',
-    orders: '<svg viewBox="0 0 24 24"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zm-2 4h16M9 11h6"/></svg>',
-    customers: '<svg viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/></svg>',
-    products: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>',
-    stock: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
-    purchases: '<svg viewBox="0 0 24 24"><path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>',
-    categories: '<svg viewBox="0 0 24 24"><path d="M4 5h6v6H4zM14 13h6v6h-6zM7 11v5h7"/></svg>',
-    reports: '<svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-7"/></svg>',
-    approvals: '<svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg>',
-    console: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>',
-    team: '<svg viewBox="0 0 24 24"><path d="M12 6v3M12 9H6v3M12 9h6v3"/><rect x="9" y="3" width="6" height="3" rx="1"/><rect x="3" y="12" width="6" height="4" rx="1"/><rect x="15" y="12" width="6" height="4" rx="1"/></svg>',
-    rules: '<svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
-    audit: '<svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/></svg>',
+    plus: `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
+    search: `<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
+    edit: `<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`,
+    x: `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+    check: `<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>`,
+    alert: `<svg viewBox="0 0 24 24"><path d="M12 8v5M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>`,
+    clock: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+    info: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg>`,
+    sub: `<svg viewBox="0 0 24 24"><path d="M6 4v9a3 3 0 0 0 3 3h9M14 12l4 4-4 4"/></svg>`,
+    key: `<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg>`,
+    shield: `<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>`,
+    login: `<svg viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4"/></svg>`,
+    logout: `<svg viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 16l4-4-4-4M18 12H8"/></svg>`,
+    user: `<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>`,
+    moon: `<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>`,
+    keyboard: `<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>`,
+    print: `<svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>`,
+    download: `<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>`,
+    truck: `<svg viewBox="0 0 24 24"><path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>`,
+    page: `<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
+    dashboard: `<svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zm10 7h6v-9h-6zM4 20h6v-4H4zm10-11h6V4h-6z"/></svg>`,
+    orders: `<svg viewBox="0 0 24 24"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zm-2 4h16M9 11h6"/></svg>`,
+    customers: `<svg viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/></svg>`,
+    products: `<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>`,
+    stock: `<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>`,
+    purchases: `<svg viewBox="0 0 24 24"><path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>`,
+    categories: `<svg viewBox="0 0 24 24"><path d="M4 5h6v6H4zM14 13h6v6h-6zM7 11v5h7"/></svg>`,
+    reports: `<svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-7"/></svg>`,
+    approvals: `<svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg>`,
+    console: `<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>`,
+    team: `<svg viewBox="0 0 24 24"><path d="M12 6v3M12 9H6v3M12 9h6v3"/><rect x="9" y="3" width="6" height="3" rx="1"/><rect x="3" y="12" width="6" height="4" rx="1"/><rect x="15" y="12" width="6" height="4" rx="1"/></svg>`,
+    rules: `<svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>`,
+    audit: `<svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/></svg>`,
   };
 
   // ---------- Theme ----------
@@ -81,6 +92,35 @@
   }
   const toggleTheme = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   $('#theme-btn').addEventListener('click', toggleTheme);
+
+  // ---------- Language ----------
+  // English, Polish, Turkish, German and Spanish. The choice is remembered in the browser.
+
+  /** Fills the fixed parts of index.html: data-i18n sets the text, data-i18n-attr="placeholder" etc. an attribute. */
+  function localizeStatic() {
+    document.documentElement.lang = I18N.lang;
+    $$('[data-i18n]').forEach((el) => {
+      const key = el.dataset.i18nKey || (el.dataset.i18nKey = el.dataset.i18n);
+      if (el.dataset.i18nAttr) el.setAttribute(el.dataset.i18nAttr, t(key)); else el.textContent = t(key);
+      // Screen readers read aria-label: keep it in the same language as the visible text
+      const aria = el.dataset.i18nAria || (el.hasAttribute('aria-label') ? (el.dataset.i18nAria = el.getAttribute('aria-label')) : null);
+      if (aria) el.setAttribute('aria-label', t(aria));
+    });
+  }
+  const langPicker = () => `<select data-lang-picker aria-label="${t('Language')}" style="width:auto">${I18N.LANGS.map((l) => `<option value="${l.code}" ${l.code === I18N.lang ? 'selected' : ''}>${l.label}</option>`).join('')}</select>`;
+  const mountLangPicker = (root) => root.querySelector('[data-lang-picker]')?.addEventListener('change', (e) => setLanguage(e.target.value));
+
+  function setLanguage(code) {
+    I18N.set(code);
+    buildFormats();
+    localizeStatic();
+    if (!session.user) { showLogin(); return; }
+    paintUser();
+    space = '';
+    route();
+    toast(t('Language changed'));
+  }
+  localizeStatic();
 
   // ---------- API & session ----------
 
@@ -109,23 +149,29 @@
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (res.status === 401 && !url.startsWith('/api/auth/login')) {
       session.token = null;
-      showLogin('Your session has ended. Please sign in again.');
-      throw new ApiError('Signed out', 401);
+      showLogin(t('Your session has ended. Please sign in again.'));
+      const expired = new ApiError('Signed out', 401);
+      expired.silent = true; // the sign-in page already explains it
+      throw expired;
     }
-    if (res.status === 403) throw new ApiError('Your role does not allow this action.', 403);
-    if (!res.ok) throw new ApiError(data?.detail || `Request failed (${res.status})`, res.status, data?.errors);
+    if (res.status === 403) throw new ApiError(t('Your role does not allow this action.'), 403);
+    if (!res.ok) {
+      // Server messages are in English; known ones are shown in the chosen language
+      const fields = Object.fromEntries(Object.entries(data?.errors || {}).map(([k, v]) => [k, I18N.server(v)]));
+      throw new ApiError(data?.detail ? I18N.server(data.detail) : t('Request failed ({n})', { n: res.status }), res.status, fields);
+    }
     return data;
   }
   const get = (url) => api('GET', url);
 
   async function download(url, fallbackName) {
     const res = await fetch(url, { headers: { Authorization: 'Bearer ' + session.token } });
-    if (!res.ok) { toast('Export failed', 'error'); return; }
+    if (!res.ok) { toast(t('Export failed'), 'error'); return; }
     const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
     const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    toast(`${name} downloaded`);
+    toast(t('{name} downloaded', { name }));
   }
 
   async function rules() {
@@ -138,7 +184,7 @@
   function toast(message, type = 'ok') {
     const el = document.createElement('div');
     el.className = 'toast ' + type;
-    el.innerHTML = (type === 'error' ? I.alert : type === 'wait' ? I.clock : I.check) + `<span>${esc(message)}</span>`;
+    el.innerHTML = (type === 'error' ? I.alert : type === 'wait' ? I.clock : I.check) + `<span>${esc(t(message))}</span>`;
     $('#toasts').appendChild(el);
     setTimeout(() => el.remove(), type === 'ok' ? 3500 : 6500);
   }
@@ -153,7 +199,7 @@
       lastFocus = document.activeElement;
       drawer.dirty = false;
       $('#drawer-discard').hidden = true;
-      $('#drawer-title').textContent = title;
+      $('#drawer-title').textContent = t(title);
       $('#drawer-tools').innerHTML = opts.tools || '';
       const tabsEl = $('#drawer-tabs');
       const body = $('#drawer-body');
@@ -161,13 +207,13 @@
       backdrop.hidden = false;
       const show = async (tab) => {
         $$('button', tabsEl).forEach((b) => b.classList.toggle('on', b.dataset.tab === tab.id));
-        body.innerHTML = '<div class="skeleton"></div>';
+        body.innerHTML = `<div class="skeleton"></div>`;
         try { body.innerHTML = await tab.render(); body.scrollTop = 0; tab.mount?.(body); } catch (e) { body.innerHTML = `<p class="danger-text">${esc(e.message)}</p>`; }
       };
       if (opts.tabs?.length) {
         tabsEl.hidden = false;
-        tabsEl.innerHTML = opts.tabs.map((t) => `<button type="button" data-tab="${t.id}">${esc(t.label)}</button>`).join('');
-        $$('button', tabsEl).forEach((b) => b.onclick = () => { if (!drawer.guard(() => show(opts.tabs.find((t) => t.id === b.dataset.tab)))) return; });
+        tabsEl.innerHTML = opts.tabs.map((tb) => `<button type="button" data-tab="${tb.id}">${esc(t(tb.label))}</button>`).join('');
+        $$('button', tabsEl).forEach((b) => b.onclick = () => { drawer.guard(() => show(opts.tabs.find((tb) => tb.id === b.dataset.tab))); });
       } else {
         tabsEl.hidden = true;
       }
@@ -209,11 +255,11 @@
   // ---------- Forms ----------
 
   const field = (name, label, control, hint = '') => `
-    <div class="field" data-field="${name}"><label for="f-${name}">${esc(label)}</label>${control}${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
+    <div class="field" data-field="${name}"><label for="f-${name}">${esc(t(label))}</label>${control}${hint ? `<span class="hint">${t(hint)}</span>` : ''}</div>`;
   const input = (name, value = '', attrs = '') => `<input id="f-${name}" name="${name}" value="${esc(value)}" ${attrs}>`;
   const textarea = (name, value = '', attrs = '') => `<textarea id="f-${name}" name="${name}" ${attrs}>${esc(value)}</textarea>`;
   const select = (name, options, selected, attrs = '') => `<select id="f-${name}" name="${name}" ${attrs}>
-      ${options.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(selected ?? '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+      ${options.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(selected ?? '') ? 'selected' : ''}>${esc(o.raw ? o.label : t(o.label))}</option>`).join('')}</select>`;
 
   function formValues(form) {
     const out = {};
@@ -251,8 +297,8 @@
         clearErrors(form);
         await handler(formValues(form));
       } catch (err) {
-        if (err instanceof ApiError) { if (err.status !== 401) showErrors(form, err); }
-        else { console.error(err); toast('Something went wrong. Check the server log.', 'error'); }
+        if (err instanceof ApiError) { if (!err.silent) showErrors(form, err); }
+        else { console.error(err); toast(t('Something went wrong. Check the server log.'), 'error'); }
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -263,7 +309,7 @@
 
   function confirmInline(container, message, actionLabel, onConfirm) {
     container.innerHTML = `<div class="confirm"><p>${esc(message)}</p>
-      <div class="actions"><button type="button" class="btn btn-sm btn-danger" data-yes>${esc(actionLabel)}</button><button type="button" class="btn btn-sm" data-no>Cancel</button></div></div>`;
+      <div class="actions"><button type="button" class="btn btn-sm btn-danger" data-yes>${esc(t(actionLabel))}</button><button type="button" class="btn btn-sm" data-no>${t('Cancel')}</button></div></div>`;
     container.querySelector('[data-no]').onclick = () => { container.innerHTML = ''; };
     container.querySelector('[data-yes]').onclick = async (e) => {
       e.target.disabled = true;
@@ -275,22 +321,22 @@
   // ---------- Building blocks ----------
 
   const pageHead = (title, sub, actions = '', crumbs = '') => `
-    <header class="page-head"><div>${crumbs ? `<div class="crumbs">${crumbs}</div>` : ''}<h1>${esc(title)}</h1>${sub ? `<p>${sub}</p>` : ''}</div>
+    <header class="page-head"><div>${crumbs ? `<div class="crumbs">${esc(t(crumbs))}</div>` : ''}<h1>${esc(t(title))}</h1>${sub ? `<p>${t(sub)}</p>` : ''}</div>
       ${actions ? `<div class="actions">${actions}</div>` : ''}</header>`;
-  const loading = () => `<div class="grid-wrap" style="padding:14px;display:grid;gap:10px">${'<div class="skeleton"></div>'.repeat(8)}</div>`;
-  const empty = (title, text = '') => `<div class="empty"><strong>${esc(title)}</strong>${esc(text)}</div>`;
+  const loading = () => `<div class="grid-wrap" style="padding:14px;display:grid;gap:10px">${`<div class="skeleton"></div>`.repeat(8)}</div>`;
+  const empty = (title, text = '') => `<div class="empty"><strong>${esc(t(title))}</strong>${esc(t(text))}</div>`;
   const pill = (label, tone = '') => `<span class="pill ${tone}">${esc(label)}</span>`;
   const STATUS = {
     PENDING: ['Pending', 'warn'], COMPLETED: ['Shipped', 'ok'], CANCELLED: ['Cancelled', ''],
     RECEIVED: ['Received', 'ok'], PENDING_APPROVAL: ['Awaiting approval', 'warn'], REJECTED: ['Rejected', 'danger'], APPROVED: ['Approved', 'ok'],
   };
-  const statusPill = (s) => pill(...(STATUS[s] || [s, '']));
+  const statusPill = (s) => { const [l, c] = STATUS[s] || [s, '']; return pill(t(l), c); };
   const MOVES = { PURCHASE: ['Purchase', 'ok'], SALE: ['Sale', 'info'], SALE_CANCEL: ['Sale cancelled', ''], ADJUSTMENT: ['Adjustment', 'warn'] };
-  const movePill = (t) => pill(...(MOVES[t] || [t, '']));
+  const movePill = (m) => { const [l, c] = MOVES[m] || [m, '']; return pill(t(l), c); };
   const initials = (name) => (name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const avatar = (name, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
   const RANK = { OWNER: 3, MANAGER: 2, WAREHOUSE: 1, SALES: 1 };
-  const roleChip = (role, label) => `<span class="role-chip ${role === 'OWNER' ? 'owner' : ''}"><span class="rank" aria-hidden="true">${[1, 2, 3].map((n) => `<i class="${n <= (RANK[role] || 0) ? 'on' : ''}"></i>`).join('')}</span>${esc(label || role)}</span>`;
+  const roleChip = (role, label) => `<span class="role-chip ${role === 'OWNER' ? 'owner' : ''}"><span class="rank" aria-hidden="true">${[1, 2, 3].map((n) => `<i class="${n <= (RANK[role] || 0) ? 'on' : ''}"></i>`).join('')}</span>${esc(t(label || role))}</span>`;
   const { productImage } = window.StockroomArt;
   const thumb = (p) => `<span class="thumb">${productImage(p, { label: false })}</span>`;
   const cell = (title, sub) => `<div class="cell-title">${title}</div>${sub ? `<div class="cell-sub">${sub}</div>` : ''}`;
@@ -298,7 +344,7 @@
   function meter(qty, threshold) {
     const scale = Math.max(threshold * 4, qty, 10);
     const cls = qty === 0 ? 'low out' : qty <= threshold ? 'low' : '';
-    return `<div class="meter ${cls}" title="${qty} on hand, reorder at ${threshold}">
+    return `<div class="meter ${cls}" title="${esc(t('{q} on hand, reorder at {r}', { q: qty, r: threshold }))}">
       <div class="meter-track"><div class="meter-fill" style="width:${Math.min(100, (qty / scale) * 100)}%"></div><div class="meter-mark" style="left:${Math.min(100, (threshold / scale) * 100)}%"></div></div>
       <span class="meter-qty">${qty}</span></div>`;
   }
@@ -323,7 +369,7 @@
           const val = col?.value || ((r) => r[st.sort]);
           rows = [...rows].sort((a, b) => {
             const x = val(a), y = val(b);
-            const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'en', { numeric: true });
+            const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), I18N.locale, { numeric: true });
             return st.dir === 'desc' ? -r : r;
           });
         }
@@ -339,24 +385,24 @@
       const pageSelectable = selectable ? pageRows.filter(opts.canSelect) : [];
       const allOn = pageSelectable.length && pageSelectable.every((r) => selected.has(opts.key(r)));
       if (!pageRows.length) {
-        container.innerHTML = `<div class="grid-wrap">${empty(opts.emptyTitle || 'Nothing here', opts.emptyText || '')}</div>`;
+        container.innerHTML = `<div class="grid-wrap">${empty(opts.emptyTitle || t('Nothing here'), opts.emptyText || '')}</div>`;
         return;
       }
       container.innerHTML = `${selectable && selected.size ? `<div class="selection-bar">${opts.selectionBar(selected)}</div>` : ''}
         <div class="grid-wrap"><div class="scroll"><table>
-        <thead><tr>${selectable ? `<th class="check"><input type="checkbox" data-all ${allOn ? 'checked' : ''} aria-label="Select all on this page"></th>` : ''}
-          ${opts.columns.map((c) => `<th class="${c.cls || ''} ${sortableCol(c) ? 'sortable' : ''}" ${sortableCol(c) ? `data-sort="${c.key}" tabindex="0" aria-sort="${sortedNow(c) ? (dirNow === 'desc' ? 'descending' : 'ascending') : 'none'}"` : ''}>${esc(c.label)}${sortedNow(c) ? `<span class="arrow">${dirNow === 'desc' ? '↓' : '↑'}</span>` : ''}</th>`).join('')}</tr></thead>
+        <thead><tr>${selectable ? `<th class="check"><input type="checkbox" data-all ${allOn ? 'checked' : ''} aria-label="${t('Select all on this page')}"></th>` : ''}
+          ${opts.columns.map((c) => `<th class="${c.cls || ''} ${sortableCol(c) ? 'sortable' : ''}" ${sortableCol(c) ? `data-sort="${c.key}" tabindex="0" aria-sort="${sortedNow(c) ? (dirNow === 'desc' ? 'descending' : 'ascending') : 'none'}"` : ''}>${esc(t(c.label))}${sortedNow(c) ? `<span class="arrow">${dirNow === 'desc' ? '↓' : '↑'}</span>` : ''}</th>`).join('')}</tr></thead>
         <tbody>${pageRows.map((r) => {
           const k = opts.key ? opts.key(r) : '';
           const on = selected?.has(k);
           return `<tr data-key="${esc(k)}" class="${opts.onRow ? 'clickable' : ''} ${on ? 'selected' : ''}" ${opts.onRow ? 'tabindex="0"' : ''}>
-            ${selectable ? `<td class="check">${opts.canSelect(r) ? `<input type="checkbox" data-pick ${on ? 'checked' : ''} aria-label="Select row">` : ''}</td>` : ''}
+            ${selectable ? `<td class="check">${opts.canSelect(r) ? `<input type="checkbox" data-pick ${on ? 'checked' : ''} aria-label="${t('Select row')}">` : ''}</td>` : ''}
             ${opts.columns.map((c) => `<td class="${c.cls || ''}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`;
         }).join('')}</tbody>
-        ${opts.footer ? `<tfoot><tr>${selectable ? '<td></td>' : ''}${opts.footer(rows)}</tr></tfoot>` : ''}
+        ${opts.footer ? `<tfoot><tr>${selectable ? `<td></td>` : ''}${opts.footer(rows)}</tr></tfoot>` : ''}
         </table></div>
-        <div class="grid-foot"><span>${total ? `${(opts.server ? opts.server.page : st.page) * size + 1}–${(opts.server ? opts.server.page : st.page) * size + pageRows.length} of ${total}` : ''}${opts.footNote ? ` &nbsp; ${opts.footNote}` : ''}</span>
-          <div class="actions"><button class="btn btn-sm" data-prev>Previous</button><button class="btn btn-sm" data-next>Next</button></div></div></div>`;
+        <div class="grid-foot"><span>${total ? t('{a}–{b} of {n}', { a: (opts.server ? opts.server.page : st.page) * size + 1, b: (opts.server ? opts.server.page : st.page) * size + pageRows.length, n: total }) : ''}${opts.footNote ? ` &nbsp; ${opts.footNote}` : ''}</span>
+          <div class="actions"><button class="btn btn-sm" data-prev>${t('Previous')}</button><button class="btn btn-sm" data-next>${t('Next')}</button></div></div></div>`;
       const page = opts.server ? opts.server.page : st.page;
       const pages = opts.server ? opts.server.totalPages : Math.ceil(total / size);
       const prev = $('[data-prev]', container), next = $('[data-next]', container);
@@ -402,10 +448,10 @@
 
   function delta(now, before) {
     const a = Number(now), b = Number(before);
-    if (!b) return a ? '<span class="delta up">new</span>' : '';
+    if (!b) return a ? `<span class="delta up">${t('new')}</span>` : '';
     const pct = Math.round(((a - b) / b) * 100);
-    if (pct === 0) return '<span>flat vs. prior 30 d</span>';
-    return `<span class="delta ${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '+' : '−'}${Math.abs(pct)}%</span><span>vs. prior 30 d</span>`;
+    if (pct === 0) return `<span>${t('flat vs. prior 30 d')}</span>`;
+    return `<span class="delta ${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '+' : '−'}${Math.abs(pct)}%</span><span>${t('vs. prior 30 d')}</span>`;
   }
   function sparkline(values) {
     const w = 70, h = 18, max = Math.max(...values, 1);
@@ -413,24 +459,24 @@
     return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}"/></svg>`;
   }
   function barChart(points, { monthly = false } = {}) {
-    const w = 640, h = 190, padL = 42, padB = 20, padT = 16;
+    const w = 640, h = 190, padL = 58, padB = 20, padT = 16;
     const max = Math.max(...points.map((d) => Number(d.total)), 1);
     const step = max > 4000 ? 2000 : max > 1000 ? 500 : 250;
     const nice = Math.ceil(max / step) * step;
     const bw = (w - padL) / points.length;
     const y = (v) => padT + (h - padT - padB) * (1 - v / nice);
     const grid_ = [0, 0.5, 1].map((f) => `<line class="grid" x1="${padL}" x2="${w}" y1="${y(nice * f)}" y2="${y(nice * f)}"/>
-      <text class="axis" x="${padL - 6}" y="${y(nice * f) + 4}" text-anchor="end">${moneyShort(nice * f).replace('.00', '')}</text>`).join('');
+      <text class="axis" x="${padL - 6}" y="${y(nice * f) + 4}" text-anchor="end">${(nice * f >= 10000 ? moneyShort(nice * f) : moneyRound(nice * f))}</text>`).join('');
     const bars = points.map((d, i) => {
       const x = padL + i * bw + bw * 0.18;
       const bh = Math.max(Number(d.total) > 0 ? 1 : 0, (h - padT - padB) * (Number(d.total) / nice));
-      const label = monthly ? d.label : new Date(d.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const label = monthly ? d.label : new Date(d.date).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' });
       const last = i === points.length - 1;
-      return `<g><rect class="bar${last ? ' hot' : ''}" x="${x}" y="${h - padB - bh}" width="${bw * 0.64}" height="${bh}"><title>${label}: ${money(d.total)}${monthly ? '' : `, ${plural(d.orders, 'order')}`}</title></rect>
-        <text class="tip" x="${x + bw * 0.32}" y="${h - padB - bh - 5}" text-anchor="middle">${moneyShort(d.total).replace('.00', '')}</text>
-        ${monthly || i % 2 === (points.length - 1) % 2 ? `<text class="axis" x="${x + bw * 0.32}" y="${h - 4}" text-anchor="middle">${!monthly && last ? 'Today' : label}</text>` : ''}</g>`;
+      return `<g><rect class="bar${last ? ' hot' : ''}" x="${x}" y="${h - padB - bh}" width="${bw * 0.64}" height="${bh}"><title>${esc(label)}: ${money(d.total)}${monthly ? '' : `, ${plural(d.orders, 'order')}`}</title></rect>
+        <text class="tip" x="${x + bw * 0.32}" y="${h - padB - bh - 5}" text-anchor="middle">${(Number(d.total) >= 10000 ? moneyShort(d.total) : moneyRound(d.total))}</text>
+        ${monthly || i % 2 === (points.length - 1) % 2 ? `<text class="axis" x="${x + bw * 0.32}" y="${h - 4}" text-anchor="middle">${!monthly && last ? t('Today') : label}</text>` : ''}</g>`;
     }).join('');
-    return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${monthly ? 'Revenue by month' : 'Sales, last 14 days'}">${grid_}${bars}</svg>`;
+    return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${monthly ? t('Revenue by month') : t('Sales, last 14 days')}">${grid_}${bars}</svg>`;
   }
   function hbars(slices, valueFn, labelFn) {
     const max = Math.max(...slices.map(valueFn), 1);
@@ -445,7 +491,7 @@
   };
 
   function sentForApproval(approval) {
-    toast(`Sent to a manager for approval: ${approval.summary}`, 'wait');
+    toast(t('Sent to a manager for approval: {s}', { s: I18N.server(approval.summary) }), 'wait');
     refreshCounts();
   }
 
@@ -484,11 +530,11 @@
     $('#nav').innerHTML = model.map((g) => {
       const items = g.items.filter((i) => !i.perm || can(i.perm));
       if (!items.length) return '';
-      return `<div class="nav-group">${g.group ? `<span>${g.group}</span>` : ''}
-        ${items.map((i) => `<a href="#/${i.route}" data-route="${i.route}">${I[i.icon || i.route]}<span>${i.label}</span>${i.badge ? '<span class="badge" data-inbox hidden></span>' : ''}</a>`).join('')}</div>`;
+      return `<div class="nav-group">${g.group ? `<span>${t(g.group)}</span>` : ''}
+        ${items.map((i) => `<a href="#/${i.route}" data-route="${i.route}">${I[i.icon || i.route]}<span>${t(i.label)}</span>${i.badge ? `<span class="badge" data-inbox hidden></span>` : ''}</a>`).join('')}</div>`;
     }).join('');
     document.body.classList.toggle('console-mode', space === 'console');
-    $('#brand-sub').textContent = space === 'console' ? 'Owner console' : 'Back office';
+    $('#brand-sub').textContent = space === 'console' ? t('Owner console') : t('Back office');
     $$('#space-switch a').forEach((a) => a.classList.toggle('on', a.dataset.space === space));
     paintCounts();
   }
@@ -528,14 +574,18 @@
     if (openPop && !openPop.el.contains(e.target) && !openPop.btn.contains(e.target)) closePop();
   });
 
+  /** Notifications are stored with what happened, so they can be worded in the reader's language. */
+  const NOTIFICATION_KINDS = { REQUEST_NEW: '{name} needs your approval', REQUEST_APPROVED: '{name} approved your request', REQUEST_REJECTED: '{name} rejected your request' };
+  const notificationTitle = (n) => (NOTIFICATION_KINDS[n.kind] ? t(NOTIFICATION_KINDS[n.kind], { name: n.actorName }) : n.title);
+
   $('#notif-btn').addEventListener('click', async () => {
     const btn = $('#notif-btn');
     if (openPop?.btn === btn) { closePop(); return; }
     const inbox = await get('/api/notifications');
-    popover(btn, 'notif-pop', `<div class="pop-head">Notifications${inbox.unread ? `<button type="button" data-all>Mark all as read</button>` : ''}</div>
+    popover(btn, 'notif-pop', `<div class="pop-head">${t('Notifications')}${inbox.unread ? `<button type="button" data-all>${t('Mark all as read')}</button>` : ''}</div>
       ${inbox.items.length ? `<ul>${inbox.items.map((n) => `<li class="${n.read ? '' : 'unread'}" data-n="${n.id}" data-link="${esc(n.link || '')}">
-        <div class="grow"><div>${esc(n.title)}</div><small>${esc(n.body || '')}</small><small>${ago(n.createdAt)}</small></div></li>`).join('')}</ul>`
-        : '<div class="empty-pop">Nothing new. You will hear here when someone decides your request or needs your approval.</div>'}`, (el) => {
+        <div class="grow"><div>${esc(notificationTitle(n))}</div><small>${esc(I18N.server(n.body || ''))}</small><small>${ago(n.createdAt)}</small></div></li>`).join('')}</ul>`
+        : `<div class="empty-pop">${t('Nothing new. You will hear here when someone decides your request or needs your approval.')}</div>`}`, (el) => {
       el.querySelector('[data-all]')?.addEventListener('click', async () => { await api('POST', '/api/notifications/read-all'); closePop(); refreshCounts(); });
       $$('[data-n]', el).forEach((li) => li.onclick = async () => {
         closePop();
@@ -549,11 +599,14 @@
     const u = session.user;
     popover($('#me-btn'), 'user-pop', `<div class="who"><strong>${esc(u.fullName)}</strong><div class="small muted">${esc(u.email)}</div><div style="margin-top:6px">${roleChip(u.role, u.roleLabel)}</div></div>
       <ul style="padding:4px">
-        <li style="padding:0"><button class="item" data-act="profile">${I.user}My account and password</button></li>
-        <li style="padding:0"><button class="item" data-act="theme">${I.moon}Switch light / dark</button></li>
-        <li style="padding:0"><button class="item" data-act="keys">${I.keyboard}Keyboard shortcuts</button></li>
-        <li style="padding:0"><button class="item" data-act="out">${I.logout}Sign out</button></li>
+        <li style="padding:0"><button class="item" data-act="profile">${I.user}${t('My account and password')}</button></li>
+        <li style="padding:0"><button class="item" data-act="theme">${I.moon}${t('Switch light / dark')}</button></li>
+        <li style="padding:0"><button class="item" data-act="keys">${I.keyboard}${t('Keyboard shortcuts')}</button></li>
+        <li class="group">${t('Language')}</li>
+        ${I18N.LANGS.map((l) => `<li style="padding:0"><button class="item" data-lang="${l.code}" lang="${l.code}">${l.code === I18N.lang ? I.check : `<svg viewBox="0 0 24 24"></svg>`}${l.label}</button></li>`).join('')}
+        <li style="padding:0;border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><button class="item" data-act="out">${I.logout}${t('Sign out')}</button></li>
       </ul>`, (el) => {
+      $$('[data-lang]', el).forEach((b) => b.onclick = () => { closePop(); setLanguage(b.dataset.lang); });
       el.querySelector('[data-act=profile]').onclick = () => { closePop(); openProfile(); };
       el.querySelector('[data-act=theme]').onclick = () => { toggleTheme(); };
       el.querySelector('[data-act=keys]').onclick = () => { closePop(); showHelp(); };
@@ -563,21 +616,22 @@
 
   function openProfile() {
     const u = session.user;
-    drawer.open('My account', `
+    drawer.open(t('My account'), `
       <div class="person" style="margin-bottom:12px">${avatar(u.fullName, 'lg')}<div class="grow"><div class="strong">${esc(u.fullName)}</div><div class="small muted">${esc(u.email)}</div></div>${roleChip(u.role, u.roleLabel)}</div>
-      <dl class="facts"><dt>Member since</dt><dd>${date(u.createdAt)}</dd><dt>What you can do</dt><dd>${[...session.permissions].map((p) => `<span class="perm" style="display:inline-block;margin:0 3px 3px 0">${PERM_LABEL[p] || p}</span>`).join('')}</dd></dl>
-      <div class="section"><h3>Change password</h3>
+      <dl class="facts"><dt>${t('Member since')}</dt><dd>${date(u.createdAt)}</dd><dt>${t('Language')}</dt><dd>${langPicker()}</dd><dt>${t('What you can do')}</dt><dd>${[...session.permissions].map((p) => `<span class="perm" style="display:inline-block;margin:0 3px 3px 0">${t(PERM_LABEL[p] || p)}</span>`).join('')}</dd></dl>
+      <div class="section"><h3>${t('Change password')}</h3>
         <form novalidate id="pw-form">
-          ${field('currentPassword', 'Current password', input('currentPassword', '', 'type="password" autocomplete="current-password"'))}
-          <div class="row">${field('newPassword', 'New password', input('newPassword', '', 'type="password" autocomplete="new-password"'), 'At least 8 characters')}
-          ${field('repeat', 'Repeat new password', input('repeat', '', 'type="password" autocomplete="new-password"'))}</div>
-          <button type="submit" class="btn btn-primary">${I.key}Change password</button>
+          ${field('currentPassword', t('Current password'), input('currentPassword', '', 'type="password" autocomplete="current-password"'))}
+          <div class="row">${field('newPassword', t('New password'), input('newPassword', '', 'type="password" autocomplete="new-password"'), t('At least 8 characters'))}
+          ${field('repeat', t('Repeat new password'), input('repeat', '', 'type="password" autocomplete="new-password"'))}</div>
+          <button type="submit" class="btn btn-primary">${I.key}${t('Change password')}</button>
         </form></div>`, (body) => {
+      mountLangPicker(body);
       const form = body.querySelector('form');
       onSubmit(form, async (v) => {
-        if (v.newPassword !== v.repeat) throw new ApiError('The two new passwords do not match', 400, { repeat: 'Does not match the new password' });
+        if (v.newPassword !== v.repeat) throw new ApiError(t('The two new passwords do not match'), 400, { repeat: t('Does not match the new password') });
         await api('POST', '/api/auth/password', { currentPassword: v.currentPassword, newPassword: v.newPassword });
-        form.reset(); drawer.dirty = false; toast('Password changed');
+        form.reset(); drawer.dirty = false; toast(t('Password changed'));
       });
     });
   }
@@ -585,11 +639,11 @@
   function showHelp() {
     const keys = [['/', 'Search everything'], ['⌘ K', 'Search everything'], ['g then d', 'Overview'], ['g then o', 'Orders'], ['g then c', 'Customers'],
       ['g then s', 'Stock'], ['g then u', 'Purchases'], ['g then p', 'Products'], ['g then a', 'Approvals'], ['g then r', 'Reports'],
-      ['n', 'New order'], ['⌘ Enter', 'Save the open form'], ['Esc', 'Close panel or menu'], ['?', 'This list']];
+      ['n', 'New order'], ['⌘ Enter', 'Save the open form'], ['Esc', 'Close panel or menu'], ['?', 'This list']].map(([k, d]) => [k, t(d)]);
     const el = document.createElement('div');
     el.className = 'help';
-    el.innerHTML = `<div role="dialog" aria-label="Keyboard shortcuts"><div class="pop-head" style="border-radius:6px 6px 0 0">Keyboard shortcuts<button type="button" data-x>Close</button></div>
-      <dl>${keys.map(([k, d]) => `<dt>${k.split(' ').map((p) => (p === 'then' ? ' then ' : `<kbd>${p}</kbd>`)).join('')}</dt><dd>${d}</dd>`).join('')}</dl></div>`;
+    el.innerHTML = `<div role="dialog" aria-label="${t('Keyboard shortcuts')}"><div class="pop-head" style="border-radius:6px 6px 0 0">${t('Keyboard shortcuts')}<button type="button" data-x>${t('Close')}</button></div>
+      <dl>${keys.map(([k, d]) => `<dt>${k.split(' ').map((p) => (p === 'then' ? ` ${t('then')} ` : `<kbd>${p}</kbd>`)).join('')}</dt><dd>${esc(d)}</dd>`).join('')}</dl></div>`;
     document.body.appendChild(el);
     const close = () => el.remove();
     el.onclick = (e) => { if (e.target === el || e.target.dataset.x !== undefined) close(); };
@@ -604,17 +658,18 @@
   function searchPages(q) {
     const pages = [...FLOOR_NAV, ...CONSOLE_NAV].flatMap((g) => g.items)
       .filter((i, idx, all) => (!i.perm || can(i.perm)) && all.findIndex((x) => x.route === i.route) === idx)
-      .map((i) => ({ group: 'Pages', title: i.route === 'console' ? 'Owner console' : i.label, icon: I[i.icon || i.route], go: () => (location.hash = `#/${i.route}`) }));
+      .map((i) => ({ group: t('Pages'), title: i.route === 'console' ? t('Owner console') : t(i.label), icon: I[i.icon || i.route], go: () => (location.hash = `#/${i.route}`) }));
     const actions = [
-      can('ORDERS_CREATE') && { group: 'Actions', title: 'New order', icon: I.plus, go: () => newOrder() },
-      can('PURCHASES_CREATE') && { group: 'Actions', title: 'Receive goods', icon: I.plus, go: () => newPurchase() },
-      can('STOCK_ADJUST') && { group: 'Actions', title: 'Adjust stock', icon: I.stock, go: () => adjustStock() },
-      can('CUSTOMERS_MANAGE') && { group: 'Actions', title: 'New customer', icon: I.plus, go: () => editCustomer(null) },
-      can('PRODUCTS_MANAGE') && { group: 'Actions', title: 'New product', icon: I.plus, go: () => editProduct(null) },
-      can('STAFF_MANAGE') && { group: 'Actions', title: 'Add team member', icon: I.team, go: async () => newStaff(await get('/api/staff/roles')) },
-      { group: 'Actions', title: 'Change my password', icon: I.key, go: openProfile },
-      { group: 'Actions', title: 'Switch light / dark theme', icon: I.moon, go: toggleTheme },
-    ].filter(Boolean);
+      can('ORDERS_CREATE') && { title: 'New order', icon: I.plus, go: () => newOrder() },
+      can('PURCHASES_CREATE') && { title: 'Receive goods', icon: I.plus, go: () => newPurchase() },
+      can('STOCK_ADJUST') && { title: 'Adjust stock', icon: I.stock, go: () => adjustStock() },
+      can('CUSTOMERS_MANAGE') && { title: 'New customer', icon: I.plus, go: () => editCustomer(null) },
+      can('PRODUCTS_MANAGE') && { title: 'New product', icon: I.plus, go: () => editProduct(null) },
+      can('STAFF_MANAGE') && { title: 'Add team member', icon: I.team, go: async () => newStaff(await get('/api/staff/roles')) },
+      { title: 'Change my password', icon: I.key, go: openProfile },
+      { title: 'Switch light / dark theme', icon: I.moon, go: toggleTheme },
+      ...I18N.LANGS.filter((l) => l.code !== I18N.lang).map((l) => ({ title: `${t('Language')}: ${l.label}`, raw: true, icon: I.page, go: () => setLanguage(l.code) })),
+    ].filter(Boolean).map((a) => ({ ...a, group: t('Actions'), title: a.raw ? a.title : t(a.title) }));
     const all = [...pages, ...actions];
     return q ? all.filter((i) => i.title.toLowerCase().includes(q)) : all.slice(0, 8);
   }
@@ -630,7 +685,7 @@
       const head = it.group !== last ? `<li class="group">${it.group}</li>` : '';
       last = it.group;
       return `${head}<li data-i="${n}" class="${n === 0 ? 'on' : ''}">${it.icon}<div class="grow"><div>${esc(it.title)}</div>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div></li>`;
-    }).join('')}</ul>` : '<div class="empty-pop">No matches</div>';
+    }).join('')}</ul>` : `<div class="empty-pop">${t('No matches')}</div>`;
     let pop = $('.search-pop');
     if (!pop) {
       closePop();
@@ -638,7 +693,7 @@
       pop.className = 'pop search-pop';
       $('#gsearch').appendChild(pop);
     }
-    pop.innerHTML = html + '<div class="pop-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>';
+    pop.innerHTML = html + `<div class="pop-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> ${t('to move')}</span><span><kbd>Enter</kbd> ${t('to open')}</span><span><kbd>Esc</kbd> ${t('to close')}</span></div>`;
     $$('[data-i]', pop).forEach((li) => {
       li.onmousedown = (e) => { e.preventDefault(); runSearch(Number(li.dataset.i)); };
       li.onmousemove = () => { searchState.at = Number(li.dataset.i); $$('[data-i]', pop).forEach((x) => x.classList.toggle('on', x === li)); };
@@ -649,7 +704,7 @@
     try {
       const hits = await get('/api/search?q=' + encodeURIComponent(q));
       if (searchInput.value.trim().toLowerCase() !== q) return;
-      paintSearch([...hits.map((h) => ({ ...HIT[h.type], title: h.title, sub: h.subtitle, hit: h })), ...searchPages(q)]);
+      paintSearch([...hits.map((h) => ({ ...HIT[h.type], group: t(HIT[h.type].group), title: h.title, sub: h.subtitle, hit: h })), ...searchPages(q)]);
     } catch { /* keep local results */ }
   }, 180);
   function updateSearch() {
@@ -712,34 +767,34 @@
     view.innerHTML = pageHead('Overview', '') + loading();
     const [d, pending] = await Promise.all([get('/api/dashboard'), get('/api/approvals?status=PENDING')]);
     const quick = [
-      can('ORDERS_CREATE') && `<button class="btn btn-primary" data-act="order">${I.plus}New order</button>`,
-      can('PURCHASES_CREATE') && `<button class="btn" data-act="purchase">${I.truck}Receive goods</button>`,
-      can('STOCK_ADJUST') && `<button class="btn" data-act="adjust">${I.stock}Adjust stock</button>`,
+      can('ORDERS_CREATE') && `<button class="btn btn-primary" data-act="order">${I.plus}${t('New order')}</button>`,
+      can('PURCHASES_CREATE') && `<button class="btn" data-act="purchase">${I.truck}${t('Receive goods')}</button>`,
+      can('STOCK_ADJUST') && `<button class="btn" data-act="adjust">${I.stock}${t('Adjust stock')}</button>`,
     ].filter(Boolean).join('');
-    const fig = (label, value, foot = '', cls = '') => `<div class="figure ${cls}"><div class="label">${label}</div><div class="value">${value}</div><div class="foot">${foot}</div></div>`;
+    const fig = (label, value, foot = '', cls = '') => `<div class="figure ${cls}"><div class="label">${t(label)}</div><div class="value">${value}</div><div class="foot">${t(foot)}</div></div>`;
     const decider = can('APPROVALS_DECIDE');
-    view.innerHTML = pageHead('Overview', `${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. Last 30 days unless stated.`, quick) +
-      (pending.length ? `<div class="notice warn">${I.clock}<span class="grow">${decider ? `<strong>${plural(pending.length, 'request')}</strong> waiting for your decision.` : `${plural(pending.length, 'request')} of yours waiting for a manager.`}</span><a class="btn btn-sm" href="#/approvals">${decider ? 'Review' : 'See status'}</a></div>` : '') + `
+    view.innerHTML = pageHead('Overview', `${new Date().toLocaleDateString(I18N.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. ${t('Last 30 days unless stated.')}`, quick) +
+      (pending.length ? `<div class="notice warn">${I.clock}<span class="grow">${decider ? t('<strong>{n}</strong> waiting for your decision.', { n: plural(pending.length, 'request') }) : t('{n} of yours waiting for a manager.', { n: plural(pending.length, 'request') })}</span><a class="btn btn-sm" href="#/approvals">${decider ? t('Review') : t('See status')}</a></div>` : '') + `
       <section class="figures">
         ${fig('Revenue', moneyShort(d.revenueLast30Days), `${sparkline(d.salesLast14Days.map((x) => Number(x.total)))}${delta(d.revenueLast30Days, d.revenuePrevious30Days)}`)}
         ${fig('Orders', d.ordersLast30Days, delta(d.ordersLast30Days, d.ordersPrevious30Days))}
         ${fig('Average order', d.ordersLast30Days ? money(Number(d.revenueLast30Days) / d.ordersLast30Days) : '—', 'Revenue ÷ orders')}
         ${fig('Stock value', moneyShort(d.inventoryValue), 'At selling price')}
-        ${fig('Below reorder level', d.lowStockCount, d.lowStockCount ? (can('STOCK_VIEW') ? '<a href="#/stock">Open stock</a>' : '') : 'All healthy', d.lowStockCount ? 'alert' : '')}
-        ${fig('Customers', d.customerCount, `${d.orderCount} orders all time`)}
+        ${fig('Below reorder level', d.lowStockCount, d.lowStockCount ? (can('STOCK_VIEW') ? `<a href="#/stock">${t('Open stock')}</a>` : '') : t('All healthy'), d.lowStockCount ? 'alert' : '')}
+        ${fig('Customers', d.customerCount, t('{n} orders all time', { n: d.orderCount }))}
       </section>
       <div class="cols">
         <div class="stack">
-          <section class="panel"><div class="panel-head"><h2>Sales, last 14 days</h2>${can('REPORTS_VIEW') ? '<a href="#/reports">Reports</a>' : ''}</div><div class="panel-body">${barChart(d.salesLast14Days)}</div></section>
-          ${can('ORDERS_VIEW') ? `<section class="panel"><div class="panel-head"><h2>Latest orders</h2><a href="#/orders">All orders</a></div><div id="dash-orders"></div></section>` : ''}
+          <section class="panel"><div class="panel-head"><h2>${t('Sales, last 14 days')}</h2>${can('REPORTS_VIEW') ? `<a href="#/reports">${t('Reports')}</a>` : ''}</div><div class="panel-body">${barChart(d.salesLast14Days)}</div></section>
+          ${can('ORDERS_VIEW') ? `<section class="panel"><div class="panel-head"><h2>${t('Latest orders')}</h2><a href="#/orders">${t('All orders')}</a></div><div id="dash-orders"></div></section>` : ''}
         </div>
         <div class="stack">
-          <section class="panel"><div class="panel-head"><h2>Below reorder level</h2>${can('PURCHASES_CREATE') && d.lowStockProducts.length ? '<button class="btn btn-sm" data-act="reorder">Reorder all</button>' : ''}</div>
-            <div class="panel-body" style="padding-top:4px">${d.lowStockProducts.length ? `<table><tbody>${d.lowStockProducts.map((s) => `<tr><td style="padding-left:0">${cell(esc(s.productName), `${esc(s.sku)}, reorder at ${s.lowStockThreshold}`)}</td><td style="width:150px;padding-right:0">${meter(s.quantity, s.lowStockThreshold)}</td></tr>`).join('')}</tbody></table>`
-              : '<p class="muted" style="margin:6px 0 0">Every product is above its reorder level.</p>'}</div></section>
-          <section class="panel"><div class="panel-head"><h2>Best sellers</h2></div>
-            <div class="panel-body" style="padding-top:4px">${d.topProducts.length ? `<table><tbody>${d.topProducts.map((t, i) => `<tr><td style="padding-left:0;width:18px" class="faint">${i + 1}</td><td>${cell(esc(t.name), `${t.quantity} sold`)}</td><td class="num strong" style="padding-right:0">${money(t.revenue)}</td></tr>`).join('')}</tbody></table>`
-              : '<p class="muted" style="margin:6px 0 0">No sales in the last 30 days.</p>'}</div></section>
+          <section class="panel"><div class="panel-head"><h2>${t('Below reorder level')}</h2>${can('PURCHASES_CREATE') && d.lowStockProducts.length ? `<button class="btn btn-sm" data-act="reorder">${t('Reorder all')}</button>` : ''}</div>
+            <div class="panel-body" style="padding-top:4px">${d.lowStockProducts.length ? `<table><tbody>${d.lowStockProducts.map((s) => `<tr><td style="padding-left:0">${cell(esc(s.productName), `${esc(s.sku)}, ${t('reorder at {n}', { n: s.lowStockThreshold })}`)}</td><td style="width:150px;padding-right:0">${meter(s.quantity, s.lowStockThreshold)}</td></tr>`).join('')}</tbody></table>`
+              : `<p class="muted" style="margin:6px 0 0">${t('Every product is above its reorder level.')}</p>`}</div></section>
+          <section class="panel"><div class="panel-head"><h2>${t('Best sellers')}</h2></div>
+            <div class="panel-body" style="padding-top:4px">${d.topProducts.length ? `<table><tbody>${d.topProducts.map((tp, i) => `<tr><td style="padding-left:0;width:18px" class="faint">${i + 1}</td><td>${cell(esc(tp.name), t('{n} sold', { n: tp.quantity }))}</td><td class="num strong" style="padding-right:0">${money(tp.revenue)}</td></tr>`).join('')}</tbody></table>`
+              : `<p class="muted" style="margin:6px 0 0">${t('No sales in the last 30 days.')}</p>`}</div></section>
         </div>
       </div>`;
     const act = (n, fn) => view.querySelector(`[data-act=${n}]`)?.addEventListener('click', fn);
@@ -774,30 +829,30 @@
   async function renderApprovals() {
     const decider = can('APPROVALS_DECIDE');
     const r = await rules();
-    view.innerHTML = pageHead(decider ? 'Approvals' : 'My requests',
-      decider ? 'Approving carries the action out immediately. Nobody can decide their own request.' : 'Actions over the limits wait here until a manager decides.') + `
-      <div class="toolbar"><div class="seg" role="group" aria-label="Filter">${[['PENDING', 'Waiting'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['', 'All']].map(([v, l]) => `<button data-tab="${v}" class="${v === approvalState.tab ? 'on' : ''}">${l}</button>`).join('')}</div>
-        <span class="grow"></span><span class="small muted">Limits: purchases over ${money(r.purchaseThreshold)}, corrections over ${r.stockAdjustmentThreshold} units${r.orderCancelNeedsApproval ? ', all staff cancellations' : ''}${can('SETTINGS_MANAGE') ? ' &nbsp;<a href="#/rules">Change</a>' : ''}</span></div>
+    view.innerHTML = pageHead(decider ? t('Approvals') : t('My requests'),
+      decider ? t('Approving carries the action out immediately. Nobody can decide their own request.') : t('Actions over the limits wait here until a manager decides.')) + `
+      <div class="toolbar"><div class="seg" role="group" aria-label="${t('Filter')}">${[['PENDING', 'Waiting'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['', 'All']].map(([v, l]) => `<button data-tab="${v}" class="${v === approvalState.tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
+        <span class="grow"></span><span class="small muted">${t('Limits: purchases over {a}, corrections over {n} units', { a: money(r.purchaseThreshold), n: r.stockAdjustmentThreshold })}${r.orderCancelNeedsApproval ? t(', all staff cancellations') : ''}${can('SETTINGS_MANAGE') ? ` &nbsp;<a href="#/rules">${t('Change')}</a>` : ''}</span></div>
       <div id="list">${loading()}</div>`;
     $$('[data-tab]', view).forEach((b) => b.onclick = () => { approvalState.tab = b.dataset.tab; renderApprovals(); });
     const items = await get('/api/approvals' + (approvalState.tab ? `?status=${approvalState.tab}` : ''));
     const me = session.user.fullName;
     grid($('#list', view), {
-      rows: items, key: (a) => a.id, state: approvalState.grid, emptyTitle: approvalState.tab === 'PENDING' ? 'Nothing is waiting' : 'No requests here',
+      rows: items, key: (a) => a.id, state: approvalState.grid, emptyTitle: approvalState.tab === 'PENDING' ? t('Nothing is waiting') : t('No requests here'),
       columns: [
-        { key: 'type', label: 'Type', value: (a) => a.type, render: (a) => `<span class="person">${APPROVAL_TYPES[a.type][1]}${APPROVAL_TYPES[a.type][0]}</span>` },
-        { key: 'summary', label: 'Request', value: (a) => a.summary, render: (a) => `${cell(esc(a.summary), a.reason ? `Reason: ${esc(a.reason)}` : '')}${a.status !== 'PENDING' ? `<div class="cell-sub">${a.status === 'APPROVED' ? 'Approved' : 'Rejected'} by ${esc(a.decidedByName)} ${ago(a.decidedAt)}${a.decisionNote ? `: “${esc(a.decisionNote)}”` : ''}</div>` : ''}` },
+        { key: 'type', label: 'Type', value: (a) => a.type, render: (a) => `<span class="person">${APPROVAL_TYPES[a.type][1]}${t(APPROVAL_TYPES[a.type][0])}</span>` },
+        { key: 'summary', label: 'Request', value: (a) => a.summary, render: (a) => `${cell(esc(I18N.server(a.summary)), a.reason ? `${t('Reason')}: ${esc(a.reason)}` : '')}${a.status !== 'PENDING' ? `<div class="cell-sub">${t(a.status === 'APPROVED' ? 'Approved by {name}' : 'Rejected by {name}', { name: esc(a.decidedByName) })} ${ago(a.decidedAt)}${a.decisionNote ? `: “${esc(a.decisionNote)}”` : ''}</div>` : ''}` },
         { key: 'requestedByName', label: 'Asked by', value: (a) => a.requestedByName, render: (a) => cell(esc(a.requestedByName), ago(a.createdAt)) },
-        { key: 'amount', label: 'Value', cls: 'num', value: (a) => Number(a.amount ?? a.quantity ?? 0), render: (a) => `<span class="strong">${a.amount ? money(a.amount) : a.type === 'STOCK_ADJUSTMENT' ? `${a.quantity > 0 ? '+' : ''}${a.quantity} units` : '—'}</span>` },
+        { key: 'amount', label: 'Value', cls: 'num', value: (a) => Number(a.amount ?? a.quantity ?? 0), render: (a) => `<span class="strong">${a.amount ? money(a.amount) : a.type === 'STOCK_ADJUSTMENT' ? `${a.quantity > 0 ? '+' : ''}${plural(a.quantity, 'unit')}` : '—'}</span>` },
         { key: 'status', label: 'Status', value: (a) => a.status, render: (a) => statusPill(a.status) },
-        ...(decider ? [{ key: 'decide', label: 'Decision', render: (a) => a.status !== 'PENDING' ? '' : a.requestedByName === me ? '<span class="small faint">Your own request</span>'
-          : `<div class="decide" data-decide="${a.id}"><input maxlength="300" placeholder="Note (optional)" aria-label="Decision note"><button class="btn btn-sm btn-ok" data-v="approve">${I.check}Approve</button><button class="btn btn-sm btn-danger" data-v="reject">${I.x}Reject</button></div>` }] : []),
+        ...(decider ? [{ key: 'decide', label: 'Decision', render: (a) => a.status !== 'PENDING' ? '' : a.requestedByName === me ? `<span class="small faint">${t('Your own request')}</span>`
+          : `<div class="decide" data-decide="${a.id}"><input maxlength="300" placeholder="${t('Note (optional)')}" aria-label="${t('Decision note')}"><button class="btn btn-sm btn-ok" data-v="approve">${I.check}${t('Approve')}</button><button class="btn btn-sm btn-danger" data-v="reject">${I.x}${t('Reject')}</button></div>` }] : []),
       ],
       afterDraw: (c) => $$('[data-decide]', c).forEach((box) => $$('[data-v]', box).forEach((b) => b.onclick = async () => {
         $$('button', box).forEach((x) => { x.disabled = true; });
         try {
           const res = await api('POST', `/api/approvals/${box.dataset.decide}/${b.dataset.v}`, { note: orNull(box.querySelector('input').value.trim()) });
-          toast(`${b.dataset.v === 'approve' ? 'Approved' : 'Rejected'}: ${res.summary}`);
+          toast(`${b.dataset.v === 'approve' ? t('Approved') : t('Rejected')}: ${I18N.server(res.summary)}`);
           session.rules = null; refreshCounts(); renderApprovals();
         } catch (e) { toast(e.message, 'error'); $$('button', box).forEach((x) => { x.disabled = false; }); }
       })),
@@ -811,11 +866,11 @@
 
   async function renderOrders() {
     const filters = [['', 'All'], ['PENDING', 'Pending'], ['COMPLETED', 'Shipped'], ['CANCELLED', 'Cancelled']];
-    view.innerHTML = pageHead('Orders', '', [can('REPORTS_VIEW') && `<button class="btn" data-export>${I.download}Export CSV</button>`,
-      can('ORDERS_CREATE') && `<button class="btn btn-primary" data-new>${I.plus}New order</button>`].filter(Boolean).join(''), 'Sales') + `
+    view.innerHTML = pageHead('Orders', '', [can('REPORTS_VIEW') && `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
+      can('ORDERS_CREATE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New order')}</button>`].filter(Boolean).join(''), 'Sales') + `
       <div class="toolbar">
-        <label class="search">${I.search}<input type="search" placeholder="Order number, customer, email" aria-label="Search orders" value="${esc(orderQuery.search)}" data-search></label>
-        <div class="seg" role="group" aria-label="Status">${filters.map(([v, l]) => `<button data-status="${v}" class="${v === orderQuery.status ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <label class="search">${I.search}<input type="search" placeholder="${t('Order number, customer, email')}" aria-label="${t('Search orders')}" value="${esc(orderQuery.search)}" data-search></label>
+        <div class="seg" role="group" aria-label="${t('Status')}">${filters.map(([v, l]) => `<button data-status="${v}" class="${v === orderQuery.status ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
       </div><div id="list">${loading()}</div>`;
     view.querySelector('[data-export]')?.addEventListener('click', () => download('/api/reports/sales.csv', 'sales.csv'));
     view.querySelector('[data-new]')?.addEventListener('click', () => newOrder());
@@ -828,14 +883,14 @@
       grid($('#list', view), {
         rows: page.content, key: (o) => o.id, onRow: (o) => openOrder(o.id), emptyTitle: 'No orders found', emptyText: 'Try another filter or search.',
         selected: can('ORDERS_FULFIL') ? orderSelection : null, canSelect: (o) => o.status === 'PENDING',
-        selectionBar: (sel) => `<span class="grow">${plural(sel.size, 'pending order')} selected</span><button class="btn btn-sm btn-primary" data-bulk-ship>${I.truck}Mark as shipped</button><button class="btn btn-sm btn-ghost" data-bulk-clear>Clear</button>`,
+        selectionBar: (sel) => `<span class="grow">${t('{n} selected', { n: plural(sel.size, 'pending order') })}</span><button class="btn btn-sm btn-primary" data-bulk-ship>${I.truck}${t('Mark as shipped')}</button><button class="btn btn-sm btn-ghost" data-bulk-clear>${t('Clear')}</button>`,
         afterSelectionDraw: (c) => {
           c.querySelector('[data-bulk-clear]')?.addEventListener('click', () => { orderSelection.clear(); load(); });
           c.querySelector('[data-bulk-ship]')?.addEventListener('click', async (e) => {
             e.target.disabled = true;
             let ok = 0;
             for (const id of [...orderSelection]) { try { await api('POST', `/api/orders/${id}/complete`); ok++; orderSelection.delete(id); } catch (err) { toast(err.message, 'error'); } }
-            toast(`${plural(ok, 'order')} marked as shipped`); load();
+            toast(t('{n} marked as shipped', { n: plural(ok, 'order') })); load();
           });
         },
         server: { ...page, sortKey: orderQuery.sort, onSort: (s) => { orderQuery.sort = s; orderQuery.page = 0; load(); }, onPage: (n) => { orderQuery.page = n; load(); } },
@@ -860,52 +915,52 @@
     const canComplete = o.status === 'PENDING' && can('ORDERS_FULFIL');
     const canCancel = o.status === 'PENDING' && can('ORDERS_CANCEL');
     drawer.open(o.orderNumber, `
-      <div class="kv-strip"><div><span>Status</span>${statusPill(o.status)}</div><div><span>Total</span><strong>${money(o.totalAmount)}</strong></div><div><span>Units</span><strong>${o.itemCount}</strong></div><div><span>Placed</span><strong style="font-size:13px">${dateTime(o.createdAt)}</strong></div></div>
+      <div class="kv-strip"><div><span>${t('Status')}</span>${statusPill(o.status)}</div><div><span>${t('Total')}</span><strong>${money(o.totalAmount)}</strong></div><div><span>${t('Units')}</span><strong>${o.itemCount}</strong></div><div><span>${t('Placed')}</span><strong style="font-size:13px">${dateTime(o.createdAt)}</strong></div></div>
       <dl class="facts">
-        <dt>Customer</dt><dd>${can('CUSTOMERS_VIEW') ? `<a href="#" data-customer>${esc(o.customerName)}</a>` : esc(o.customerName)} <span class="faint">${esc(o.customerEmail)}</span></dd>
-        <dt>Ship to</dt><dd>${esc(o.shippingAddress || 'No address')}</dd>
-        ${o.note ? `<dt>Note</dt><dd>${esc(o.note)}</dd>` : ''}
+        <dt>${t('Customer')}</dt><dd>${can('CUSTOMERS_VIEW') ? `<a href="#" data-customer>${esc(o.customerName)}</a>` : esc(o.customerName)} <span class="faint">${esc(o.customerEmail)}</span></dd>
+        <dt>${t('Ship to')}</dt><dd>${esc(o.shippingAddress || t('No address'))}</dd>
+        ${o.note ? `<dt>${t('Note')}</dt><dd>${esc(o.note)}</dd>` : ''}
       </dl>
-      <div class="section"><h3>Items</h3>
-        <div class="grid-wrap"><table><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Line total</th></tr></thead>
+      <div class="section"><h3>${t('Items')}</h3>
+        <div class="grid-wrap"><table><thead><tr><th>${t('Product')}</th><th class="num">${t('Qty')}</th><th class="num">${t('Unit price')}</th><th class="num">${t('Line total')}</th></tr></thead>
         <tbody>${o.items.map((i) => `<tr><td>${cell(esc(i.productName), esc(i.sku))}</td><td class="num">${i.quantity}</td><td class="num">${money(i.unitPrice)}</td><td class="num strong">${money(i.lineTotal)}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="3">Order total</td><td class="num">${money(o.totalAmount)}</td></tr></tfoot></table></div></div>
-      <div class="section"><h3>Progress</h3><ul class="steps">
-        <li class="done"><span>Order placed</span><span class="faint small">${dateTime(o.createdAt)}</span></li>
-        <li class="${o.status === 'COMPLETED' ? 'done' : o.status === 'CANCELLED' ? 'bad' : ''}"><span>${o.status === 'CANCELLED' ? 'Cancelled, stock returned' : o.status === 'COMPLETED' ? 'Shipped' : 'Waiting to be shipped'}</span><span class="faint small">${o.status === 'PENDING' ? '' : dateTime(o.updatedAt)}</span></li>
+        <tfoot><tr><td colspan="3">${t('Order total')}</td><td class="num">${money(o.totalAmount)}</td></tr></tfoot></table></div></div>
+      <div class="section"><h3>${t('Progress')}</h3><ul class="steps">
+        <li class="done"><span>${t('Order placed')}</span><span class="faint small">${dateTime(o.createdAt)}</span></li>
+        <li class="${o.status === 'COMPLETED' ? 'done' : o.status === 'CANCELLED' ? 'bad' : ''}"><span>${o.status === 'CANCELLED' ? t('Cancelled, stock returned') : o.status === 'COMPLETED' ? t('Shipped') : t('Waiting to be shipped')}</span><span class="faint small">${o.status === 'PENDING' ? '' : dateTime(o.updatedAt)}</span></li>
       </ul></div>
       ${canComplete || canCancel ? `<div class="drawer-foot">
-        ${canCancel ? `<button class="btn btn-danger" data-cancel>${I.x}${cancelNeedsApproval ? 'Request cancellation' : 'Cancel order'}</button>` : ''}<span class="spacer"></span>
-        ${canComplete ? `<button class="btn btn-primary" data-complete>${I.truck}Mark as shipped</button>` : ''}</div><div data-confirm></div>` : ''}`, (body) => {
+        ${canCancel ? `<button class="btn btn-danger" data-cancel>${I.x}${cancelNeedsApproval ? t('Request cancellation') : t('Cancel order')}</button>` : ''}<span class="spacer"></span>
+        ${canComplete ? `<button class="btn btn-primary" data-complete>${I.truck}${t('Mark as shipped')}</button>` : ''}</div><div data-confirm></div>` : ''}`, (body) => {
       body.querySelector('[data-customer]')?.addEventListener('click', (e) => { e.preventDefault(); editCustomer(o.customerId); });
       body.querySelector('[data-complete]')?.addEventListener('click', async () => {
-        try { await api('POST', `/api/orders/${id}/complete`); saved(`${o.orderNumber} marked as shipped`); } catch (e) { toast(e.message, 'error'); }
+        try { await api('POST', `/api/orders/${id}/complete`); saved(t('{n} marked as shipped', { n: o.orderNumber })); } catch (e) { toast(e.message, 'error'); }
       });
       body.querySelector('[data-cancel]')?.addEventListener('click', () => {
         const box = body.querySelector('[data-confirm]');
-        box.innerHTML = `<div class="confirm"><p>${cancelNeedsApproval ? `Cancelling needs a manager's approval. ${esc(o.orderNumber)} stays pending until they decide.` : `Cancel ${esc(o.orderNumber)}? Its ${o.itemCount} unit(s) go back into stock.`}</p>
-          <input data-reason maxlength="300" placeholder="Reason, e.g. customer changed their mind" style="margin-bottom:8px">
-          <div class="actions"><button class="btn btn-sm btn-danger" data-yes>${cancelNeedsApproval ? 'Send request' : 'Cancel order'}</button><button class="btn btn-sm" data-no>Keep order</button></div></div>`;
+        box.innerHTML = `<div class="confirm"><p>${cancelNeedsApproval ? t('Cancelling needs approval from a manager. {o} stays pending until they decide.', { o: esc(o.orderNumber) }) : t('Cancel {o}? Its {n} go back into stock.', { o: esc(o.orderNumber), n: plural(o.itemCount, 'unit') })}</p>
+          <input data-reason maxlength="300" placeholder="${t('Reason, e.g. customer changed their mind')}" style="margin-bottom:8px">
+          <div class="actions"><button class="btn btn-sm btn-danger" data-yes>${cancelNeedsApproval ? t('Send request') : t('Cancel order')}</button><button class="btn btn-sm" data-no>${t('Keep order')}</button></div></div>`;
         box.querySelector('[data-no]').onclick = () => { box.innerHTML = ''; };
         box.querySelector('[data-yes]').onclick = async (e) => {
           e.target.disabled = true;
           try {
             const res = await api('POST', `/api/orders/${id}/cancel`, { reason: orNull(box.querySelector('[data-reason]').value.trim()) });
             drawer.close(true);
-            if (res.approval) sentForApproval(res.approval); else toast(`${o.orderNumber} cancelled, stock returned`);
+            if (res.approval) sentForApproval(res.approval); else toast(t('{o} cancelled, stock returned', { o: o.orderNumber }));
             route();
           } catch (err) { toast(err.message, 'error'); e.target.disabled = false; }
         };
         box.querySelector('[data-reason]').focus();
       });
-    }, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" onclick="window.print()" title="Print packing slip">${I.print}Print</button>` });
+    }, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" onclick="window.print()" title="${t('Print packing slip')}">${I.print}${t('Print')}</button>` });
   }
 
   /** Searchable product picker. Type a name or SKU; arrows and Enter pick. */
   function combo(products, { withStock = true } = {}) {
     const wrap = document.createElement('div');
     wrap.className = 'combo';
-    wrap.innerHTML = '<input placeholder="Search product or SKU" aria-label="Product" autocomplete="off" data-product-input>';
+    wrap.innerHTML = `<input placeholder="${t('Search product or SKU')}" aria-label="${t('Product')}" autocomplete="off" data-product-input>`;
     const inp = wrap.querySelector('input');
     let list = null, at = 0, shown = [];
     wrap.value = null;
@@ -916,7 +971,7 @@
       shown = products.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)).slice(0, 40);
       at = Math.min(at, Math.max(shown.length - 1, 0));
       if (!list) { list = document.createElement('ul'); list.className = 'combo-list'; wrap.appendChild(list); }
-      list.innerHTML = shown.length ? shown.map((p, i) => `<li data-i="${i}" class="${i === at ? 'on' : ''}">${thumb(p)}<div class="grow"><div>${esc(p.name)}</div><div>${esc(p.sku)}, ${money(p.price)}${withStock ? `, ${p.stockQuantity} on hand` : ''}</div></div></li>`).join('') : '<li class="none">No product matches</li>';
+      list.innerHTML = shown.length ? shown.map((p, i) => `<li data-i="${i}" class="${i === at ? 'on' : ''}">${thumb(p)}<div class="grow"><div>${esc(p.name)}</div><div>${esc(p.sku)}, ${money(p.price)}${withStock ? `, ${t('{n} on hand', { n: p.stockQuantity })}` : ''}</div></div></li>`).join('') : `<li class="none">${t('No product matches')}</li>`;
       $$('[data-i]', list).forEach((li) => { li.onmousedown = (e) => { e.preventDefault(); pick(shown[li.dataset.i]); }; });
     };
     inp.addEventListener('focus', () => { inp.select(); paint(); });
@@ -936,7 +991,7 @@
     const byId = Object.fromEntries(products.map((p) => [String(p.id), p]));
     const lines = container.querySelector('.lines');
     const totalEl = container.querySelector('[data-total]');
-    lines.innerHTML = `<div class="line line-head ${withCost ? '' : 'no-cost'}"><span>Product</span><span class="num">Qty</span>${withCost ? '<span class="num">Unit cost</span>' : ''}<span class="num">Line total</span><span></span></div>`;
+    lines.innerHTML = `<div class="line line-head ${withCost ? '' : 'no-cost'}"><span>${t('Product')}</span><span class="num">${t('Qty')}</span>${withCost ? `<span class="num">${t('Unit cost')}</span>` : ''}<span class="num">${t('Line total')}</span><span></span></div>`;
     const read = () => $$('.line[data-row]', lines).map((r) => ({
       productId: r.picker.value?.id ?? null,
       quantity: numOrNull(r.querySelector('[data-qty]').value),
@@ -952,7 +1007,7 @@
         total += sum;
         r.querySelector('.sum').textContent = p ? money(sum) : '';
         const over = !withCost && p && qty > p.stockQuantity;
-        r.querySelector('[data-qty]').title = over ? `Only ${p.stockQuantity} on hand` : '';
+        r.querySelector('[data-qty]').title = over ? t('Only {n} on hand', { n: p.stockQuantity }) : '';
         r.querySelector('[data-qty]').setAttribute('aria-invalid', over ? 'true' : 'false');
       });
       totalEl.textContent = money(total);
@@ -964,9 +1019,9 @@
       row.dataset.row = '1';
       row.picker = combo(products, { withStock: !withCost });
       row.appendChild(row.picker);
-      row.insertAdjacentHTML('beforeend', `<input type="number" min="1" value="${init?.quantity || 1}" aria-label="Quantity" data-qty class="num">
-        ${withCost ? '<input class="cost-in num" type="number" min="0" step="0.01" placeholder="0.00" aria-label="Unit cost" data-cost>' : ''}
-        <span class="sum"></span><button type="button" class="icon-btn" aria-label="Remove line" title="Remove line">${I.trash}</button>`);
+      row.insertAdjacentHTML('beforeend', `<input type="number" min="1" value="${init?.quantity || 1}" aria-label="${t('Quantity')}" data-qty class="num">
+        ${withCost ? `<input class="cost-in num" type="number" min="0" step="0.01" placeholder="0.00" aria-label="${t('Unit cost')}" data-cost>` : ''}
+        <span class="sum"></span><button type="button" class="icon-btn" aria-label="${t('Remove line')}" title="${t('Remove line')}">${I.trash}</button>`);
       row.querySelector('button').onclick = () => { row.remove(); if (!$$('.line[data-row]', lines).length) add(); recalc(); };
       row.addEventListener('input', recalc);
       row.picker.addEventListener('pick', (e) => {
@@ -994,24 +1049,24 @@
           ${field('customerId', 'Customer', select('customerId', [{ value: '', label: 'Choose a customer…' }, ...customers.map((c) => ({ value: c.id, label: `${c.fullName} (${c.email})` }))], ''))}
           ${field('addressId', 'Ship to', select('addressId', [{ value: '', label: 'Choose a customer first' }], ''))}
         </div>
-        <div class="field" data-field="items"><label>Items</label><div class="lines"></div>
-          <div class="lines-foot"><button type="button" class="btn btn-sm" data-add-line>${I.plus}Add line</button><span>Total <strong data-total></strong></span></div></div>
+        <div class="field" data-field="items"><label>${t('Items')}</label><div class="lines"></div>
+          <div class="lines-foot"><button type="button" class="btn btn-sm" data-add-line>${I.plus}${t('Add line')}</button><span>${t('Total')} <strong data-total></strong></span></div></div>
         ${field('note', 'Note (optional)', textarea('note', '', 'maxlength="500" rows="2"'))}
-        <div class="drawer-foot"><span class="small faint">Prices come from the catalogue. <kbd style="border-color:var(--line-2);color:var(--ink-2)">⌘ Enter</kbd> saves.</span><span class="spacer"></span><button type="submit" class="btn btn-primary">Create order</button></div>
+        <div class="drawer-foot"><span class="small faint">${t('Prices come from the catalogue.')} <kbd style="border-color:var(--line-2);color:var(--ink-2)">⌘ Enter</kbd> ${t('saves')}.</span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Create order')}</button></div>
       </form>`, (body) => {
       const form = body.querySelector('form');
       const read = linesEditor(form, products, false);
       form.querySelector('#f-customerId').addEventListener('change', async (e) => {
         const sel = form.querySelector('#f-addressId');
-        if (!e.target.value) { sel.innerHTML = '<option value="">Choose a customer first</option>'; return; }
+        if (!e.target.value) { sel.innerHTML = `<option value="">${t('Choose a customer first')}</option>`; return; }
         const addresses = await get(`/api/customers/${e.target.value}/addresses`);
-        sel.innerHTML = addresses.length ? addresses.map((a) => `<option value="${a.id}">${esc(a.title)}: ${esc(a.addressLine)}, ${esc(a.city)}</option>`).join('') : '<option value="">No saved address</option>';
+        sel.innerHTML = addresses.length ? addresses.map((a) => `<option value="${a.id}">${esc(a.title)}: ${esc(a.addressLine)}, ${esc(a.city)}</option>`).join('') : `<option value="">${t('No saved address')}</option>`;
       });
       onSubmit(form, async (v) => {
         const items = read().map((l) => ({ productId: l.productId, quantity: l.quantity }));
         const created = await api('POST', '/api/orders', { customerId: numOrNull(v.customerId), addressId: numOrNull(v.addressId), note: orNull(v.note), items });
         drawer.close(true);
-        toast(`${created.orderNumber} created for ${money(created.totalAmount)}`);
+        toast(t('{o} created for {a}', { o: created.orderNumber, a: money(created.totalAmount) }));
         if (location.hash !== '#/orders') location.hash = '#/orders'; else route();
       });
     });
@@ -1022,8 +1077,8 @@
   const customerState = { search: '', grid: { sort: 'name', dir: 'asc' } };
 
   async function renderCustomers() {
-    view.innerHTML = pageHead('Customers', '', can('CUSTOMERS_MANAGE') ? `<button class="btn btn-primary" data-new>${I.plus}New customer</button>` : '', 'Sales') + `
-      <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="Name, email or phone" aria-label="Search customers" value="${esc(customerState.search)}" data-search></label></div>
+    view.innerHTML = pageHead('Customers', '', can('CUSTOMERS_MANAGE') ? `<button class="btn btn-primary" data-new>${I.plus}${t('New customer')}</button>` : '', 'Sales') + `
+      <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Name, email or phone')}" aria-label="${t('Search customers')}" value="${esc(customerState.search)}" data-search></label></div>
       <div id="list">${loading()}</div>`;
     view.querySelector('[data-new]')?.addEventListener('click', () => editCustomer(null));
     const users = await lookups.customers();
@@ -1057,10 +1112,10 @@
         const page = await get(`/api/orders?customerId=${id}&size=100&sort=created_desc`);
         const live = page.content.filter((o) => o.status !== 'CANCELLED');
         const spent = live.reduce((s, o) => s + Number(o.totalAmount), 0);
-        return `<div class="kv-strip"><div><span>Orders</span><strong>${page.totalElements}</strong></div><div><span>Lifetime value</span><strong>${money(spent)}</strong></div>
-          <div><span>Average order</span><strong>${live.length ? money(spent / live.length) : '—'}</strong></div><div><span>Last order</span><strong style="font-size:13px">${page.content[0] ? date(page.content[0].createdAt) : '—'}</strong></div></div>
-          <div class="grid-wrap"><table><thead><tr><th>Order</th><th>Placed</th><th>Status</th><th class="num">Total</th></tr></thead><tbody>
-          ${page.content.map((o) => `<tr class="clickable" data-order="${o.id}"><td class="strong">${esc(o.orderNumber)}</td><td class="muted">${dateTime(o.createdAt)}</td><td>${statusPill(o.status)}</td><td class="num strong">${money(o.totalAmount)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No orders yet</td></tr>'}
+        return `<div class="kv-strip"><div><span>${t('Orders')}</span><strong>${page.totalElements}</strong></div><div><span>${t('Lifetime value')}</span><strong>${money(spent)}</strong></div>
+          <div><span>${t('Average order')}</span><strong>${live.length ? money(spent / live.length) : '—'}</strong></div><div><span>${t('Last order')}</span><strong style="font-size:13px">${page.content[0] ? date(page.content[0].createdAt) : '—'}</strong></div></div>
+          <div class="grid-wrap"><table><thead><tr><th>${t('Order')}</th><th>${t('Placed')}</th><th>${t('Status')}</th><th class="num">${t('Total')}</th></tr></thead><tbody>
+          ${page.content.map((o) => `<tr class="clickable" data-order="${o.id}"><td class="strong">${esc(o.orderNumber)}</td><td class="muted">${dateTime(o.createdAt)}</td><td>${statusPill(o.status)}</td><td class="num strong">${money(o.totalAmount)}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${t('No orders yet')}</td></tr>`}
           </tbody></table></div>`;
       }, mount: (body) => $$('[data-order]', body).forEach((tr) => tr.onclick = () => openOrder(tr.dataset.order)) }] : []),
     ] });
@@ -1071,18 +1126,18 @@
     return `<form novalidate data-user id="customer-form">
       <div class="row">${field('firstName', 'First name', input('firstName', u.firstName, `maxlength="60" ${ro}`))}${field('lastName', 'Last name', input('lastName', u.lastName, `maxlength="60" ${ro}`))}</div>
       <div class="row">${field('email', 'Email', input('email', u.email, `type="email" maxlength="120" ${ro}`))}${field('phone', 'Phone', input('phone', u.phone, `type="tel" placeholder="+48 501 234 567" ${ro}`))}</div>
-      ${edit ? `<div class="actions">${u.id ? `<button type="button" class="btn btn-danger btn-sm" data-delete>${I.trash}Remove customer</button>` : ''}<span class="grow"></span><button type="submit" class="btn btn-primary">${u.id ? 'Save changes' : 'Add customer'}</button></div><div data-confirm></div>` : ''}
+      ${edit ? `<div class="actions">${u.id ? `<button type="button" class="btn btn-danger btn-sm" data-delete>${I.trash}${t('Remove customer')}</button>` : ''}<span class="grow"></span><button type="submit" class="btn btn-primary">${u.id ? t('Save changes') : t('Add customer')}</button></div><div data-confirm></div>` : ''}
     </form>`;
   };
   async function addressesHtml(id, edit) {
     const addresses = await get(`/api/customers/${id}/addresses`);
-    return `<div class="section"><h3>Addresses</h3>
+    return `<div class="section"><h3>${t('Addresses')}</h3>
       <div class="grid-wrap"><table><tbody>${addresses.map((a) => `<tr><td class="strong" style="width:90px">${esc(a.title)}</td><td>${esc(a.addressLine)}, ${esc(a.postalCode || '')} ${esc(a.city)}, ${esc(a.country)}</td>
-        <td class="actions-cell">${edit ? `<button class="icon-btn" data-del-address="${a.id}" aria-label="Remove ${esc(a.title)} address">${I.trash}</button>` : ''}</td></tr>`).join('') || '<tr><td class="muted">No addresses saved</td></tr>'}</tbody></table></div>
+        <td class="actions-cell">${edit ? `<button class="icon-btn" data-del-address="${a.id}" aria-label="Remove ${esc(a.title)} address">${I.trash}</button>` : ''}</td></tr>`).join('') || `<tr><td class="muted">${t('No addresses saved')}</td></tr>`}</tbody></table></div>
       ${edit ? `<form novalidate data-address data-clean style="margin-top:10px">
-        <div class="row-3">${field('title', 'Label', input('title', '', 'placeholder="Home, Office…" maxlength="50"'))}${field('city', 'City', input('city', '', 'maxlength="80"'))}${field('postalCode', 'Postal code', input('postalCode', '', 'maxlength="15"'))}</div>
+        <div class="row-3">${field('title', 'Label', input('title', '', `placeholder="${t('Home, Office…')}" maxlength="50"`))}${field('city', 'City', input('city', '', 'maxlength="80"'))}${field('postalCode', 'Postal code', input('postalCode', '', 'maxlength="15"'))}</div>
         <div class="row">${field('addressLine', 'Street and number', input('addressLine', '', 'maxlength="255"'))}${field('country', 'Country', input('country', 'Poland', 'maxlength="60"'))}</div>
-        <button type="submit" class="btn btn-sm">${I.plus}Add address</button></form>` : ''}</div>`;
+        <button type="submit" class="btn btn-sm">${I.plus}${t('Add address')}</button></form>` : ''}</div>`;
   }
   function mountCustomerForm(body, u) {
     const id = u?.id;
@@ -1091,7 +1146,7 @@
     onSubmit(form, async (v) => {
       const res = await api(id ? 'PUT' : 'POST', id ? `/api/customers/${id}` : '/api/customers', { firstName: v.firstName, lastName: v.lastName, email: v.email, phone: orNull(v.phone) });
       drawer.dirty = false;
-      toast(id ? `${res.fullName} saved` : `${res.fullName} added. Add an address next.`);
+      toast(id ? t('{name} saved', { name: res.fullName }) : t('{name} added. Add an address next.', { name: res.fullName }));
       route();
       if (!id) editCustomer(res.id);
     });
@@ -1104,7 +1159,7 @@
       try { await api('DELETE', `/api/customers/${id}/addresses/${b.dataset.delAddress}`); toast('Address removed'); editCustomer(id); } catch (e) { toast(e.message, 'error'); }
     });
     body.querySelector('[data-delete]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-      `Remove ${u.fullName}? Past orders stay on record.`, 'Remove customer', async () => { await api('DELETE', `/api/customers/${id}`); saved(`${u.fullName} removed`); }));
+      t('Remove {name}? Past orders stay on record.', { name: u.fullName }), 'Remove customer', async () => { await api('DELETE', `/api/customers/${id}`); saved(t('{name} removed', { name: u.fullName })); }));
   }
 
   // ---------- Products ----------
@@ -1113,11 +1168,11 @@
 
   async function renderProducts() {
     const categories = await lookups.categories();
-    view.innerHTML = pageHead('Products', '', [can('PRODUCTS_MANAGE') && `<button class="btn" data-export>${I.download}Export CSV</button>`,
-      can('PRODUCTS_MANAGE') && `<button class="btn btn-primary" data-new>${I.plus}New product</button>`].filter(Boolean).join(''), 'Inventory') + `
+    view.innerHTML = pageHead('Products', '', [can('PRODUCTS_MANAGE') && `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
+      can('PRODUCTS_MANAGE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New product')}</button>`].filter(Boolean).join(''), 'Inventory') + `
       <div class="toolbar">
-        <label class="search">${I.search}<input type="search" placeholder="Name or SKU" aria-label="Search products" value="${esc(productQuery.search)}" data-search></label>
-        ${select('categoryFilter', [{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c.id, label: c.parentId ? `   ${c.name}` : c.name }))], productQuery.categoryId, 'aria-label="Filter by category" data-category')}
+        <label class="search">${I.search}<input type="search" placeholder="${t('Name or SKU')}" aria-label="${t('Search products')}" value="${esc(productQuery.search)}" data-search></label>
+        ${select('categoryFilter', [{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c.id, label: c.parentId ? `   ${c.name}` : c.name }))], productQuery.categoryId, `aria-label="${t('Filter by category')}" data-category`)}
       </div><div id="list">${loading()}</div>`;
     view.querySelector('[data-new]')?.addEventListener('click', () => editProduct(null, categories));
     view.querySelector('[data-export]')?.addEventListener('click', () => download('/api/products/export.csv', 'products.csv'));
@@ -1150,18 +1205,18 @@
     if (!id) { drawer.open('New product', productForm({}, categories, true), (body) => mountProductForm(body, null, categories)); return; }
     const p = await get(`/api/products/${id}`);
     drawer.open(p.name, '', null, { tabs: [
-      { id: 'details', label: 'Details', render: () => `<div class="kv-strip"><div><span>Price</span><strong>${money(p.price)}</strong></div><div><span>On hand</span><strong>${p.stockQuantity}</strong></div><div><span>Reorder at</span><strong>${p.lowStockThreshold}</strong></div><div><span>Stock value</span><strong>${money(p.price * p.stockQuantity)}</strong></div></div>${productForm(p, categories, edit)}${edit ? photoHtml(p) : ''}`, mount: (body) => mountProductForm(body, p, categories) },
+      { id: 'details', label: 'Details', render: () => `<div class="kv-strip"><div><span>${t('Price')}</span><strong>${money(p.price)}</strong></div><div><span>${t('On hand')}</span><strong>${p.stockQuantity}</strong></div><div><span>${t('Reorder at')}</span><strong>${p.lowStockThreshold}</strong></div><div><span>${t('Stock value')}</span><strong>${money(p.price * p.stockQuantity)}</strong></div></div>${productForm(p, categories, edit)}${edit ? photoHtml(p) : ''}`, mount: (body) => mountProductForm(body, p, categories) },
       ...(can('STOCK_VIEW') ? [{ id: 'moves', label: 'Stock history', render: async () => {
         const moves = await get(`/api/stock/movements?productId=${id}`);
-        return `<div class="grid-wrap"><table><thead><tr><th>When</th><th>Type</th><th class="num">Change</th><th class="num">After</th><th>Reference</th></tr></thead><tbody>
-          ${moves.map((m) => `<tr><td class="muted nowrap">${dateTime(m.createdAt)}</td><td>${movePill(m.type)}</td><td class="num strong ${m.quantityChange > 0 ? 'ok-text' : ''}">${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}</td><td class="num">${m.quantityAfter}</td><td class="small muted">${esc(m.reference || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No movements yet</td></tr>'}
+        return `<div class="grid-wrap"><table><thead><tr><th>${t('When')}</th><th>${t('Type')}</th><th class="num">${t('Quantity change')}</th><th class="num">${t('After')}</th><th>${t('Reference')}</th></tr></thead><tbody>
+          ${moves.map((m) => `<tr><td class="muted nowrap">${dateTime(m.createdAt)}</td><td>${movePill(m.type)}</td><td class="num strong ${m.quantityChange > 0 ? 'ok-text' : ''}">${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}</td><td class="num">${m.quantityAfter}</td><td class="small muted">${esc(m.reference || '')}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${t('No movements yet')}</td></tr>`}
           </tbody></table></div>`;
       } }] : []),
       { id: 'prices', label: 'Price history', render: async () => {
         const prices = await get(`/api/products/${id}/prices`);
-        return `<div class="grid-wrap"><table><thead><tr><th>Valid from</th><th class="num">Price</th><th class="num">Change</th></tr></thead><tbody>
+        return `<div class="grid-wrap"><table><thead><tr><th>${t('Valid from')}</th><th class="num">${t('Price')}</th><th class="num">${t('Price change')}</th></tr></thead><tbody>
           ${prices.map((h, i) => { const prev = prices[i + 1]; const ch = prev ? ((h.price - prev.price) / prev.price) * 100 : null;
-            return `<tr><td class="muted">${dateTime(h.validFrom)}${i === 0 ? ' <span class="pill info">current</span>' : ''}</td><td class="num strong">${money(h.price)}</td><td class="num ${ch > 0 ? 'ok-text' : ch < 0 ? 'danger-text' : 'faint'}">${ch === null ? 'first price' : `${ch > 0 ? '+' : ''}${ch.toFixed(1)}%`}</td></tr>`; }).join('')}
+            return `<tr><td class="muted">${dateTime(h.validFrom)}${i === 0 ? ` <span class="pill info">${t('current')}</span>` : ''}</td><td class="num strong">${money(h.price)}</td><td class="num ${ch > 0 ? 'ok-text' : ch < 0 ? 'danger-text' : 'faint'}">${ch === null ? t('first price') : `${ch > 0 ? '+' : ''}${ch.toFixed(1)}%`}</td></tr>`; }).join('')}
           </tbody></table></div>`;
       } },
     ] });
@@ -1177,21 +1232,21 @@
       </div>
       ${field('categoryId', 'Category', select('categoryId', [{ value: '', label: 'Uncategorised' }, ...categories.map((c) => ({ value: c.id, label: c.name }))], p.categoryId, ro))}
       ${field('description', 'Description', textarea('description', p.description, `maxlength="1000" rows="3" ${ro}`))}
-      ${!p.id ? '<p class="small muted">New products start with zero stock; receive a purchase to fill the shelf.</p>' : ''}
-      ${edit ? `<div class="actions">${p.id ? `<button type="button" class="btn btn-sm btn-danger" data-delete>${I.trash}Delete product</button>` : ''}<span class="grow"></span><button type="submit" class="btn btn-primary">${p.id ? 'Save changes' : 'Create product'}</button></div><div data-confirm></div>` : ''}
+      ${!p.id ? `<p class="small muted">${t('New products start with zero stock; receive a purchase to fill the shelf.')}</p>` : ''}
+      ${edit ? `<div class="actions">${p.id ? `<button type="button" class="btn btn-sm btn-danger" data-delete>${I.trash}${t('Delete product')}</button>` : ''}<span class="grow"></span><button type="submit" class="btn btn-primary">${p.id ? t('Save changes') : t('Create product')}</button></div><div data-confirm></div>` : ''}
     </form>`;
   };
-  const photoHtml = (p) => `<div class="section"><h3>Photo</h3><div class="photo"><div class="photo-pic">${productImage(p)}</div>
-    <div><p class="small muted" style="margin:0 0 8px">${p.imageUrl ? 'Uploaded photo.' : 'No photo yet, so a drawing is shown.'} JPG, PNG or WebP up to 3 MB.</p>
-    <div class="actions"><label class="btn btn-sm">${I.plus}${p.imageUrl ? 'Replace' : 'Upload photo'}<input type="file" accept="image/jpeg,image/png,image/webp" data-photo hidden></label>
-    ${p.imageUrl ? '<button type="button" class="btn btn-sm btn-danger" data-remove-photo>Remove</button>' : ''}</div></div></div></div>`;
+  const photoHtml = (p) => `<div class="section"><h3>${t('Photo')}</h3><div class="photo"><div class="photo-pic">${productImage(p)}</div>
+    <div><p class="small muted" style="margin:0 0 8px">${p.imageUrl ? t('Uploaded photo.') : t('No photo yet, so a drawing is shown.')} ${t('JPG, PNG or WebP up to 3 MB.')}</p>
+    <div class="actions"><label class="btn btn-sm">${I.plus}${p.imageUrl ? t('Replace') : t('Upload photo')}<input type="file" accept="image/jpeg,image/png,image/webp" data-photo hidden></label>
+    ${p.imageUrl ? `<button type="button" class="btn btn-sm btn-danger" data-remove-photo>${t('Remove')}</button>` : ''}</div></div></div></div>`;
   function mountProductForm(body, p, categories) {
     if (!can('PRODUCTS_MANAGE')) return;
     const id = p?.id;
     onSubmit(body.querySelector('#product-form'), async (v) => {
       const payload = { name: v.name, sku: v.sku, description: orNull(v.description), categoryId: numOrNull(v.categoryId), price: numOrNull(v.price), lowStockThreshold: numOrNull(v.lowStockThreshold) };
       const res = await api(id ? 'PUT' : 'POST', id ? `/api/products/${id}` : '/api/products', payload);
-      saved(id ? `${res.name} saved` : `${res.name} created`);
+      saved(t(id ? '{name} saved' : '{name} created', { name: res.name }));
     });
     body.querySelector('[data-photo]')?.addEventListener('change', async (e) => {
       const file = e.target.files[0];
@@ -1203,7 +1258,7 @@
       try { await api('DELETE', `/api/products/${id}/image`); toast('Photo removed'); editProduct(id, categories); route(); } catch (err) { toast(err.message, 'error'); }
     });
     body.querySelector('[data-delete]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-      `Delete ${p.name}? It leaves the catalogue; past orders keep it.`, 'Delete product', async () => { await api('DELETE', `/api/products/${id}`); saved(`${p.name} deleted`); }));
+      t('Delete {name}? It leaves the catalogue; past orders keep it.', { name: p.name }), 'Delete product', async () => { await api('DELETE', `/api/products/${id}`); saved(t('{name} deleted', { name: p.name })); }));
   }
 
   // ---------- Stock ----------
@@ -1212,14 +1267,14 @@
   const stockSelection = new Set();
 
   async function renderStock() {
-    view.innerHTML = pageHead('Stock', '', [can('STOCK_ADJUST') && `<button class="btn" data-adjust>${I.stock}Adjust stock</button>`,
-      can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-receive>${I.truck}Receive goods</button>`].filter(Boolean).join(''), 'Inventory') + `
+    view.innerHTML = pageHead('Stock', '', [can('STOCK_ADJUST') && `<button class="btn" data-adjust>${I.stock}${t('Adjust stock')}</button>`,
+      can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-receive>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
       <div id="stock-figs"></div>
       <div class="toolbar">
-        <div class="seg" role="group" aria-label="View">${[['levels', 'Levels'], ['map', 'Shelf map'], ['movements', 'History']].map(([v, l]) => `<button data-tab="${v}" class="${v === stockState.tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="seg" role="group" aria-label="${t('View')}">${[['levels', 'Levels'], ['map', 'Shelf map'], ['movements', 'History']].map(([v, l]) => `<button data-tab="${v}" class="${v === stockState.tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
         <span class="sep"></span>
-        <label class="search">${I.search}<input type="search" placeholder="Product or SKU" aria-label="Filter products" value="${esc(stockState.search)}" data-search></label>
-        ${stockState.tab !== 'movements' ? `<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-low ${stockState.onlyLow ? 'checked' : ''}>Only at or below reorder level</label>` : ''}
+        <label class="search">${I.search}<input type="search" placeholder="${t('Product or SKU')}" aria-label="${t('Filter products')}" value="${esc(stockState.search)}" data-search></label>
+        ${stockState.tab !== 'movements' ? `<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-low ${stockState.onlyLow ? 'checked' : ''}>${t('Only at or below reorder level')}</label>` : ''}
       </div><div id="list">${loading()}</div>`;
     $$('[data-tab]', view).forEach((b) => b.addEventListener('click', () => { stockState.tab = b.dataset.tab; renderStock(); }));
     view.querySelector('[data-adjust]')?.addEventListener('click', () => adjustStock());
@@ -1228,10 +1283,10 @@
     const stock = await get('/api/stock');
     const low = stock.filter((s) => s.lowStock);
     $('#stock-figs', view).innerHTML = `<section class="figures">
-      <div class="figure"><div class="label">Products tracked</div><div class="value">${stock.length}</div></div>
-      <div class="figure"><div class="label">Units on hand</div><div class="value">${stock.reduce((s, x) => s + x.quantity, 0)}</div></div>
-      <div class="figure ${low.length ? 'alert' : ''}"><div class="label">At or below reorder level</div><div class="value">${low.length}</div><div class="foot">${stock.filter((s) => s.quantity === 0).length} out of stock</div></div>
-      <div class="figure"><div class="label">Value at selling price</div><div class="value">${moneyShort(stock.reduce((s, x) => s + Number(x.stockValue), 0))}</div></div></section>`;
+      <div class="figure"><div class="label">${t('Products tracked')}</div><div class="value">${stock.length}</div></div>
+      <div class="figure"><div class="label">${t('Units on hand')}</div><div class="value">${stock.reduce((s, x) => s + x.quantity, 0)}</div></div>
+      <div class="figure ${low.length ? 'alert' : ''}"><div class="label">${t('At or below reorder level')}</div><div class="value">${low.length}</div><div class="foot">${t('{n} out of stock', { n: stock.filter((s) => s.quantity === 0).length })}</div></div>
+      <div class="figure"><div class="label">${t('Value at selling price')}</div><div class="value">${moneyShort(stock.reduce((s, x) => s + Number(x.stockValue), 0))}</div></div></section>`;
     const filtered = () => {
       const q = stockState.search.toLowerCase();
       return stock.filter((s) => (!q || `${s.productName} ${s.sku}`.toLowerCase().includes(q)) && (!stockState.onlyLow || s.lowStock));
@@ -1241,7 +1296,7 @@
       paint = () => grid(list, {
         rows: filtered(), key: (s) => s.productId, state: stockState.grid, onRow: (s) => editProduct(s.productId),
         selected: can('PURCHASES_CREATE') ? stockSelection : null, canSelect: () => true,
-        selectionBar: (sel) => `<span class="grow">${plural(sel.size, 'product')} selected</span><button class="btn btn-sm btn-primary" data-po>${I.truck}Create purchase for selected</button><button class="btn btn-sm btn-ghost" data-clear>Clear</button>`,
+        selectionBar: (sel) => `<span class="grow">${t('{n} selected', { n: plural(sel.size, 'product') })}</span><button class="btn btn-sm btn-primary" data-po>${I.truck}${t('Create purchase for selected')}</button><button class="btn btn-sm btn-ghost" data-clear>${t('Clear')}</button>`,
         afterSelectionDraw: (c) => {
           c.querySelector('[data-clear]')?.addEventListener('click', () => { stockSelection.clear(); paint(); });
           c.querySelector('[data-po]')?.addEventListener('click', () => newPurchase(reorderLines(stock.filter((s) => stockSelection.has(s.productId)))));
@@ -1253,7 +1308,7 @@
           { key: 'threshold', label: 'Reorder at', cls: 'num', value: (s) => s.lowStockThreshold, render: (s) => s.lowStockThreshold },
           { key: 'price', label: 'Unit price', cls: 'num', value: (s) => Number(s.unitPrice), render: (s) => money(s.unitPrice) },
           { key: 'value', label: 'Value', cls: 'num', value: (s) => Number(s.stockValue), render: (s) => `<span class="strong">${money(s.stockValue)}</span>` },
-          { key: 'act', label: '', cls: 'actions-cell', render: (s) => can('STOCK_ADJUST') ? `<button class="btn btn-sm btn-ghost" data-adjust-id="${s.productId}">Adjust</button>` : '' },
+          { key: 'act', label: '', cls: 'actions-cell', render: (s) => can('STOCK_ADJUST') ? `<button class="btn btn-sm btn-ghost" data-adjust-id="${s.productId}">${t('Adjust')}</button>` : '' },
         ],
         afterDraw: (c) => $$('[data-adjust-id]', c).forEach((b) => b.onclick = () => adjustStock(b.dataset.adjustId)),
       });
@@ -1263,10 +1318,10 @@
         const rows = filtered();
         const aisles = {};
         rows.forEach((s) => { (aisles[s.categoryName || 'Uncategorised'] ||= []).push(s); });
-        list.innerHTML = rows.length ? `<div class="legend" style="margin:8px 2px 10px"><span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>Healthy</span><span><i style="background:color-mix(in srgb,var(--warn) 40%,transparent)"></i>At or below reorder level</span><span><i style="border:1.5px solid var(--danger)"></i>Empty</span><span class="faint">Fill height shows stock against three times the reorder level. Click a bin to open the product.</span></div>
-          <div class="map">${Object.entries(aisles).sort().map(([name, items], i) => `<section class="aisle"><div class="aisle-head">Aisle ${String.fromCharCode(65 + i)}: ${esc(name)}<small>${plural(items.length, 'bin')}</small></div>
+        list.innerHTML = rows.length ? `<div class="legend" style="margin:8px 2px 10px"><span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>${t('Healthy')}</span><span><i style="background:color-mix(in srgb,var(--warn) 40%,transparent)"></i>${t('At or below reorder level')}</span><span><i style="border:1.5px solid var(--danger)"></i>${t('Empty')}</span><span class="faint">${t('Fill height shows stock against three times the reorder level. Click a bin to open the product.')}</span></div>
+          <div class="map">${Object.entries(aisles).sort().map(([name, items], i) => `<section class="aisle"><div class="aisle-head">${t('Aisle {a}: {name}', { a: String.fromCharCode(65 + i), name: esc(name) })}<small>${plural(items.length, 'bin')}</small></div>
             <div class="bins">${items.map((s) => { const pct = Math.min(100, (s.quantity / Math.max(s.lowStockThreshold * 3, 1)) * 100);
-              return `<button class="bin ${s.quantity === 0 ? 'out' : s.lowStock ? 'low' : ''}" data-bin="${s.productId}" title="${esc(s.productName)}: ${s.quantity} on hand, reorder at ${s.lowStockThreshold}"><i class="fill" style="height:${pct}%"></i><span>${esc(s.productName)}</span><b>${s.quantity}</b></button>`; }).join('')}</div></section>`).join('')}</div>`
+              return `<button class="bin ${s.quantity === 0 ? 'out' : s.lowStock ? 'low' : ''}" data-bin="${s.productId}" title="${esc(s.productName)}: ${esc(t('{q} on hand, reorder at {r}', { q: s.quantity, r: s.lowStockThreshold }))}"><i class="fill" style="height:${pct}%"></i><span>${esc(s.productName)}</span><b>${s.quantity}</b></button>`; }).join('')}</div></section>`).join('')}</div>`
           : `<div class="grid-wrap">${empty('No products match')}</div>`;
         $$('[data-bin]', list).forEach((b) => b.onclick = () => editProduct(b.dataset.bin));
       };
@@ -1281,7 +1336,7 @@
             { key: 'when', label: 'When', value: (m) => m.createdAt, render: (m) => `<span class="muted nowrap">${dateTime(m.createdAt)}</span>` },
             { key: 'product', label: 'Product', value: (m) => m.productName, render: (m) => `<span class="cell-title">${esc(m.productName)}</span>` },
             { key: 'type', label: 'Type', value: (m) => m.type, render: (m) => movePill(m.type) },
-            { key: 'change', label: 'Change', cls: 'num', value: (m) => m.quantityChange, render: (m) => `<span class="strong ${m.quantityChange > 0 ? 'ok-text' : ''}">${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}</span>` },
+            { key: 'change', label: 'Quantity change', cls: 'num', value: (m) => m.quantityChange, render: (m) => `<span class="strong ${m.quantityChange > 0 ? 'ok-text' : ''}">${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}</span>` },
             { key: 'after', label: 'After', cls: 'num', value: (m) => m.quantityAfter, render: (m) => m.quantityAfter },
             { key: 'ref', label: 'Reference', value: (m) => m.reference || '', render: (m) => `<span class="small muted">${esc(m.reference || '')}</span>` },
           ],
@@ -1297,13 +1352,13 @@
     const [products, r] = await Promise.all([lookups.products(), rules()]);
     const limited = !can('APPROVALS_DECIDE');
     drawer.open('Adjust stock', `
-      ${limited ? `<div class="notice">${I.info}<span>Changes of more than <strong>${r.stockAdjustmentThreshold} units</strong> go to a manager before the stock moves.</span></div>` : ''}
+      ${limited ? `<div class="notice">${I.info}<span>${t('Changes of more than <strong>{n} units</strong> go to a manager before the stock moves.', { n: r.stockAdjustmentThreshold })}</span></div>` : ''}
       <form novalidate id="adjust-form">
-        <div class="field" data-field="productId"><label>Product</label><div data-picker></div></div>
-        <div class="row">${field('quantityChange', 'Change', input('quantityChange', '', 'type="number" step="1" placeholder="e.g. -2 or 10"'), 'Negative removes, positive adds')}
-          <div class="field"><label>Result</label><div style="height:30px;display:flex;align-items:center" data-result class="muted">Choose a product</div></div></div>
-        ${field('reason', 'Reason', input('reason', '', 'maxlength="120" placeholder="e.g. Damaged in transit, annual count"'))}
-        <div class="drawer-foot"><span class="spacer"></span><button type="submit" class="btn btn-primary">Save adjustment</button></div>
+        <div class="field" data-field="productId"><label>${t('Product')}</label><div data-picker></div></div>
+        <div class="row">${field('quantityChange', 'Quantity change', input('quantityChange', '', `type="number" step="1" placeholder="${t('e.g. -2 or 10')}"`), 'Negative removes, positive adds')}
+          <div class="field"><label>${t('Result')}</label><div style="height:30px;display:flex;align-items:center" data-result class="muted">${t('Choose a product')}</div></div></div>
+        ${field('reason', 'Reason', input('reason', '', `maxlength="120" placeholder="${t('e.g. Damaged in transit, annual count')}"`))}
+        <div class="drawer-foot"><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Save adjustment')}</button></div>
       </form>`, (body) => {
       const form = body.querySelector('form');
       const picker = combo(products);
@@ -1314,8 +1369,8 @@
       const result = body.querySelector('[data-result]');
       const update = () => {
         const p = picker.value, ch = Number(form.quantityChange.value || 0);
-        result.innerHTML = p ? `${p.stockQuantity} → <strong class="${p.stockQuantity + ch < 0 ? 'danger-text' : ''}">&nbsp;${p.stockQuantity + ch}&nbsp;</strong> on hand` : 'Choose a product';
-        btn.textContent = limited && Math.abs(ch) > r.stockAdjustmentThreshold ? 'Send for approval' : 'Save adjustment';
+        result.innerHTML = p ? `${p.stockQuantity} → <strong class="${p.stockQuantity + ch < 0 ? 'danger-text' : ''}">&nbsp;${p.stockQuantity + ch}&nbsp;</strong> ${t('on hand')}` : t('Choose a product');
+        btn.textContent = limited && Math.abs(ch) > r.stockAdjustmentThreshold ? t('Send for approval') : t('Save adjustment');
       };
       picker.addEventListener('pick', () => { update(); form.quantityChange.focus(); });
       form.quantityChange.addEventListener('input', update);
@@ -1325,7 +1380,7 @@
         const res = await api('POST', '/api/stock/adjustments', { productId: picker.value?.id ?? null, quantityChange: numOrNull(v.quantityChange), reason: v.reason });
         drawer.close(true);
         if (res.approval) sentForApproval(res.approval);
-        else toast(`${res.movement.productName}: ${res.movement.quantityChange > 0 ? '+' : ''}${res.movement.quantityChange}, now ${res.movement.quantityAfter} on hand`);
+        else toast(`${res.movement.productName}: ${res.movement.quantityChange > 0 ? '+' : ''}${res.movement.quantityChange}, ${t('now {n} on hand', { n: res.movement.quantityAfter })}`);
         route();
       });
     });
@@ -1336,10 +1391,10 @@
   const purchaseState = { status: '', search: '', grid: { sort: 'date', dir: 'desc' } };
 
   async function renderPurchases() {
-    view.innerHTML = pageHead('Purchases', '', can('PURCHASES_CREATE') ? `<button class="btn btn-primary" data-new>${I.truck}Receive goods</button>` : '', 'Inventory') + `
+    view.innerHTML = pageHead('Purchases', '', can('PURCHASES_CREATE') ? `<button class="btn btn-primary" data-new>${I.truck}${t('Receive goods')}</button>` : '', 'Inventory') + `
       <div class="toolbar">
-        <label class="search">${I.search}<input type="search" placeholder="Supplier or invoice" aria-label="Search purchases" value="${esc(purchaseState.search)}" data-search></label>
-        <div class="seg" role="group" aria-label="Status">${[['', 'All'], ['RECEIVED', 'Received'], ['PENDING_APPROVAL', 'Awaiting approval'], ['REJECTED', 'Rejected']].map(([v, l]) => `<button data-status="${v}" class="${v === purchaseState.status ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <label class="search">${I.search}<input type="search" placeholder="${t('Supplier or invoice')}" aria-label="${t('Search purchases')}" value="${esc(purchaseState.search)}" data-search></label>
+        <div class="seg" role="group" aria-label="${t('Status')}">${[['', 'All'], ['RECEIVED', 'Received'], ['PENDING_APPROVAL', 'Awaiting approval'], ['REJECTED', 'Rejected']].map(([v, l]) => `<button data-status="${v}" class="${v === purchaseState.status ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
       </div><div id="list">${loading()}</div>`;
     view.querySelector('[data-new]')?.addEventListener('click', () => newPurchase());
     $$('[data-status]', view).forEach((b) => b.onclick = () => { purchaseState.status = b.dataset.status; purchaseState.grid.page = 0; renderPurchases(); });
@@ -1367,29 +1422,29 @@
   async function openPurchase(id) {
     const p = await get(`/api/purchases/${id}`);
     drawer.open(`${p.supplierName}`, `
-      <div class="kv-strip"><div><span>Status</span>${statusPill(p.status)}</div><div><span>Total cost</span><strong>${money(p.totalAmount)}</strong></div><div><span>Units</span><strong>${p.itemCount}</strong></div><div><span>Date</span><strong style="font-size:13px">${date(p.purchaseDate)}</strong></div></div>
-      ${p.status === 'PENDING_APPROVAL' ? `<div class="notice warn">${I.clock}<span>Not in stock yet: a manager has to approve this purchase first.${can('APPROVALS_DECIDE') ? ' <a href="#/approvals">Open approvals</a>' : ''}</span></div>` : ''}
-      ${p.status === 'REJECTED' ? `<div class="notice warn">${I.x}<span>A manager rejected this purchase, so nothing was added to stock.</span></div>` : ''}
-      <dl class="facts"><dt>Invoice</dt><dd>${esc(p.invoiceNumber || '—')}</dd><dt>Booked</dt><dd>${dateTime(p.createdAt)}</dd>${p.note ? `<dt>Note</dt><dd>${esc(p.note)}</dd>` : ''}</dl>
-      <div class="section"><h3>Items</h3><div class="grid-wrap"><table><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Unit cost</th><th class="num">Line total</th></tr></thead>
+      <div class="kv-strip"><div><span>${t('Status')}</span>${statusPill(p.status)}</div><div><span>${t('Total cost')}</span><strong>${money(p.totalAmount)}</strong></div><div><span>${t('Units')}</span><strong>${p.itemCount}</strong></div><div><span>${t('Date')}</span><strong style="font-size:13px">${date(p.purchaseDate)}</strong></div></div>
+      ${p.status === 'PENDING_APPROVAL' ? `<div class="notice warn">${I.clock}<span>${t('Not in stock yet: a manager has to approve this purchase first.')}${can('APPROVALS_DECIDE') ? ` <a href="#/approvals">${t('Open approvals')}</a>` : ''}</span></div>` : ''}
+      ${p.status === 'REJECTED' ? `<div class="notice warn">${I.x}<span>${t('A manager rejected this purchase, so nothing was added to stock.')}</span></div>` : ''}
+      <dl class="facts"><dt>${t('Invoice')}</dt><dd>${esc(p.invoiceNumber || '—')}</dd><dt>${t('Booked')}</dt><dd>${dateTime(p.createdAt)}</dd>${p.note ? `<dt>${t('Note')}</dt><dd>${esc(p.note)}</dd>` : ''}</dl>
+      <div class="section"><h3>${t('Items')}</h3><div class="grid-wrap"><table><thead><tr><th>${t('Product')}</th><th class="num">${t('Qty')}</th><th class="num">${t('Unit cost')}</th><th class="num">${t('Line total')}</th></tr></thead>
         <tbody>${p.items.map((i) => `<tr><td>${cell(esc(i.productName), esc(i.sku))}</td><td class="num">${i.quantity}</td><td class="num">${money(i.unitCost)}</td><td class="num strong">${money(i.lineTotal)}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="3">Total cost</td><td class="num">${money(p.totalAmount)}</td></tr></tfoot></table></div></div>`,
-    null, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" onclick="window.print()">${I.print}Print</button>` });
+        <tfoot><tr><td colspan="3">${t('Total cost')}</td><td class="num">${money(p.totalAmount)}</td></tr></tfoot></table></div></div>`,
+    null, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" onclick="window.print()">${I.print}${t('Print')}</button>` });
   }
 
   async function newPurchase(initialLines = []) {
     const [products, r] = await Promise.all([lookups.products(), rules()]);
     const limited = !can('APPROVALS_DECIDE');
     drawer.open('Receive goods', `
-      ${limited ? `<div class="notice">${I.info}<span>Purchases over <strong>${money(r.purchaseThreshold)}</strong> are held until a manager approves them.</span></div>` : ''}
-      ${initialLines.length ? `<div class="notice">${I.info}<span>Suggested quantities bring each product up to three times its reorder level. Change them as needed.</span></div>` : ''}
+      ${limited ? `<div class="notice">${I.info}<span>${t('Purchases over <strong>{a}</strong> are held until a manager approves them.', { a: money(r.purchaseThreshold) })}</span></div>` : ''}
+      ${initialLines.length ? `<div class="notice">${I.info}<span>${t('Suggested quantities bring each product up to three times its reorder level. Change them as needed.')}</span></div>` : ''}
       <form novalidate id="purchase-form">
         <div class="row-3">${field('supplierName', 'Supplier', input('supplierName', '', 'maxlength="120" list="suppliers"'))}${field('invoiceNumber', 'Invoice number', input('invoiceNumber', '', 'maxlength="40"'))}${field('purchaseDate', 'Date received', input('purchaseDate', today(), `type="date" max="${today()}"`))}</div>
         <datalist id="suppliers"></datalist>
-        <div class="field" data-field="items"><label>Items</label><div class="lines"></div>
-          <div class="lines-foot"><button type="button" class="btn btn-sm" data-add-line>${I.plus}Add line</button><span>Total cost <strong data-total></strong></span></div></div>
+        <div class="field" data-field="items"><label>${t('Items')}</label><div class="lines"></div>
+          <div class="lines-foot"><button type="button" class="btn btn-sm" data-add-line>${I.plus}${t('Add line')}</button><span>${t('Total cost')} <strong data-total></strong></span></div></div>
         ${field('note', 'Note (optional)', textarea('note', '', 'maxlength="500" rows="2"'))}
-        <div class="drawer-foot"><span class="small warn-text" data-hint></span><span class="spacer"></span><button type="submit" class="btn btn-primary">Save purchase</button></div>
+        <div class="drawer-foot"><span class="small warn-text" data-hint></span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Save purchase')}</button></div>
       </form>`, (body) => {
       const form = body.querySelector('form');
       get('/api/purchases').then((ps) => { body.querySelector('#suppliers').innerHTML = [...new Set(ps.map((x) => x.supplierName))].map((s) => `<option value="${esc(s)}">`).join(''); }).catch(() => {});
@@ -1397,8 +1452,8 @@
       const btn = form.querySelector('[type=submit]');
       form.addEventListener('lines', (e) => {
         const over = limited && e.detail.total > Number(r.purchaseThreshold);
-        hint.textContent = over ? 'Over the limit: this goes to a manager' : '';
-        btn.textContent = over ? 'Send for approval' : 'Save purchase';
+        hint.textContent = over ? t('Over the limit: this goes to a manager') : '';
+        btn.textContent = over ? t('Send for approval') : t('Save purchase');
       });
       const read = linesEditor(form, products, true, initialLines);
       if (initialLines.length) drawer.dirty = true;
@@ -1407,8 +1462,8 @@
         const res = await api('POST', '/api/purchases', { supplierName: v.supplierName, invoiceNumber: orNull(v.invoiceNumber), purchaseDate: orNull(v.purchaseDate), note: orNull(v.note), items });
         drawer.close(true);
         stockSelection.clear();
-        if (res.status === 'PENDING_APPROVAL') { toast(`Purchase from ${res.supplierName} sent for approval`, 'wait'); refreshCounts(); }
-        else toast(`Received: ${res.itemCount} units added to stock`);
+        if (res.status === 'PENDING_APPROVAL') { toast(t('Purchase from {s} sent for approval', { s: res.supplierName }), 'wait'); refreshCounts(); }
+        else toast(t('Received: {n} added to stock', { n: plural(res.itemCount, 'unit') }));
         route();
       });
     });
@@ -1418,13 +1473,13 @@
 
   async function renderCategories() {
     const edit = can('CATEGORIES_MANAGE');
-    view.innerHTML = pageHead('Categories', '', edit ? `<button class="btn btn-primary" data-new>${I.plus}New category</button>` : '', 'Inventory') + `<div id="list">${loading()}</div>`;
+    view.innerHTML = pageHead('Categories', '', edit ? `<button class="btn btn-primary" data-new>${I.plus}${t('New category')}</button>` : '', 'Inventory') + `<div id="list">${loading()}</div>`;
     const cats = await lookups.categories();
     const children = (pid) => cats.filter((c) => (c.parentId ?? null) === pid);
     const node = (c) => `<li><div class="tree-node">
         <div class="grow"><span class="name">${esc(c.name)}</span>${c.description ? ` <span class="small faint">${esc(c.description)}</span>` : ''}</div>
         <span class="pill">${plural(c.productCount, 'product')}</span>
-        ${edit ? `<div class="actions"><button class="icon-btn" data-sub="${c.id}" title="Add sub-category" aria-label="Add a sub-category to ${esc(c.name)}">${I.sub}</button><button class="icon-btn" data-edit="${c.id}" title="Edit" aria-label="Edit ${esc(c.name)}">${I.edit}</button></div>` : ''}
+        ${edit ? `<div class="actions"><button class="icon-btn" data-sub="${c.id}" title="${t('Add sub-category')}" aria-label="Add a sub-category to ${esc(c.name)}">${I.sub}</button><button class="icon-btn" data-edit="${c.id}" title="${t('Edit')}" aria-label="Edit ${esc(c.name)}">${I.edit}</button></div>` : ''}
       </div>${children(c.id).length ? `<ul>${children(c.id).map(node).join('')}</ul>` : ''}</li>`;
     const list = $('#list', view);
     list.innerHTML = `<div class="grid-wrap">${cats.length ? `<ul class="tree">${children(null).map(node).join('')}</ul>` : empty('No categories yet')}</div>`;
@@ -1438,20 +1493,20 @@
     const blocked = new Set(id ? [id] : []);
     let grew = true;
     while (grew) { grew = false; cats.forEach((x) => { if (blocked.has(x.parentId) && !blocked.has(x.id)) { blocked.add(x.id); grew = true; } }); }
-    drawer.open(id ? `Edit ${c.name}` : 'New category', `
+    drawer.open(id ? `Edit ${c.name}` : t('New category'), `
       <form novalidate id="category-form">
         ${field('name', 'Name', input('name', c.name, 'maxlength="100"'))}
         ${field('parentId', 'Parent category', select('parentId', [{ value: '', label: 'None (top level)' }, ...cats.filter((x) => !blocked.has(x.id)).map((x) => ({ value: x.id, label: x.name }))], c.parentId))}
         ${field('description', 'Description', textarea('description', c.description, 'maxlength="500" rows="3"'))}
-        <div class="drawer-foot">${id ? `<button type="button" class="btn btn-danger" data-delete>${I.trash}Delete</button>` : ''}<span class="spacer"></span><button type="submit" class="btn btn-primary">${id ? 'Save changes' : 'Create category'}</button></div>
+        <div class="drawer-foot">${id ? `<button type="button" class="btn btn-danger" data-delete>${I.trash}${t('Delete')}</button>` : ''}<span class="spacer"></span><button type="submit" class="btn btn-primary">${id ? t('Save changes') : t('Create category')}</button></div>
         <div data-confirm></div>
       </form>`, (body) => {
       onSubmit(body.querySelector('form'), async (v) => {
         const res = await api(id ? 'PUT' : 'POST', id ? `/api/categories/${id}` : '/api/categories', { name: v.name, description: orNull(v.description), parentId: numOrNull(v.parentId) });
-        saved(id ? `${res.name} saved` : `${res.name} created`);
+        saved(t(id ? '{name} saved' : '{name} created', { name: res.name }));
       });
       body.querySelector('[data-delete]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-        `Delete ${c.name}? Categories that still hold products or sub-categories cannot be deleted.`, 'Delete category', async () => { await api('DELETE', `/api/categories/${id}`); saved(`${c.name} deleted`); }));
+        t('Delete {name}? Categories that still hold products or sub-categories cannot be deleted.', { name: c.name }), 'Delete category', async () => { await api('DELETE', `/api/categories/${id}`); saved(t('{name} deleted', { name: c.name })); }));
     });
   }
 
@@ -1470,30 +1525,30 @@
   async function renderReports() {
     const presets = [['30', '30 days'], ['90', '90 days'], ['365', '12 months'], ['year', 'This year'], ['custom', 'Custom']];
     const { from, to } = rangeOf(reportRange.preset);
-    view.innerHTML = pageHead('Sales report', `${date(from)} to ${date(to)}. Cancelled orders are excluded.`, `<button class="btn" data-export>${I.download}Download CSV</button>`, 'Analysis') + `
-      <div class="toolbar"><div class="seg" role="group" aria-label="Period">${presets.map(([v, l]) => `<button data-preset="${v}" class="${v === reportRange.preset ? 'on' : ''}">${l}</button>`).join('')}</div>
-        ${reportRange.preset === 'custom' ? `<span class="sep"></span><input type="date" data-from value="${from}" max="${today()}" style="width:150px" aria-label="From"><span class="muted">to</span><input type="date" data-to value="${to}" max="${today()}" style="width:150px" aria-label="To"><button class="btn btn-sm" data-apply>Apply</button>` : ''}
+    view.innerHTML = pageHead('Sales report', t('{a} to {b}. Cancelled orders are excluded.', { a: date(from), b: date(to) }), `<button class="btn" data-export>${I.download}${t('Download CSV')}</button>`, 'Analysis') + `
+      <div class="toolbar"><div class="seg" role="group" aria-label="${t('Period')}">${presets.map(([v, l]) => `<button data-preset="${v}" class="${v === reportRange.preset ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
+        ${reportRange.preset === 'custom' ? `<span class="sep"></span><input type="date" data-from value="${from}" max="${today()}" style="width:150px" aria-label="${t('From')}"><span class="muted">to</span><input type="date" data-to value="${to}" max="${today()}" style="width:150px" aria-label="${t('To')}"><button class="btn btn-sm" data-apply>${t('Apply')}</button>` : ''}
       </div><div id="report" style="margin-top:10px">${loading()}</div>`;
     $$('[data-preset]', view).forEach((b) => b.onclick = () => { reportRange.preset = b.dataset.preset; if (b.dataset.preset === 'custom') { reportRange.from = from; reportRange.to = to; } renderReports(); });
     view.querySelector('[data-apply]')?.addEventListener('click', () => { reportRange.from = view.querySelector('[data-from]').value; reportRange.to = view.querySelector('[data-to]').value; renderReports(); });
     view.querySelector('[data-export]').onclick = () => download(`/api/reports/sales.csv?from=${from}&to=${to}`, 'sales.csv');
     const r = await get(`/api/reports/sales?from=${from}&to=${to}`);
-    const fig = (label, value) => `<div class="figure"><div class="label">${label}</div><div class="value">${value}</div></div>`;
-    const months = r.byMonth.map((m) => ({ total: m.revenue, label: new Date(m.label + '-01').toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }) }));
+    const fig = (label, value) => `<div class="figure"><div class="label">${t(label)}</div><div class="value">${value}</div></div>`;
+    const months = r.byMonth.map((m) => ({ total: m.revenue, label: new Date(m.label + '-01').toLocaleDateString(I18N.locale, { month: 'short', year: '2-digit' }) }));
     const totalRev = Number(r.revenue) || 1;
     $('#report', view).innerHTML = `
       <section class="figures">${fig('Revenue', money(r.revenue))}${fig('Orders', r.orders)}${fig('Average order', money(r.averageOrderValue))}${fig('Units sold', r.unitsSold)}${fig('Cancelled orders', r.cancelledOrders)}</section>
       <div class="cols">
         <div class="stack">
-          <section class="panel"><div class="panel-head"><h2>Revenue by month</h2></div><div class="panel-body">${r.orders ? barChart(months, { monthly: true }) : '<p class="muted">No sales in this period.</p>'}</div></section>
-          <section class="panel"><div class="panel-head"><h2>By category</h2></div><div class="grid-wrap flush"><table><thead><tr><th>Category</th><th class="num">Units</th><th class="num">Revenue</th><th class="num">Share</th></tr></thead><tbody>
-            ${r.byCategory.map((c) => `<tr><td class="cell-title">${esc(c.label)}</td><td class="num">${c.units}</td><td class="num strong">${money(c.revenue)}</td><td class="num muted">${((Number(c.revenue) / totalRev) * 100).toFixed(1)}%</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No sales</td></tr>'}
+          <section class="panel"><div class="panel-head"><h2>${t('Revenue by month')}</h2></div><div class="panel-body">${r.orders ? barChart(months, { monthly: true }) : `<p class="muted">${t('No sales in this period.')}</p>`}</div></section>
+          <section class="panel"><div class="panel-head"><h2>${t('By category')}</h2></div><div class="grid-wrap flush"><table><thead><tr><th>${t('Category')}</th><th class="num">${t('Units')}</th><th class="num">${t('Revenue')}</th><th class="num">${t('Share')}</th></tr></thead><tbody>
+            ${r.byCategory.map((c) => `<tr><td class="cell-title">${esc(c.label)}</td><td class="num">${c.units}</td><td class="num strong">${money(c.revenue)}</td><td class="num muted">${((Number(c.revenue) / totalRev) * 100).toFixed(1)}%</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${t('No sales')}</td></tr>`}
           </tbody></table></div></section>
         </div>
         <div class="stack">
-          <section class="panel"><div class="panel-head"><h2>Revenue share</h2></div><div class="panel-body">${r.byCategory.length ? hbars(r.byCategory, (s) => Number(s.revenue), (s) => money(s.revenue)) : '<p class="muted">No sales.</p>'}</div></section>
-          <section class="panel"><div class="panel-head"><h2>Top customers</h2></div><div class="grid-wrap flush"><table><thead><tr><th>Customer</th><th class="num">Orders</th><th class="num">Revenue</th></tr></thead><tbody>
-            ${r.topCustomers.map((c) => `<tr class="${can('CUSTOMERS_VIEW') ? 'clickable' : ''}" data-cust="${c.customerId}"><td>${cell(esc(c.name), esc(c.email))}</td><td class="num">${c.orders}</td><td class="num strong">${money(c.revenue)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No customers in this period</td></tr>'}
+          <section class="panel"><div class="panel-head"><h2>${t('Revenue share')}</h2></div><div class="panel-body">${r.byCategory.length ? hbars(r.byCategory, (s) => Number(s.revenue), (s) => money(s.revenue)) : `<p class="muted">${t('No sales.')}</p>`}</div></section>
+          <section class="panel"><div class="panel-head"><h2>${t('Top customers')}</h2></div><div class="grid-wrap flush"><table><thead><tr><th>${t('Customer')}</th><th class="num">${t('Orders')}</th><th class="num">${t('Revenue')}</th></tr></thead><tbody>
+            ${r.topCustomers.map((c) => `<tr class="${can('CUSTOMERS_VIEW') ? 'clickable' : ''}" data-cust="${c.customerId}"><td>${cell(esc(c.name), esc(c.email))}</td><td class="num">${c.orders}</td><td class="num strong">${money(c.revenue)}</td></tr>`).join('') || `<tr><td colspan="3" class="muted">${t('No customers in this period')}</td></tr>`}
           </tbody></table></div></section>
         </div>
       </div>`;
@@ -1530,34 +1585,34 @@
   const auditColumns = [
     { key: 'when', label: 'When', render: (e) => `<span class="muted nowrap">${dateTime(e.createdAt)}</span>` },
     { key: 'kind', label: '', render: (e) => { const [k, icon] = AUDIT_KIND(e.action); return `<span class="log-kind ${k}">${icon}</span>`; } },
-    { key: 'who', label: 'Person', render: (e) => cell(esc(e.actorName), e.actorRole ? esc(e.actorRole.charAt(0) + e.actorRole.slice(1).toLowerCase()) : '') },
-    { key: 'what', label: 'Action', render: (e) => `<span class="nowrap">${esc(ACTION_LABEL[e.action] || e.action)}</span>` },
-    { key: 'details', label: 'Details', render: (e) => `<span class="small muted">${esc(e.details || '')}</span>` },
+    { key: 'who', label: 'Person', render: (e) => cell(esc(e.actorName), e.actorRole ? esc(t(e.actorRole.charAt(0) + e.actorRole.slice(1).toLowerCase())) : '') },
+    { key: 'what', label: 'Action', render: (e) => `<span class="nowrap">${esc(t(ACTION_LABEL[e.action] || e.action))}</span>` },
+    { key: 'details', label: 'Details', render: (e) => `<span class="small muted">${esc(t(I18N.server(e.details || '')))}</span>` },
   ];
-  const consoleNotice = () => `<div class="notice console">${I.shield}<span>Owner console. Changes here affect what everyone else can do, and each one is written to the audit log.</span></div>`;
+  const consoleNotice = () => `<div class="notice console">${I.shield}<span>${t('Owner console. Changes here affect what everyone else can do, and each one is written to the audit log.')}</span></div>`;
 
   async function renderConsole() {
     view.innerHTML = pageHead('Console overview', '', '', 'Owner console') + loading();
     const o = await get('/api/console/overview');
-    const fig = (label, value, foot = '', cls = '') => `<div class="figure ${cls}"><div class="label">${label}</div><div class="value">${value}</div><div class="foot">${foot}</div></div>`;
-    view.innerHTML = pageHead('Console overview', '', `<a class="btn" href="#/rules">${I.rules}Approval rules</a><button class="btn btn-primary" data-add>${I.plus}Add team member</button>`, 'Owner console') + consoleNotice() + `
+    const fig = (label, value, foot = '', cls = '') => `<div class="figure ${cls}"><div class="label">${t(label)}</div><div class="value">${value}</div><div class="foot">${t(foot)}</div></div>`;
+    view.innerHTML = pageHead('Console overview', '', `<a class="btn" href="#/rules">${I.rules}${t('Approval rules')}</a><button class="btn btn-primary" data-add>${I.plus}${t('Add team member')}</button>`, 'Owner console') + consoleNotice() + `
       <section class="figures">
-        ${fig('Team members', o.staffCount, Object.entries(o.staffByRole).map(([r, n]) => `${n} ${r.toLowerCase()}`).join(', '))}
-        ${fig('Waiting for approval', o.pendingApprovals, o.pendingApprovals ? '<a href="#/approvals">Review now</a>' : 'Inbox is clear', o.pendingApprovals ? 'alert' : '')}
+        ${fig('Team members', o.staffCount, Object.entries(o.staffByRole).map(([r, n]) => `${n} ${t(r.charAt(0) + r.slice(1).toLowerCase()).toLowerCase()}`).join(', '))}
+        ${fig('Waiting for approval', o.pendingApprovals, o.pendingApprovals ? `<a href="#/approvals">${t('Review now')}</a>` : t('Inbox is clear'), o.pendingApprovals ? 'alert' : '')}
         ${fig('Approved, 30 days', o.approvedLast30Days)}
         ${fig('Rejected, 30 days', o.rejectedLast30Days)}
-        ${fig('Audit events, 24 h', o.auditEventsLast24h, '<a href="#/audit">Open the log</a>')}
+        ${fig('Audit events, 24 h', o.auditEventsLast24h, `<a href="#/audit">${t('Open the log')}</a>`)}
       </section>
       <div class="cols">
-        <section class="panel"><div class="panel-head"><h2>Recent activity</h2><a href="#/audit">Full audit log</a></div><div id="recent"></div></section>
+        <section class="panel"><div class="panel-head"><h2>${t('Recent activity')}</h2><a href="#/audit">${t('Full audit log')}</a></div><div id="recent"></div></section>
         <div class="stack">
-          <section class="panel"><div class="panel-head"><h2>Approval limits</h2><a href="#/rules">Change</a></div>
+          <section class="panel"><div class="panel-head"><h2>${t('Approval limits')}</h2><a href="#/rules">${t('Change')}</a></div>
             <div class="grid-wrap flush"><table><tbody>
-              <tr><td>Purchases above</td><td class="num strong">${money(o.rules.purchaseThreshold)}</td></tr>
-              <tr><td>Stock corrections above</td><td class="num strong">${o.rules.stockAdjustmentThreshold} units</td></tr>
-              <tr><td>Cancellations by staff</td><td class="num strong">${o.rules.orderCancelNeedsApproval ? 'Need approval' : 'Allowed'}</td></tr>
+              <tr><td>${t('Purchases above')}</td><td class="num strong">${money(o.rules.purchaseThreshold)}</td></tr>
+              <tr><td>${t('Stock corrections above')}</td><td class="num strong">${o.rules.stockAdjustmentThreshold} units</td></tr>
+              <tr><td>${t('Cancellations by staff')}</td><td class="num strong">${o.rules.orderCancelNeedsApproval ? t('Need approval') : t('Allowed')}</td></tr>
             </tbody></table></div></section>
-          <section class="panel"><div class="panel-head"><h2>Last sign-in</h2><a href="#/team">Team</a></div>
+          <section class="panel"><div class="panel-head"><h2>${t('Last sign-in')}</h2><a href="#/team">${t('Team')}</a></div>
             <div class="grid-wrap flush"><table><tbody>${o.staff.map((s) => `<tr><td><div class="person">${avatar(s.name)}<span class="cell-title">${esc(s.name)}</span></div></td><td>${roleChip(s.role, s.roleLabel)}</td><td class="num muted">${ago(s.lastLoginAt)}</td></tr>`).join('')}</tbody></table></div></section>
         </div>
       </div>`;
@@ -1576,24 +1631,24 @@
     view.innerHTML = pageHead('Team & roles', '', '', 'Owner console') + loading();
     const [staff, roles] = await Promise.all([get('/api/staff'), get('/api/staff/roles')]);
     const roleInfo = Object.fromEntries(roles.map((r) => [r.role, r]));
-    view.innerHTML = pageHead('Team & roles', 'Role changes take effect the next time the person signs in.', `<button class="btn btn-primary" data-new>${I.plus}Add team member</button>`, 'Owner console') + `
-      <section class="panel"><div class="panel-head"><h2>Chain of command</h2></div>${TIERS.map((t) => {
-        const people = staff.filter((u) => t.roles.includes(u.role));
-        return `<div class="tier ${t.step === 3 ? 'top' : ''}">
-          <div class="tier-name"><span class="tier-step">${t.step}</span><div><h3>${t.name}</h3><p>${t.text}</p></div></div>
-          <div><div class="tier-people">${people.map((u) => `<button class="member" data-member="${u.id}">${avatar(u.fullName)}<span><strong>${esc(u.fullName)}${u.id === session.user.id ? ' (you)' : ''}</strong><small>${esc(u.roleLabel)}, signed in ${ago(u.lastLoginAt)}</small></span></button>`).join('')}
-            <button class="member add" data-new-role="${t.roles[0]}">${I.plus} Add ${t.step === 1 ? 'staff' : t.name.toLowerCase()}</button></div>
-            ${t.roles.map((r) => {
-              const below = t.step === 3 ? roleInfo.MANAGER.permissions : t.step === 2 ? [...roleInfo.WAREHOUSE.permissions, ...roleInfo.SALES.permissions] : [];
+    view.innerHTML = pageHead('Team & roles', 'Role changes and deactivations take effect immediately.', `<button class="btn btn-primary" data-new>${I.plus}${t('Add team member')}</button>`, 'Owner console') + `
+      <section class="panel"><div class="panel-head"><h2>${t('Chain of command')}</h2></div>${TIERS.map((tier) => {
+        const people = staff.filter((u) => tier.roles.includes(u.role));
+        return `<div class="tier ${tier.step === 3 ? 'top' : ''}">
+          <div class="tier-name"><span class="tier-step">${tier.step}</span><div><h3>${t(tier.name)}</h3><p>${t(tier.text)}</p></div></div>
+          <div><div class="tier-people">${people.map((u) => `<button class="member" data-member="${u.id}">${avatar(u.fullName)}<span><strong>${esc(u.fullName)}${u.id === session.user.id ? ` (${t('you')})` : ''}</strong><small>${esc(t(u.roleLabel))}, ${t('signed in {t}', { t: ago(u.lastLoginAt) })}</small></span></button>`).join('')}
+            <button class="member add" data-new-role="${tier.roles[0]}">${I.plus} ${t(tier.step === 1 ? 'Add staff' : tier.step === 2 ? 'Add manager' : 'Add owner')}</button></div>
+            ${tier.roles.map((r) => {
+              const below = tier.step === 3 ? roleInfo.MANAGER.permissions : tier.step === 2 ? [...roleInfo.WAREHOUSE.permissions, ...roleInfo.SALES.permissions] : [];
               const shown = roleInfo[r].permissions.filter((p) => !below.includes(p));
-              const lead = t.step === 3 ? 'Everything a manager can, plus' : t.step === 2 ? 'Everything staff can, plus' : `${roleInfo[r].label}:`;
-              return `<div class="tier-perms"><span class="perm-lead">${lead}</span>${shown.map((p) => `<span class="perm">${PERM_LABEL[p] || p}</span>`).join('')}</div>`;
+              const lead = tier.step === 3 ? t('Everything a manager can, plus') : tier.step === 2 ? t('Everything staff can, plus') : `${t(roleInfo[r].label)}:`;
+              return `<div class="tier-perms"><span class="perm-lead">${lead}</span>${shown.map((p) => `<span class="perm">${t(PERM_LABEL[p] || p)}</span>`).join('')}</div>`;
             }).join('')}</div></div>`;
       }).join('')}</section>
-      <section class="panel" style="margin-top:10px"><div class="panel-head"><h2>All accounts</h2></div><div id="accounts"></div></section>
-      <section class="panel" style="margin-top:10px"><div class="panel-head"><h2>Permission matrix</h2></div>
-        <div class="grid-wrap flush"><div class="scroll"><table class="matrix"><thead><tr><th>Permission</th>${roles.map((r) => `<th>${esc(r.label)}</th>`).join('')}</tr></thead>
-        <tbody>${Object.keys(PERM_LABEL).map((p) => `<tr><td>${PERM_LABEL[p]}</td>${roles.map((r) => r.permissions.includes(p) ? `<td class="yes">${I.check}</td>` : '<td class="no">–</td>').join('')}</tr>`).join('')}</tbody></table></div></div></section>`;
+      <section class="panel" style="margin-top:10px"><div class="panel-head"><h2>${t('All accounts')}</h2></div><div id="accounts"></div></section>
+      <section class="panel" style="margin-top:10px"><div class="panel-head"><h2>${t('Permission matrix')}</h2></div>
+        <div class="grid-wrap flush"><div class="scroll"><table class="matrix"><thead><tr><th>${t('Permission')}</th>${roles.map((r) => `<th>${esc(t(r.label))}</th>`).join('')}</tr></thead>
+        <tbody>${Object.keys(PERM_LABEL).map((p) => `<tr><td>${t(PERM_LABEL[p])}</td>${roles.map((r) => r.permissions.includes(p) ? `<td class="yes">${I.check}</td>` : `<td class="no">–</td>`).join('')}</tr>`).join('')}</tbody></table></div></div></section>`;
     view.querySelector('[data-new]').onclick = () => newStaff(roles);
     $$('[data-new-role]', view).forEach((b) => b.onclick = () => newStaff(roles, b.dataset.newRole));
     $$('[data-member]', view).forEach((b) => b.onclick = () => openStaff(staff.find((u) => String(u.id) === b.dataset.member), roles));
@@ -1618,10 +1673,10 @@
         <div class="row">${field('firstName', 'First name', input('firstName', '', 'maxlength="60"'))}${field('lastName', 'Last name', input('lastName', '', 'maxlength="60"'))}</div>
         <div class="row">${field('email', 'Work email', input('email', '', 'type="email" maxlength="120"'), 'They sign in with this')}${field('role', 'Role', select('role', roleOptions(roles), role))}</div>
         ${field('password', 'Starting password', input('password', '', 'type="password" autocomplete="new-password"'), 'At least 8 characters. They can change it under My account.')}
-        <div class="drawer-foot"><span class="spacer"></span><button type="submit" class="btn btn-primary">Add to the team</button></div>
+        <div class="drawer-foot"><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Add to the team')}</button></div>
       </form>`, (body) => onSubmit(body.querySelector('form'), async (v) => {
       const res = await api('POST', '/api/staff', { firstName: v.firstName, lastName: v.lastName, email: v.email, role: v.role, password: v.password });
-      saved(`${res.fullName} added as ${res.roleLabel.toLowerCase()}`);
+      saved(t('{name} added as {role}', { name: res.fullName, role: t(res.roleLabel) }));
     }));
   }
 
@@ -1629,17 +1684,17 @@
     const self = u.id === session.user.id;
     drawer.open(u.fullName, `
       <div class="person" style="margin-bottom:12px">${avatar(u.fullName, 'lg')}<div class="grow"><div class="strong">${esc(u.email)}</div><div class="small muted">Joined ${date(u.createdAt)}, last signed in ${ago(u.lastLoginAt)}</div></div>${roleChip(u.role, u.roleLabel)}</div>
-      ${self ? `<div class="notice">${I.info}<span>This is your own account. Another owner has to change your role or deactivate you. Change your password under My account.</span></div>` : `
-      <form novalidate data-role id="role-form"><div class="row">${field('role', 'Role', select('role', roleOptions(roles), u.role), 'Takes effect at their next sign-in')}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">Change role</button></div></div></form>
-      <div class="section"><h3>Reset password</h3>
-        <form novalidate data-password data-clean><div class="row">${field('password', 'New password', input('password', '', 'type="password" autocomplete="new-password"'))}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">${I.key}Set password</button></div></div></form></div>
-      <div class="section"><h3>Access</h3><p class="small muted" style="margin:0 0 8px">Deactivated accounts can no longer sign in. Their history stays in the audit log.</p>
-        <button class="btn btn-danger btn-sm" data-deactivate>Deactivate account</button><div data-confirm></div></div>`}`, (body) => {
+      ${self ? `<div class="notice">${I.info}<span>${t('This is your own account. Another owner has to change your role or deactivate you. Change your password under My account.')}</span></div>` : `
+      <form novalidate data-role id="role-form"><div class="row">${field('role', 'Role', select('role', roleOptions(roles), u.role), 'Takes effect immediately')}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">${t('Change role')}</button></div></div></form>
+      <div class="section"><h3>${t('Reset password')}</h3>
+        <form novalidate data-password data-clean><div class="row">${field('password', 'New password', input('password', '', 'type="password" autocomplete="new-password"'))}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">${I.key}${t('Set password')}</button></div></div></form></div>
+      <div class="section"><h3>${t('Access')}</h3><p class="small muted" style="margin:0 0 8px">${t('Deactivated accounts can no longer sign in. Their history stays in the audit log.')}</p>
+        <button class="btn btn-danger btn-sm" data-deactivate>${t('Deactivate account')}</button><div data-confirm></div></div>`}`, (body) => {
       if (self) return;
-      onSubmit(body.querySelector('[data-role]'), async (v) => { const s = await api('PUT', `/api/staff/${u.id}/role`, { role: v.role }); saved(`${s.fullName} is now ${s.roleLabel.toLowerCase()}`); });
-      onSubmit(body.querySelector('[data-password]'), async (v) => { await api('PUT', `/api/staff/${u.id}/password`, { password: v.password }); toast(`Password changed for ${u.fullName}`); body.querySelector('[data-password]').reset(); });
+      onSubmit(body.querySelector('[data-role]'), async (v) => { const s = await api('PUT', `/api/staff/${u.id}/role`, { role: v.role }); saved(t('{name} is now {role}', { name: s.fullName, role: t(s.roleLabel) })); });
+      onSubmit(body.querySelector('[data-password]'), async (v) => { await api('PUT', `/api/staff/${u.id}/password`, { password: v.password }); toast(t('Password changed for {name}', { name: u.fullName })); body.querySelector('[data-password]').reset(); });
       body.querySelector('[data-deactivate]').addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-        `Deactivate ${u.fullName}? They lose access at their next request.`, 'Deactivate', async () => { await api('DELETE', `/api/staff/${u.id}`); saved(`${u.fullName} deactivated`); }));
+        t('Deactivate {name}? They lose access immediately.', { name: u.fullName }), 'Deactivate', async () => { await api('DELETE', `/api/staff/${u.id}`); saved(t('{name} deactivated', { name: u.fullName })); }));
     });
   }
 
@@ -1647,17 +1702,17 @@
     const r = await get('/api/settings/approval-rules');
     view.innerHTML = pageHead('Approval rules', 'Limits for warehouse and sales staff. Managers and owners act directly.', '', 'Owner console') + consoleNotice() + `
       <form novalidate class="panel" id="rules-form">
-        <div class="rule"><div><h3>Large purchases</h3><p>A delivery worth more than this is booked, but the goods only count as stock once a manager approves.</p></div>
-          <div data-field="purchaseThreshold"><div class="affix"><span class="pre">€</span><input name="purchaseThreshold" type="number" min="0" step="50" value="${r.purchaseThreshold}" aria-label="Purchase limit in euro"></div></div></div>
-        <div class="rule"><div><h3>Large stock corrections</h3><p>Adding or removing more units than this in one adjustment needs approval.</p></div>
-          <div data-field="stockAdjustmentThreshold"><div class="affix"><input name="stockAdjustmentThreshold" type="number" min="0" step="1" value="${r.stockAdjustmentThreshold}" aria-label="Unit limit"><span class="post">units</span></div></div></div>
-        <div class="rule"><div><h3>Order cancellations</h3><p>When on, staff can only request a cancellation; the order stays pending, with its stock reserved, until a manager decides.</p></div>
-          <label class="switch"><input type="checkbox" name="orderCancelNeedsApproval" ${r.orderCancelNeedsApproval ? 'checked' : ''}><i></i><span data-switch-label>${r.orderCancelNeedsApproval ? 'Need approval' : 'Allowed'}</span></label></div>
-        <div class="drawer-foot" style="border-top:1px solid var(--line)"><span class="small muted">Changes are recorded in the audit log with old and new values.</span><span class="spacer"></span><button type="submit" class="btn btn-primary">Save rules</button></div>
+        <div class="rule"><div><h3>${t('Large purchases')}</h3><p>${t('A delivery worth more than this is booked, but the goods only count as stock once a manager approves.')}</p></div>
+          <div data-field="purchaseThreshold"><div class="affix"><span class="pre">€</span><input name="purchaseThreshold" type="number" min="0" step="50" value="${r.purchaseThreshold}" aria-label="${t('Purchase limit in euro')}"></div></div></div>
+        <div class="rule"><div><h3>${t('Large stock corrections')}</h3><p>${t('Adding or removing more units than this in one adjustment needs approval.')}</p></div>
+          <div data-field="stockAdjustmentThreshold"><div class="affix"><input name="stockAdjustmentThreshold" type="number" min="0" step="1" value="${r.stockAdjustmentThreshold}" aria-label="${t('Unit limit')}"><span class="post">units</span></div></div></div>
+        <div class="rule"><div><h3>${t('Order cancellations')}</h3><p>${t('When on, staff can only request a cancellation; the order stays pending, with its stock reserved, until a manager decides.')}</p></div>
+          <label class="switch"><input type="checkbox" name="orderCancelNeedsApproval" ${r.orderCancelNeedsApproval ? 'checked' : ''}><i></i><span data-switch-label>${r.orderCancelNeedsApproval ? t('Need approval') : t('Allowed')}</span></label></div>
+        <div class="drawer-foot" style="border-top:1px solid var(--line)"><span class="small muted">${t('Changes are recorded in the audit log with old and new values.')}</span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Save rules')}</button></div>
       </form>`;
     const form = $('#rules-form');
     const toggle = form.querySelector('[name=orderCancelNeedsApproval]');
-    toggle.addEventListener('change', () => { form.querySelector('[data-switch-label]').textContent = toggle.checked ? 'Need approval' : 'Allowed'; });
+    toggle.addEventListener('change', () => { form.querySelector('[data-switch-label]').textContent = toggle.checked ? t('Need approval') : t('Allowed'); });
     onSubmit(form, async (v) => {
       session.rules = await api('PUT', '/api/settings/approval-rules', { purchaseThreshold: numOrNull(v.purchaseThreshold), stockAdjustmentThreshold: numOrNull(v.stockAdjustmentThreshold), orderCancelNeedsApproval: toggle.checked });
       toast('Approval rules saved');
@@ -1669,8 +1724,8 @@
   async function renderAudit() {
     const filters = [['', 'Everything'], ['approval', 'Approvals'], ['stock', 'Stock'], ['purchase', 'Purchases'], ['order', 'Orders'], ['product', 'Catalogue'], ['staff', 'Team'], ['auth', 'Sign-ins']];
     view.innerHTML = pageHead('Audit log', 'Entries cannot be edited or deleted.', '', 'Owner console') + `
-      <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="Person or detail" aria-label="Search the audit log" value="${esc(auditQuery.search)}" data-search></label>
-        <div class="seg" role="group" aria-label="Area">${filters.map(([v, l]) => `<button data-action="${v}" class="${v === auditQuery.action ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Person or detail')}" aria-label="${t('Search the audit log')}" value="${esc(auditQuery.search)}" data-search></label>
+        <div class="seg" role="group" aria-label="${t('Area')}">${filters.map(([v, l]) => `<button data-action="${v}" class="${v === auditQuery.action ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
       <div id="list">${loading()}</div>`;
     $$('[data-action]', view).forEach((b) => b.onclick = () => { auditQuery.action = b.dataset.action; auditQuery.page = 0; renderAudit(); });
     const load = async () => {
@@ -1707,21 +1762,21 @@
     loginEl.className = 'login';
     loginEl.innerHTML = `
       <section class="login-form">
-        <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg></span><span><b>Stockroom</b><small style="display:block">Back office</small></span></div>
-        <h1>Sign in</h1>
-        <p>${esc(message || 'Inventory, purchasing and sales. What you see depends on your role.')}</p>
+        <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg></span><span><b>Stockroom</b><small style="display:block">${t('Back office')}</small></span></div>
+        <h1>${t('Sign in')}</h1>
+        <p>${esc(message || t('Inventory, purchasing and sales. What you see depends on your role.'))}</p>
         <form novalidate>
           ${field('email', 'Work email', input('email', '', 'type="email" autocomplete="username"'))}
           ${field('password', 'Password', input('password', '', 'type="password" autocomplete="current-password"'))}
-          <button type="submit" class="btn btn-primary">Sign in</button>
+          <button type="submit" class="btn btn-primary">${t('Sign in')}</button>
         </form>
       </section>
       <section class="login-side">
-        <button class="icon-btn login-theme" type="button" data-theme-toggle aria-label="Switch between light and dark theme" title="Light / dark">${I.moon}</button>
-        <h2>Demo accounts</h2>
-        <p>A demo shop with five months of history. Each role sees a different back office; click a row to fill in the form.</p>
-        <div class="grid-wrap" style="max-width:780px"><table><thead><tr><th>Role</th><th>Email</th><th>Password</th><th>Can do</th></tr></thead><tbody>
-          ${DEMO.map((d) => `<tr class="clickable" tabindex="0" data-demo="${d.email}"><td>${roleChip(d.role, d.label)}</td><td>${esc(d.email)}</td><td class="muted">${esc(d.pw)}</td><td class="muted">${esc(d.note)}</td></tr>`).join('')}
+        <div class="login-theme actions">${langPicker()}<button class="icon-btn" type="button" data-theme-toggle aria-label="${t('Switch between light and dark theme')}" title="${t('Light / dark')}">${I.moon}</button></div>
+        <h2>${t('Demo accounts')}</h2>
+        <p>${t('A demo shop with five months of history. Each role sees a different back office; click a row to fill in the form.')}</p>
+        <div class="grid-wrap" style="max-width:780px"><table><thead><tr><th>${t('Role')}</th><th>${t('Email')}</th><th>${t('Password')}</th><th>${t('Can do')}</th></tr></thead><tbody>
+          ${DEMO.map((d) => `<tr class="clickable" tabindex="0" data-demo="${d.email}"><td>${roleChip(d.role, d.label)}</td><td>${esc(d.email)}</td><td class="muted">${esc(d.pw)}</td><td class="muted">${esc(t(d.note))}</td></tr>`).join('')}
         </tbody></table></div>
       </section>`;
     const form = loginEl.querySelector('form');
@@ -1730,6 +1785,7 @@
       tr.onclick = fill; tr.onkeydown = (e) => { if (e.key === 'Enter') fill(); };
     });
     loginEl.querySelector('[data-theme-toggle]').onclick = toggleTheme;
+    mountLangPicker(loginEl);
     onSubmit(form, async (v) => {
       const auth = await api('POST', '/api/auth/login', { email: v.email, password: v.password });
       session.token = auth.token;
@@ -1744,8 +1800,7 @@
     loginEl.hidden = true;
     loginEl.innerHTML = '';
     appEl.hidden = false;
-    $('#me-btn').innerHTML = `${avatar(user.fullName)}<span class="name">${esc(user.fullName)}</span>`;
-    $('#side-role').innerHTML = `Signed in as ${roleChip(user.role, user.roleLabel)}`;
+    paintUser();
     $('#space-switch').hidden = !can('STAFF_MANAGE');
     if (/Mac|iPhone|iPad/.test(navigator.platform)) $('#gsearch-key').textContent = '⌘K';
     current = ''; space = '';
@@ -1753,9 +1808,15 @@
     route();
   }
 
+  function paintUser() {
+    const user = session.user;
+    $('#me-btn').innerHTML = `${avatar(user.fullName)}<span class="name">${esc(user.fullName)}</span>`;
+    $('#side-role').innerHTML = `${t('Signed in as')} ${roleChip(user.role, user.roleLabel)}`;
+  }
+
   function signOut() {
     session.token = null;
-    toast('Signed out');
+    toast(t('Signed out'));
     showLogin();
   }
 
@@ -1789,11 +1850,11 @@
     const nextSpace = CONSOLE_ROUTES.has(name) && allowed ? 'console' : name === 'approvals' ? (space || 'floor') : 'floor';
     if (nextSpace !== space) { space = nextSpace; renderNav(space); }
     $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
-    document.title = `${def.title} · Stockroom`;
+    document.title = `${t(def.title)} · Stockroom`;
     const changed = name !== current;
     current = name;
     if (!allowed) {
-      view.innerHTML = `<div class="denied"><h1>This page is not part of your role</h1><p class="muted">You are signed in as ${esc(session.user.roleLabel.toLowerCase())}. Ask the owner if you need access.</p><a class="btn" href="#/dashboard">Back to the overview</a></div>`;
+      view.innerHTML = `<div class="denied"><h1>${t('This page is not part of your role')}</h1><p class="muted">${t('You are signed in as {role}. Ask the owner if you need access.', { role: esc(t(session.user.roleLabel)) })}</p><a class="btn" href="#/dashboard">${t('Back to the overview')}</a></div>`;
       return;
     }
     try {
@@ -1802,9 +1863,9 @@
       const act = action && def.actions?.[action];
       if (act) { history.replaceState(null, '', `#/${name}`); if (can(act[1])) act[0](); }
     } catch (err) {
-      if (err.status === 401) return;
+      if (err.silent) return;
       console.error(err);
-      view.innerHTML = pageHead('Could not load this page', '') + `<div class="grid-wrap">${empty(err.message || 'The server did not respond.', ' Check that the application and PostgreSQL are running, then reload.')}</div>`;
+      view.innerHTML = pageHead('Could not load this page', '') + `<div class="grid-wrap">${empty(err.message || 'The server did not respond.', 'Check that the application and PostgreSQL are running, then reload.')}</div>`;
     }
   }
 

@@ -87,6 +87,7 @@ public class ApprovalDecisionService {
         request.setDecidedAt(LocalDateTime.now());
         String verb = status == ApprovalStatus.APPROVED ? "approved" : "rejected";
         notificationService.notify(request.getRequestedById(),
+                status == ApprovalStatus.APPROVED ? "REQUEST_APPROVED" : "REQUEST_REJECTED",
                 "%s %s your request".formatted(Actor.name(), verb),
                 request.getSummary() + (request.getDecisionNote() != null ? ": \"" + request.getDecisionNote() + "\"" : ""),
                 "#/approvals");

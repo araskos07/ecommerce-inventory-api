@@ -34,6 +34,7 @@ public class OrderService {
     private final StockService stockService;
     private final com.araskos.ecommerce.settings.SettingsService settingsService;
     private final com.araskos.ecommerce.approval.ApprovalService approvalService;
+    private final com.araskos.ecommerce.approval.ApprovalRequestRepository approvalRepository;
     private final com.araskos.ecommerce.audit.AuditService auditService;
 
     public static final Map<String, String> SORTABLE = Map.of(
@@ -108,6 +109,10 @@ public class OrderService {
         Order order = findActive(id);
         if (order.getStatus() != OrderStatus.PENDING) {
             throw new BusinessException("Only pending orders can be completed");
+        }
+        if (approvalRepository.existsByTypeAndTargetIdAndStatus(
+                com.araskos.ecommerce.approval.ApprovalType.ORDER_CANCEL, id, com.araskos.ecommerce.approval.ApprovalStatus.PENDING)) {
+            throw new BusinessException("A cancellation request for this order is waiting for a manager");
         }
         order.setStatus(OrderStatus.COMPLETED);
         auditService.record("order.complete", "Order", id, order.getOrderNumber() + " marked as completed");

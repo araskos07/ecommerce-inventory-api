@@ -36,7 +36,7 @@ public class ApprovalService {
         request.setRequestedByName(Actor.name());
         repository.save(request);
         auditService.record("approval.request", "ApprovalRequest", request.getId(), summary);
-        notificationService.notifyDeciders(Actor.name() + " needs your approval", summary, "#/approvals");
+        notificationService.notifyDeciders("REQUEST_NEW", Actor.name() + " needs your approval", summary, "#/approvals");
         return ApprovalResponse.from(request);
     }
 }

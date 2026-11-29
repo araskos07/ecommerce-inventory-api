@@ -65,6 +65,10 @@ public class ApprovalRequest {
     @Column(name = "decided_datetime")
     private LocalDateTime decidedAt;
 
+    // Two managers deciding the same request at once: the second one fails instead of running the action twice
+    @Version
+    private Long version;
+
     @CreationTimestamp
     @Column(name = "created_datetime", nullable = false, updatable = false)
     private LocalDateTime createdAt;

@@ -1,0 +1,33 @@
+# One-click deployment on Render (https://render.com): New > Blueprint > pick this repository.
+# Creates a PostgreSQL database and the app, wires them together and generates the JWT secret.
+# Free plans: the app sleeps after 15 idle minutes (the first visit then takes about a minute)
+# and a free database expires after 30 days.
+services:
+  - type: web
+    name: stockroom
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_HOST
+        fromDatabase: { name: stockroom-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: stockroom-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: stockroom-db, property: database }
+      - key: DB_USERNAME
+        fromDatabase: { name: stockroom-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: stockroom-db, property: password }
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEMO_MODE
+        value: "true"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k"
+
+databases:
+  - name: stockroom-db
+    plan: free
+    databaseName: stockroom
+    user: stockroom

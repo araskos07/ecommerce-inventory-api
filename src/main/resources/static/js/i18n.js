@@ -621,6 +621,7 @@ window.I18N = (() => {
     'Title is required': ['Podaj etykietę', 'Etiket gerekli', 'Bezeichnung ist erforderlich', 'La etiqueta es obligatoria'],
     'Address line is required': ['Podaj ulicę i numer', 'Adres gerekli', 'Straße ist erforderlich', 'La dirección es obligatoria'],
     'City is required': ['Podaj miasto', 'Şehir gerekli', 'Stadt ist erforderlich', 'La ciudad es obligatoria'],
+    'This is a public demo: the demo accounts cannot be changed. Add a new team member to try it.': ['To publiczne demo: kont demonstracyjnych nie można zmieniać. Dodaj nową osobę do zespołu, aby to wypróbować.', 'Bu herkese açık bir demo: demo hesapları değiştirilemez. Denemek için yeni bir ekip üyesi ekleyin.', 'Dies ist eine öffentliche Demo: Die Demokonten können nicht geändert werden. Legen Sie zum Ausprobieren ein neues Teammitglied an.', 'Esta es una demo pública: las cuentas de demostración no se pueden cambiar. Añade un nuevo miembro del equipo para probarlo.'],
     'Country is required': ['Podaj kraj', 'Ülke gerekli', 'Land ist erforderlich', 'El país es obligatorio'],
     'Staff accounts need a password': ['Konta pracowników wymagają hasła', 'Personel hesapları şifre gerektirir', 'Teamkonten brauchen ein Passwort', 'Las cuentas del personal necesitan contraseña'],
     'Choose a staff role: OWNER, MANAGER, WAREHOUSE or SALES': ['Wybierz rolę pracownika', 'Bir personel rolü seçin', 'Wählen Sie eine Teamrolle', 'Elige un rol del personal'],
@@ -631,6 +632,7 @@ window.I18N = (() => {
   const PATTERNS = [
     [/^Not enough stock to remove (\d+) \(on hand: (\d+)\)$/, 'Not enough stock to remove {0} (on hand: {1})', ['Za mało towaru, aby odjąć {0} (na stanie: {1})', 'Düşmek için yeterli stok yok: {0} (stokta: {1})', 'Nicht genug Bestand, um {0} zu entnehmen (auf Lager: {1})', 'No hay stock suficiente para quitar {0} (en stock: {1})']],
     [/^Not enough stock for '(.+)': available (\d+), requested (\d+)$/, '', ['Za mało towaru „{0}”: dostępne {1}, zamówiono {2}', '"{0}" için yeterli stok yok: mevcut {1}, istenen {2}', 'Nicht genug Bestand für „{0}“: verfügbar {1}, angefragt {2}', 'No hay stock suficiente de "{0}": disponible {1}, pedido {2}']],
+    [/^Too many failed sign-ins\. Try again in (\d+) minutes\.$/, '', ['Zbyt wiele nieudanych logowań. Spróbuj ponownie za {0} min.', 'Çok fazla hatalı giriş denemesi. {0} dakika sonra tekrar deneyin.', 'Zu viele fehlgeschlagene Anmeldungen. Versuchen Sie es in {0} Minuten erneut.', 'Demasiados intentos fallidos. Vuelve a intentarlo en {0} minutos.']],
     [/^Email is already registered: (.+)$/, '', ['Ten e-mail jest już zarejestrowany: {0}', 'Bu e-posta zaten kayıtlı: {0}', 'Diese E-Mail ist bereits registriert: {0}', 'Este correo ya está registrado: {0}']],
     [/^Phone number is already registered: (.+)$/, '', ['Ten numer telefonu jest już zarejestrowany: {0}', 'Bu telefon zaten kayıtlı: {0}', 'Diese Telefonnummer ist bereits registriert: {0}', 'Este teléfono ya está registrado: {0}']],
     [/^SKU already exists: (.+)$/, '', ['SKU już istnieje: {0}', 'Bu SKU zaten var: {0}', 'SKU existiert bereits: {0}', 'El SKU ya existe: {0}']],

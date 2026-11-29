@@ -1,5 +1,5 @@
 # Runs the whole application with one command:  docker compose up --build
-# Then open http://localhost:8080 (back office) and http://localhost:8080/shop/ (storefront).
+# Then open http://localhost:8080 and sign in with one of the demo accounts from the README.
 services:
   db:
     image: postgres:17
@@ -24,8 +24,15 @@ services:
       DB_URL: jdbc:postgresql://db:5432/ecommerce
       DB_USERNAME: postgres
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      JWT_SECRET: ${JWT_SECRET:-change-this-to-a-long-random-secret-0123456789}
+      # Optional: without it a random key is used and everyone is signed out when the app restarts
+      JWT_SECRET: ${JWT_SECRET:-}
       UPLOAD_DIR: /app/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
     ports:
       - "8080:8080"
     volumes:

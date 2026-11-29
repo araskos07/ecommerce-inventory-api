@@ -55,6 +55,7 @@ public class SecurityConfig {
                                 "/uploads/**", "/favicon.ico", "/error",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         // Every other API call needs a signed-in staff member; the exact permission
                         // is checked on each endpoint with @PreAuthorize
                         .requestMatchers("/api/**").authenticated()
@@ -103,12 +104,31 @@ public class SecurityConfig {
         return NimbusJwtDecoder.withSecretKey(secretKey(properties)).macAlgorithm(MacAlgorithm.HS256).build();
     }
 
-    private SecretKey secretKey(JwtProperties properties) {
-        byte[] bytes = properties.secret().getBytes(StandardCharsets.UTF_8);
-        if (bytes.length < 32) {
-            throw new IllegalStateException("app.jwt.secret must be at least 32 characters long");
+    private SecretKey secretKey;
+
+    /**
+     * The signing key. Without JWT_SECRET a random key is made at startup, so nobody can sign tokens
+     * with a value published in the source code; the price is that sessions end when the app restarts.
+     */
+    private synchronized SecretKey secretKey(JwtProperties properties) {
+        if (secretKey != null) {
+            return secretKey;
         }
-        return new SecretKeySpec(bytes, "HmacSHA256");
+        String secret = properties.secret();
+        byte[] bytes;
+        if (secret == null || secret.isBlank()) {
+            bytes = new byte[48];
+            new java.security.SecureRandom().nextBytes(bytes);
+            org.slf4j.LoggerFactory.getLogger(SecurityConfig.class)
+                    .warn("JWT_SECRET is not set: using a random key, so everyone is signed out on restart");
+        } else {
+            bytes = secret.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length < 32) {
+                throw new IllegalStateException("app.jwt.secret must be at least 32 characters long");
+            }
+        }
+        secretKey = new SecretKeySpec(bytes, "HmacSHA256");
+        return secretKey;
     }
 
     private static void writeProblem(jakarta.servlet.http.HttpServletResponse res, HttpStatus status, String detail)

@@ -84,6 +84,22 @@ class ApiIntegrationTests {
     }
 
     @Test
+    void healthCheckIsPublicAndRepeatedWrongPasswordsAreSlowedDown() throws Exception {
+        mvc.perform(get("/api/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+
+        String email = "guess-" + UUID.randomUUID() + "@test.local";
+        String wrong = "{\"email\":\"%s\",\"password\":\"Wrong123!\"}".formatted(email);
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON).content(wrong)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON).content(wrong))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.detail").value("Too many failed sign-ins. Try again in 15 minutes."));
+    }
+
+    @Test
     void largeAdjustmentWaitsForAManagerAndIsAppliedOnApproval() throws Exception {
         long productId = productWithStock(40);
 

@@ -23,15 +23,23 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuditService auditService;
+    private final LoginThrottle loginThrottle;
+    private final com.araskos.ecommerce.config.DemoGuard demoGuard;
 
     /** Only staff can sign in. Customer records have no login. */
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        User user = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(request.email().trim())
+        String email = request.email().trim();
+        loginThrottle.check(email);
+        User user = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email)
                 .filter(u -> u.getRole().isStaff())
                 .filter(u -> passwordEncoder.matches(request.password(), u.getPasswordHash()))
                 // Same message for "unknown email" and "wrong password", so accounts cannot be guessed
-                .orElseThrow(() -> new AuthenticationFailedException("Invalid email or password"));
+                .orElseThrow(() -> {
+                    loginThrottle.failed(email);
+                    return new AuthenticationFailedException("Invalid email or password");
+                });
+        loginThrottle.succeeded(email);
         user.setLastLoginAt(LocalDateTime.now());
         auditService.recordAs(user, "auth.login", "User", user.getId(), "Signed in");
         JwtService.IssuedToken token = jwtService.issue(user);
@@ -42,6 +50,7 @@ public class AuthService {
     public void changePassword(Long userId, String currentPassword, String newPassword) {
         User user = userRepository.findById(userId).filter(u -> !u.isDeleted())
                 .orElseThrow(() -> new AuthenticationFailedException("Account not found"));
+        demoGuard.protect(user);
         if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
             throw new IllegalArgumentException("Your current password is not correct");
         }

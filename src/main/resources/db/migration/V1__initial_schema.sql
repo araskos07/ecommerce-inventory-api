@@ -1,4 +1,4 @@
--- Stockroom: initial schema
+-- Depotly: initial schema
 -- Every main table keeps created/updated/deleted timestamps. Rows are never hard-deleted;
 -- "deleted_datetime IS NULL" means the row is active (soft delete).
 

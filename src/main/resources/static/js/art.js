@@ -67,5 +67,5 @@
     return art(product, opts);
   }
 
-  window.StockroomArt = { art, productImage };
+  window.DepotlyArt = { art, productImage };
 })();

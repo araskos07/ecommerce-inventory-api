@@ -8,6 +8,7 @@ import com.araskos.ecommerce.product.dto.ProductRequest;
 import com.araskos.ecommerce.product.dto.ProductResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 @RestController
+@PreAuthorize("hasAuthority('PRODUCTS_VIEW')")
 @RequestMapping("/api/products")
 @RequiredArgsConstructor
 public class ProductController {
@@ -55,17 +57,20 @@ public class ProductController {
         return productService.getPriceHistory(id);
     }
 
+    @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ProductResponse create(@Valid @RequestBody ProductRequest request) {
         return productService.create(request);
     }
 
+    @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
     @PutMapping("/{id}")
     public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
         return productService.update(id, request);
     }
 
+    @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
     @PostMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ProductResponse uploadImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
         String previous = productService.getById(id).imageUrl();
@@ -74,6 +79,7 @@ public class ProductController {
         return updated;
     }
 
+    @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
     @DeleteMapping("/{id}/image")
     public ProductResponse removeImage(@PathVariable Long id) {
         String previous = productService.getById(id).imageUrl();
@@ -82,6 +88,7 @@ public class ProductController {
         return updated;
     }
 
+    @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {

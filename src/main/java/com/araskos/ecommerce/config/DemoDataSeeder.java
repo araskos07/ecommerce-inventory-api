@@ -63,6 +63,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final OrderService orderService;
     private final EntityManager entityManager;
     private final TransactionTemplate transactionTemplate;
+    private final DemoTeamSeeder teamSeeder;
 
     private final Random random = new Random(7);
 
@@ -73,9 +74,13 @@ public class DemoDataSeeder implements ApplicationRunner {
     // so one rejected demo order does not roll back everything else.
     @Override
     public void run(ApplicationArguments args) {
-        if (productRepository.countByDeletedAtIsNull() > 0) {
-            return;
+        if (productRepository.countByDeletedAtIsNull() == 0) {
+            simulateShop();
         }
+        teamSeeder.ensureTeam();
+    }
+
+    private void simulateShop() {
         long started = System.currentTimeMillis();
         log.info("Empty database detected - simulating {} days of demo shop history", DAYS);
 
@@ -108,7 +113,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 item("Flex Yoga Mat", "SPT-YOG-MAT", sports, "35.00", 10, "Non-slip 6 mm training mat.", active, 8),
                 item("Summit Trekking Poles", "SPT-SUM-PLS", sports, "69.00", 6, "Foldable carbon trekking poles, pair.", active, 3)));
 
-        userService.create(new CreateUserRequest("Admin", "User", "admin@ecommerce.local", null, "Admin123!", Role.ADMIN));
+        userService.create(new CreateUserRequest("Aras", "Kos", "admin@ecommerce.local", null, "Admin123!", Role.OWNER));
         List<long[]> customers = createCustomers();
 
         LocalDate start = LocalDate.now().minusDays(DAYS);
@@ -167,6 +172,10 @@ public class DemoDataSeeder implements ApplicationRunner {
                 }
             }
         }
+        // The simulation ran as "System"; its audit entries would all carry today's date, so drop them.
+        // The team seeder writes a small, realistic history instead.
+        transactionTemplate.executeWithoutResult(status ->
+                entityManager.createQuery("delete from AuditLog").executeUpdate());
         log.info("Demo data loaded: {} orders in {} ms", created, System.currentTimeMillis() - started);
     }
 

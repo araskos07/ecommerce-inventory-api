@@ -6,41 +6,47 @@ import com.araskos.ecommerce.user.dto.UserResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/** The shop's customers. Staff accounts are managed separately under /api/staff by the owner. */
 @RestController
-@RequestMapping("/api/users")
+@RequestMapping("/api/customers")
+@PreAuthorize("hasAuthority('CUSTOMERS_VIEW')")
 @RequiredArgsConstructor
-public class UserController {
+public class CustomerController {
 
     private final UserService userService;
 
     @GetMapping
-    public List<UserResponse> getAll(@RequestParam(required = false) Role role) {
-        return userService.getAll(role);
+    public List<UserResponse> getAll() {
+        return userService.getAll(Role.CUSTOMER);
     }
 
     @GetMapping("/{id}")
     public UserResponse getById(@PathVariable Long id) {
-        return userService.getById(id);
+        return UserResponse.from(userService.findCustomer(id));
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
     public UserResponse create(@Valid @RequestBody CreateUserRequest request) {
-        return userService.create(request);
+        return userService.createCustomer(request);
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
     public UserResponse update(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
-        return userService.update(id, request);
+        return userService.updateCustomer(id, request);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
     public void delete(@PathVariable Long id) {
-        userService.delete(id);
+        userService.deleteCustomer(id);
     }
 }

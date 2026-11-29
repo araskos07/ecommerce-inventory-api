@@ -1,6 +1,13 @@
 package com.araskos.ecommerce.purchase;
 
+import com.araskos.ecommerce.approval.ApprovalService;
+import com.araskos.ecommerce.approval.ApprovalType;
+import com.araskos.ecommerce.audit.AuditService;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
+import com.araskos.ecommerce.security.Actor;
+import com.araskos.ecommerce.settings.ApprovalRules;
+import com.araskos.ecommerce.settings.SettingsService;
+import com.araskos.ecommerce.user.Permission;
 import com.araskos.ecommerce.product.Product;
 import com.araskos.ecommerce.product.ProductService;
 import com.araskos.ecommerce.purchase.dto.PurchaseRequest;
@@ -21,6 +28,9 @@ public class PurchaseService {
     private final PurchaseRepository purchaseRepository;
     private final ProductService productService;
     private final StockService stockService;
+    private final SettingsService settingsService;
+    private final ApprovalService approvalService;
+    private final AuditService auditService;
 
     @Transactional(readOnly = true)
     public List<PurchaseResponse> getAll() {
@@ -49,11 +59,51 @@ public class PurchaseService {
             Product product = productService.findActive(line.productId());
             purchase.addItem(new PurchaseItem(product, line.quantity(), line.unitCost()));
         }
+        ApprovalRules rules = settingsService.approvalRules();
+        boolean needsApproval = !Actor.can(Permission.APPROVALS_DECIDE)
+                && purchase.getTotalAmount().compareTo(rules.purchaseThreshold()) > 0;
+        purchase.setStatus(needsApproval ? PurchaseStatus.PENDING_APPROVAL : PurchaseStatus.RECEIVED);
         purchaseRepository.save(purchase);
 
+        if (needsApproval) {
+            auditService.record("purchase.create", "Purchase", purchase.getId(),
+                    "Purchase from %s for €%s sent for approval".formatted(purchase.getSupplierName(), purchase.getTotalAmount()));
+            approvalService.submit(ApprovalType.PURCHASE, purchase.getId(), purchase.getItems().stream().mapToInt(PurchaseItem::getQuantity).sum(),
+                    purchase.getTotalAmount(), "Purchase #%d from %s, %d line(s)".formatted(purchase.getId(),
+                            purchase.getSupplierName(), purchase.getItems().size()), request.note());
+        } else {
+            addToStock(purchase);
+            auditService.record("purchase.create", "Purchase", purchase.getId(),
+                    "Received goods from %s for €%s".formatted(purchase.getSupplierName(), purchase.getTotalAmount()));
+        }
+        return PurchaseResponse.from(purchase);
+    }
+
+    /** Called when a manager approves a pending purchase: now the goods go into stock. */
+    @Transactional
+    public void receive(Long purchaseId) {
+        Purchase purchase = findPending(purchaseId);
+        purchase.setStatus(PurchaseStatus.RECEIVED);
+        addToStock(purchase);
+    }
+
+    @Transactional
+    public void reject(Long purchaseId) {
+        findPending(purchaseId).setStatus(PurchaseStatus.REJECTED);
+    }
+
+    private Purchase findPending(Long id) {
+        Purchase purchase = purchaseRepository.findActiveWithItems(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Purchase not found: " + id));
+        if (purchase.getStatus() != PurchaseStatus.PENDING_APPROVAL) {
+            throw new com.araskos.ecommerce.common.BusinessException("This purchase is not waiting for approval");
+        }
+        return purchase;
+    }
+
+    private void addToStock(Purchase purchase) {
         String reference = "Purchase #" + purchase.getId() + " - " + purchase.getSupplierName();
         purchase.getItems().forEach(item ->
                 stockService.increase(item.getProduct(), item.getQuantity(), MovementType.PURCHASE, reference));
-        return PurchaseResponse.from(purchase);
     }
 }

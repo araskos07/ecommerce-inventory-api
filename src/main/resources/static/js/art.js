@@ -1,5 +1,5 @@
 /* Product artwork: when a product has no uploaded photo, draw a clean line illustration
-   chosen from its name and category, on a tinted "shelf card". Shared by the admin panel and the shop. */
+   chosen from its name and category, on a tinted "shelf card". Used across the back office. */
 (function () {
   'use strict';
 

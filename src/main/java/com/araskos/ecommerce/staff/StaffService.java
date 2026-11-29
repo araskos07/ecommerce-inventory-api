@@ -1,0 +1,124 @@
+package com.araskos.ecommerce.staff;
+
+import com.araskos.ecommerce.audit.AuditService;
+import com.araskos.ecommerce.common.BusinessException;
+import com.araskos.ecommerce.security.Actor;
+import com.araskos.ecommerce.user.Role;
+import com.araskos.ecommerce.user.User;
+import com.araskos.ecommerce.user.UserRepository;
+import com.araskos.ecommerce.user.UserService;
+import com.araskos.ecommerce.user.dto.CreateUserRequest;
+import com.araskos.ecommerce.user.dto.UserResponse;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * The owner's team management. Guard rails: the shop always keeps at least one owner,
+ * and nobody can demote or deactivate themselves by accident.
+ */
+@Service
+@RequiredArgsConstructor
+public class StaffService {
+
+    private final UserRepository userRepository;
+    private final UserService userService;
+    private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
+
+    @Transactional(readOnly = true)
+    public List<UserResponse> getAll() {
+        return userRepository.findAllByRoleNotAndDeletedAtIsNullOrderByRoleAscLastNameAsc(Role.CUSTOMER)
+                .stream().map(UserResponse::from).toList();
+    }
+
+    @Transactional
+    public UserResponse create(StaffRequest request) {
+        ensureStaffRole(request.role());
+        UserResponse created = userService.create(new CreateUserRequest(request.firstName(), request.lastName(),
+                request.email(), request.phone(), request.password(), request.role()));
+        auditService.record("staff.create", "User", created.id(),
+                "Added %s as %s".formatted(created.fullName(), request.role().label()));
+        return created;
+    }
+
+    @Transactional
+    public UserResponse changeRole(Long id, Role role) {
+        ensureStaffRole(role);
+        User user = findStaff(id);
+        if (user.getRole() == role) {
+            return UserResponse.from(user);
+        }
+        if (Objects.equals(user.getId(), Actor.id())) {
+            throw new BusinessException("You cannot change your own role");
+        }
+        if (user.getRole() == Role.OWNER) {
+            ensureAnotherOwner();
+        }
+        Role before = user.getRole();
+        user.setRole(role);
+        auditService.record("staff.role", "User", id,
+                "%s: %s to %s".formatted(user.getFullName(), before.label(), role.label()));
+        return UserResponse.from(user);
+    }
+
+    @Transactional
+    public void deactivate(Long id) {
+        User user = findStaff(id);
+        if (Objects.equals(user.getId(), Actor.id())) {
+            throw new BusinessException("You cannot deactivate your own account");
+        }
+        if (user.getRole() == Role.OWNER) {
+            ensureAnotherOwner();
+        }
+        user.markDeleted();
+        auditService.record("staff.deactivate", "User", id, "Deactivated " + user.getFullName());
+    }
+
+    @Transactional
+    public void resetPassword(Long id, String password) {
+        User user = findStaff(id);
+        user.setPasswordHash(passwordEncoder.encode(password));
+        auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
+    }
+
+    private User findStaff(Long id) {
+        User user = userService.findActive(id);
+        if (!user.getRole().isStaff()) {
+            throw new BusinessException("This user is a customer, not a staff member");
+        }
+        return user;
+    }
+
+    private void ensureStaffRole(Role role) {
+        if (role == null || !role.isStaff()) {
+            throw new IllegalArgumentException("Choose a staff role: OWNER, MANAGER, WAREHOUSE or SALES");
+        }
+    }
+
+    private void ensureAnotherOwner() {
+        if (userRepository.countByRoleAndDeletedAtIsNull(Role.OWNER) <= 1) {
+            throw new BusinessException("The shop needs at least one owner");
+        }
+    }
+
+    public record StaffRequest(
+            @NotBlank(message = "First name is required") @Size(max = 60) String firstName,
+            @NotBlank(message = "Last name is required") @Size(max = 60) String lastName,
+            @NotBlank(message = "Email is required") @Email(message = "Email is not valid") @Size(max = 120) String email,
+            @Pattern(regexp = "^\\+?[0-9 ]{7,20}$", message = "Phone number is not valid") String phone,
+            @NotBlank(message = "Password is required") @Size(min = 8, max = 72, message = "Password must be 8-72 characters") String password,
+            @NotNull(message = "Role is required") Role role) {
+    }
+
+    public record RoleRequest(@NotNull Role role) {
+    }
+
+    public record PasswordRequest(@NotBlank @Size(min = 8, max = 72, message = "Password must be 8-72 characters") String password) {
+    }
+}

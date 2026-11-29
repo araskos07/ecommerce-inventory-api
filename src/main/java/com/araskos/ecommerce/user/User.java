@@ -33,6 +33,9 @@ public class User extends BaseEntity {
     @Column(nullable = false, length = 20)
     private Role role = Role.CUSTOMER;
 
+    @Column(name = "last_login_datetime")
+    private java.time.LocalDateTime lastLoginAt;
+
     public String getFullName() {
         return firstName + " " + lastName;
     }

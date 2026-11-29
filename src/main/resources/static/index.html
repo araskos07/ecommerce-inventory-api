@@ -3,46 +3,65 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stockroom · Inventory & Sales</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231B2A4A'/><path d='M8 12l8-4 8 4v9l-8 4-8-4z' fill='none' stroke='%23F2C230' stroke-width='2.4' stroke-linejoin='round'/></svg>">
+  <title>Stockroom · Back office</title>
+  <script>
+    // Apply the saved theme before anything paints, so there is no flash
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('stockroom.theme'); } catch (e) { }
+      if (!t) t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2315171a'/><path d='M9 12.5l7-3.5 7 3.5v8l-7 3.5-7-3.5z' fill='none' stroke='%23eceee9' stroke-width='2.2' stroke-linejoin='round'/><path d='M9 12.5l7 3.5 7-3.5M16 16v8' fill='none' stroke='%23eceee9' stroke-width='2.2' stroke-linejoin='round'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<div class="login" id="login" hidden></div>
+<div id="login" hidden></div>
+
 <div class="shell" hidden>
-  <aside class="rail" aria-label="Main navigation">
-    <a class="brand" href="#/dashboard" aria-label="Stockroom home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 11l10-5 10 5v11l-10 5-10-5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M6 11l10 5 10-5M16 16v11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
-      <span>Stockroom</span>
+  <aside class="side" aria-label="Main navigation">
+    <a class="brand" href="#/dashboard">
+      <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg></span>
+      <span class="brand-name">Stockroom<span class="brand-sub" id="brand-sub">Back office</span></span>
     </a>
-    <nav>
-      <a href="#/dashboard" data-route="dashboard"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zm10 7h6v-9h-6zM4 20h6v-4H4zm10-11h6V4h-6z"/></svg><span>Overview</span></a>
-      <a href="#/orders" data-route="orders"><svg viewBox="0 0 24 24"><path d="M6 3h12l2 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7zm0 4h12M9 11h6"/></svg><span>Orders</span></a>
-      <a href="#/products" data-route="products"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span>Products</span></a>
-      <a href="#/stock" data-route="stock"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Stock</span></a>
-      <a href="#/purchases" data-route="purchases"><svg viewBox="0 0 24 24"><path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg><span>Purchases</span></a>
-      <a href="#/categories" data-route="categories"><svg viewBox="0 0 24 24"><path d="M4 5h6v6H4zM14 13h6v6h-6zM7 11v5h7"/></svg><span>Categories</span></a>
-      <a href="#/reports" data-route="reports"><svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-7"/></svg><span>Reports</span></a>
-      <a href="#/customers" data-route="customers"><svg viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/></svg><span>Customers</span></a>
-    </nav>
-    <div class="rail-foot">
-      <div class="me" id="me"></div>
-      <div class="rail-links">
-        <a href="/shop/" target="_blank" rel="noopener">Open shop</a>
-        <a href="/swagger-ui.html" target="_blank" rel="noopener">API</a>
-        <button type="button" id="signout">Sign out</button>
-      </div>
+    <div class="space-switch" id="space-switch" hidden>
+      <a href="#/dashboard" data-space="floor">Shop floor</a>
+      <a href="#/console" data-space="console" class="console">Owner console</a>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="who" id="who"></div>
+    <div class="who-actions">
+      <a href="/swagger-ui.html" target="_blank" rel="noopener">API docs</a>
+      <button type="button" id="signout">Sign out</button>
     </div>
   </aside>
 
-  <main id="view" tabindex="-1"></main>
+  <div class="main">
+    <header class="topbar" id="topbar">
+      <button class="palette-trigger" id="palette-open" type="button">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <span>Jump to a page or action</span><kbd id="palette-key">⌘K</kbd>
+      </button>
+      <span class="spacer"></span>
+      <a class="icon-btn" id="inbox-btn" href="#/approvals" title="Approvals" aria-label="Approvals">
+        <svg viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg>
+        <span class="badge warn" id="inbox-count" hidden></span>
+      </a>
+      <button class="icon-btn" id="theme-btn" type="button" title="Switch light / dark" aria-label="Switch between light and dark theme">
+        <svg class="theme-icon-light" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
+        <svg class="theme-icon-dark" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </header>
+    <main id="view" tabindex="-1"></main>
+  </div>
 </div>
 
-<div class="drawer-backdrop" id="backdrop" hidden></div>
-<aside class="drawer" id="drawer" aria-modal="true" role="dialog" aria-labelledby="drawer-title" hidden>
+<div class="backdrop" id="backdrop" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
   <header class="drawer-head">
     <h2 id="drawer-title"></h2>
     <button class="icon-btn" data-close aria-label="Close panel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>

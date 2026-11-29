@@ -28,7 +28,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        userService = new UserService(userRepository, passwordEncoder);
+        userService = new UserService(userRepository, passwordEncoder, org.mockito.Mockito.mock(com.araskos.ecommerce.audit.AuditService.class));
     }
 
     @Test

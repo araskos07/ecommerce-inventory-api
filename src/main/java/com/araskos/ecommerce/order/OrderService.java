@@ -1,7 +1,10 @@
 package com.araskos.ecommerce.order;
 
 import com.araskos.ecommerce.address.AddressService;
+import com.araskos.ecommerce.approval.ApprovalType;
 import com.araskos.ecommerce.common.BusinessException;
+import com.araskos.ecommerce.security.Actor;
+import com.araskos.ecommerce.user.Permission;
 import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
 import com.araskos.ecommerce.order.dto.OrderRequest;
@@ -29,6 +32,9 @@ public class OrderService {
     private final AddressService addressService;
     private final ProductService productService;
     private final StockService stockService;
+    private final com.araskos.ecommerce.settings.SettingsService settingsService;
+    private final com.araskos.ecommerce.approval.ApprovalService approvalService;
+    private final com.araskos.ecommerce.audit.AuditService auditService;
 
     public static final Map<String, String> SORTABLE = Map.of(
             "created", "createdAt", "total", "totalAmount", "number", "orderNumber");
@@ -39,30 +45,26 @@ public class OrderService {
         return PageResponse.of(orderRepository.search(status, term, pageable), OrderResponse::from);
     }
 
-    @Transactional(readOnly = true)
-    public List<OrderResponse> getForCustomer(Long customerId) {
-        return orderRepository.findAllForCustomer(customerId).stream().map(OrderResponse::from).toList();
-    }
-
-    @Transactional(readOnly = true)
-    public OrderResponse getForCustomer(Long customerId, Long orderId) {
-        return OrderResponse.from(findOwned(customerId, orderId));
-    }
-
-    /** Customers may cancel their own order while it is still pending. */
+    /**
+     * Cancel as the current user. Staff without approval rights only create a request for a manager
+     * (when the owner's rules say so); managers cancel straight away.
+     */
     @Transactional
-    public OrderResponse cancelForCustomer(Long customerId, Long orderId) {
-        findOwned(customerId, orderId);
-        return cancel(orderId);
+    public CancelResult requestCancel(Long id, String reason) {
+        Order order = findActive(id);
+        if (order.getStatus() != OrderStatus.PENDING) {
+            throw new BusinessException("Only pending orders can be cancelled");
+        }
+        if (!Actor.can(Permission.APPROVALS_DECIDE) && settingsService.approvalRules().orderCancelNeedsApproval()) {
+            var approval = approvalService.submit(ApprovalType.ORDER_CANCEL, id, order.getItems().size(), order.getTotalAmount(),
+                    "Cancel %s for %s".formatted(order.getOrderNumber(), order.getCustomer().getFullName()),
+                    reason == null || reason.isBlank() ? null : reason.trim());
+            return new CancelResult(OrderResponse.from(order), approval);
+        }
+        return new CancelResult(cancel(id), null);
     }
 
-    private Order findOwned(Long customerId, Long orderId) {
-        Order order = findActive(orderId);
-        if (!order.getCustomer().getId().equals(customerId)) {
-            // Answer "not found" instead of "forbidden" so order ids of other customers are not revealed
-            throw new ResourceNotFoundException("Order not found: " + orderId);
-        }
-        return order;
+    public record CancelResult(OrderResponse order, com.araskos.ecommerce.approval.dto.ApprovalResponse approval) {
     }
 
     @Transactional(readOnly = true)
@@ -77,7 +79,7 @@ public class OrderService {
     @Transactional
     public OrderResponse create(OrderRequest request) {
         Order order = new Order();
-        order.setCustomer(userService.findActive(request.customerId()));
+        order.setCustomer(userService.findCustomer(request.customerId()));
         if (request.addressId() != null) {
             order.setShippingAddress(addressService.findActive(request.customerId(), request.addressId()));
         }
@@ -96,6 +98,8 @@ public class OrderService {
 
         order.getItems().forEach(item -> stockService.decrease(
                 item.getProduct(), item.getQuantity(), MovementType.SALE, order.getOrderNumber()));
+        auditService.record("order.create", "Order", order.getId(),
+                "%s for %s, €%s".formatted(order.getOrderNumber(), order.getCustomer().getFullName(), order.getTotalAmount()));
         return OrderResponse.from(order);
     }
 
@@ -106,6 +110,7 @@ public class OrderService {
             throw new BusinessException("Only pending orders can be completed");
         }
         order.setStatus(OrderStatus.COMPLETED);
+        auditService.record("order.complete", "Order", id, order.getOrderNumber() + " marked as completed");
         return OrderResponse.from(order);
     }
 
@@ -119,6 +124,7 @@ public class OrderService {
         order.setStatus(OrderStatus.CANCELLED);
         order.getItems().forEach(item -> stockService.increase(
                 item.getProduct(), item.getQuantity(), MovementType.SALE_CANCEL, order.getOrderNumber()));
+        auditService.record("order.cancel", "Order", id, order.getOrderNumber() + " cancelled, stock returned");
         return OrderResponse.from(order);
     }
 

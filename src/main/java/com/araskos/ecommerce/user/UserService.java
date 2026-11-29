@@ -19,6 +19,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final com.araskos.ecommerce.audit.AuditService auditService;
 
     @Transactional(readOnly = true)
     public List<UserResponse> getAll(Role role) {
@@ -45,9 +46,47 @@ public class UserService {
         user.setLastName(request.lastName().trim());
         user.setEmail(email);
         user.setPhone(phone);
-        user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRole(request.role() != null ? request.role() : Role.CUSTOMER);
+        Role role = request.role() != null ? request.role() : Role.CUSTOMER;
+        if (role.isStaff() && !StringUtils.hasText(request.password())) {
+            throw new IllegalArgumentException("Staff accounts need a password");
+        }
+        // Customers cannot sign in, so they get an unusable random password
+        String password = StringUtils.hasText(request.password()) ? request.password() : java.util.UUID.randomUUID() + "!Aa1";
+        user.setPasswordHash(passwordEncoder.encode(password));
+        user.setRole(role);
         return UserResponse.from(userRepository.save(user));
+    }
+
+    @Transactional
+    public UserResponse createCustomer(CreateUserRequest request) {
+        UserResponse created = create(new CreateUserRequest(request.firstName(), request.lastName(), request.email(),
+                request.phone(), null, Role.CUSTOMER));
+        auditService.record("customer.create", "User", created.id(), "Added customer " + created.fullName());
+        return created;
+    }
+
+    @Transactional
+    public UserResponse updateCustomer(Long id, UpdateUserRequest request) {
+        findCustomer(id);
+        UserResponse updated = update(id, new UpdateUserRequest(request.firstName(), request.lastName(),
+                request.email(), request.phone(), null));
+        auditService.record("customer.update", "User", id, "Updated customer " + updated.fullName());
+        return updated;
+    }
+
+    @Transactional
+    public void deleteCustomer(Long id) {
+        User user = findCustomer(id);
+        user.markDeleted();
+        auditService.record("customer.delete", "User", id, "Removed customer " + user.getFullName());
+    }
+
+    public User findCustomer(Long id) {
+        User user = findActive(id);
+        if (user.getRole() != Role.CUSTOMER) {
+            throw new ResourceNotFoundException("Customer not found: " + id);
+        }
+        return user;
     }
 
     @Transactional

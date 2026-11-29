@@ -15,6 +15,7 @@ public record PurchaseResponse(
         LocalDate purchaseDate,
         BigDecimal totalAmount,
         String note,
+        com.araskos.ecommerce.purchase.PurchaseStatus status,
         int itemCount,
         List<Item> items,
         LocalDateTime createdAt
@@ -30,7 +31,7 @@ public record PurchaseResponse(
     public static PurchaseResponse from(Purchase p) {
         List<Item> items = p.getItems().stream().map(Item::from).toList();
         return new PurchaseResponse(p.getId(), p.getSupplierName(), p.getInvoiceNumber(), p.getPurchaseDate(),
-                p.getTotalAmount(), p.getNote(), items.stream().mapToInt(Item::quantity).sum(), items,
+                p.getTotalAmount(), p.getNote(), p.getStatus(), items.stream().mapToInt(Item::quantity).sum(), items,
                 p.getCreatedAt());
     }
 }

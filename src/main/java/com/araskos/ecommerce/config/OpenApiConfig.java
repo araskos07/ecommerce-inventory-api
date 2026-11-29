@@ -19,11 +19,13 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Stockroom - E-commerce & Inventory API")
-                        .version("2.0.0")
+                        .version("3.0.0")
                         .description("""
-                                REST API for categories, products, price history, stock, purchases, orders, customers \
-                                and the customer storefront. Sign in with POST /api/auth/login and use the token \
-                                with the Authorize button. Demo admin: admin@ecommerce.local / Admin123!""")
+                                Back-office API for a small shop: catalogue, price history, stock, purchases, orders, \
+                                customers and reports, with four staff roles, an approval chain and an audit log. \
+                                Sign in with POST /api/auth/login and paste the token into Authorize. \
+                                Demo accounts: admin@ecommerce.local / Admin123! (owner), manager@ecommerce.local / Manager123!, \
+                                warehouse@ecommerce.local / Warehouse123!, sales@ecommerce.local / Sales123!""")
                         .contact(new Contact().name("Aras Kos").url("https://github.com/araskos07")))
                 .components(new Components().addSecuritySchemes(BEARER,
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))

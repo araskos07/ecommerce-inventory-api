@@ -17,6 +17,7 @@ public record ProductResponse(
         int stockQuantity,
         int lowStockThreshold,
         boolean lowStock,
+        String imageUrl,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -27,7 +28,7 @@ public record ProductResponse(
                 p.getId(), p.getName(), p.getSku(), p.getDescription(),
                 p.getCategory() != null ? p.getCategory().getId() : null,
                 p.getCategory() != null ? p.getCategory().getName() : null,
-                p.getCurrentPrice(), quantity, threshold, quantity <= threshold,
+                p.getCurrentPrice(), quantity, threshold, quantity <= threshold, p.getImageUrl(),
                 p.getCreatedAt(), p.getUpdatedAt());
     }
 }

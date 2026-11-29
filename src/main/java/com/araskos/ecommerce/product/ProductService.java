@@ -2,7 +2,9 @@ package com.araskos.ecommerce.product;
 
 import com.araskos.ecommerce.category.Category;
 import com.araskos.ecommerce.category.CategoryRepository;
+import com.araskos.ecommerce.common.Csv;
 import com.araskos.ecommerce.common.DuplicateResourceException;
+import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
 import com.araskos.ecommerce.product.dto.PriceHistoryResponse;
 import com.araskos.ecommerce.product.dto.ProductRequest;
@@ -11,6 +13,8 @@ import com.araskos.ecommerce.stock.Stock;
 import com.araskos.ecommerce.stock.StockRepository;
 import com.araskos.ecommerce.stock.StockService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,14 +35,48 @@ public class ProductService {
     private final StockRepository stockRepository;
     private final StockService stockService;
 
+    public static final Map<String, String> SORTABLE = Map.of(
+            "name", "name", "price", "currentPrice", "created", "createdAt", "sku", "sku");
+
     @Transactional(readOnly = true)
-    public List<ProductResponse> search(String search, Long categoryId) {
+    public PageResponse<ProductResponse> search(String search, Long categoryId, Pageable pageable) {
         String term = search == null ? "" : search.trim().toLowerCase();
-        List<Product> products = productRepository.search(term, categoryId);
-        Map<Long, Stock> stocks = stockRepository
-                .findAllByProductIdIn(products.stream().map(Product::getId).toList()).stream()
+        Page<Product> page = productRepository.search(term, categoryId, pageable);
+        Map<Long, Stock> stocks = stocksOf(page.getContent());
+        return PageResponse.of(page, p -> ProductResponse.from(p, stocks.get(p.getId())));
+    }
+
+    /** Products with their stock, in a single query each (no N+1). */
+    public Map<Long, Stock> stocksOf(List<Product> products) {
+        if (products.isEmpty()) {
+            return Map.of();
+        }
+        return stockRepository.findAllByProductIdIn(products.stream().map(Product::getId).toList()).stream()
                 .collect(Collectors.toMap(s -> s.getProduct().getId(), Function.identity()));
-        return products.stream().map(p -> ProductResponse.from(p, stocks.get(p.getId()))).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public String exportCsv() {
+        List<Product> products = productRepository.findAllActive();
+        Map<Long, Stock> stocks = stocksOf(products);
+        StringBuilder csv = new StringBuilder(Csv.row("id", "sku", "name", "category", "price_eur",
+                "stock", "reorder_level", "stock_value_eur"));
+        for (Product p : products) {
+            Stock s = stocks.get(p.getId());
+            int qty = s != null ? s.getQuantity() : 0;
+            csv.append(Csv.row(p.getId(), p.getSku(), p.getName(),
+                    p.getCategory() != null ? p.getCategory().getName() : "",
+                    p.getCurrentPrice(), qty, s != null ? s.getLowStockThreshold() : 0,
+                    p.getCurrentPrice().multiply(java.math.BigDecimal.valueOf(qty))));
+        }
+        return csv.toString();
+    }
+
+    @Transactional
+    public ProductResponse setImage(Long id, String imageUrl) {
+        Product product = findActive(id);
+        product.setImageUrl(imageUrl);
+        return toResponse(product);
     }
 
     @Transactional(readOnly = true)

@@ -1,12 +1,20 @@
 package com.araskos.ecommerce.product;
 
+import com.araskos.ecommerce.common.PageResponse;
+import com.araskos.ecommerce.common.Paging;
+import com.araskos.ecommerce.file.ImageStorageService;
 import com.araskos.ecommerce.product.dto.PriceHistoryResponse;
 import com.araskos.ecommerce.product.dto.ProductRequest;
 import com.araskos.ecommerce.product.dto.ProductResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -16,11 +24,25 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final ImageStorageService imageStorage;
 
+    /** Paged search, e.g. /api/products?search=phone&categoryId=2&sort=price_desc&page=0&size=20 */
     @GetMapping
-    public List<ProductResponse> search(@RequestParam(required = false) String search,
-                                        @RequestParam(required = false) Long categoryId) {
-        return productService.search(search, categoryId);
+    public PageResponse<ProductResponse> search(@RequestParam(required = false) String search,
+                                                @RequestParam(required = false) Long categoryId,
+                                                @RequestParam(required = false) String sort,
+                                                @RequestParam(required = false) Integer page,
+                                                @RequestParam(required = false) Integer size) {
+        return productService.search(search, categoryId,
+                Paging.of(page, size, sort, ProductService.SORTABLE, Sort.by(Sort.Direction.DESC, "id")));
+    }
+
+    @GetMapping(value = "/export.csv", produces = "text/csv")
+    public ResponseEntity<String> exportCsv() {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"products.csv\"")
+                .contentType(new MediaType("text", "csv"))
+                .body(productService.exportCsv());
     }
 
     @GetMapping("/{id}")
@@ -42,6 +64,22 @@ public class ProductController {
     @PutMapping("/{id}")
     public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
         return productService.update(id, request);
+    }
+
+    @PostMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ProductResponse uploadImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
+        String previous = productService.getById(id).imageUrl();
+        ProductResponse updated = productService.setImage(id, imageStorage.storeProductImage(id, file));
+        imageStorage.delete(previous);
+        return updated;
+    }
+
+    @DeleteMapping("/{id}/image")
+    public ProductResponse removeImage(@PathVariable Long id) {
+        String previous = productService.getById(id).imageUrl();
+        ProductResponse updated = productService.setImage(id, null);
+        imageStorage.delete(previous);
+        return updated;
     }
 
     @DeleteMapping("/{id}")

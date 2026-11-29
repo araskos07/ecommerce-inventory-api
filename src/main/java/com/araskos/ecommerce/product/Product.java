@@ -33,4 +33,8 @@ public class Product extends BaseEntity {
     // The current selling price. Every change is also recorded in product_prices.
     @Column(name = "current_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal currentPrice;
+
+    // Public URL of the uploaded product photo, e.g. /uploads/products/12-3f9c.webp
+    @Column(name = "image_url", length = 255)
+    private String imageUrl;
 }

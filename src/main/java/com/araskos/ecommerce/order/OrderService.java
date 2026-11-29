@@ -2,6 +2,7 @@ package com.araskos.ecommerce.order;
 
 import com.araskos.ecommerce.address.AddressService;
 import com.araskos.ecommerce.common.BusinessException;
+import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
 import com.araskos.ecommerce.order.dto.OrderRequest;
 import com.araskos.ecommerce.order.dto.OrderResponse;
@@ -11,6 +12,7 @@ import com.araskos.ecommerce.stock.MovementType;
 import com.araskos.ecommerce.stock.StockService;
 import com.araskos.ecommerce.user.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,9 +30,39 @@ public class OrderService {
     private final ProductService productService;
     private final StockService stockService;
 
+    public static final Map<String, String> SORTABLE = Map.of(
+            "created", "createdAt", "total", "totalAmount", "number", "orderNumber");
+
     @Transactional(readOnly = true)
-    public List<OrderResponse> getAll(OrderStatus status) {
-        return orderRepository.findAllWithDetails(status).stream().map(OrderResponse::from).toList();
+    public PageResponse<OrderResponse> search(OrderStatus status, String search, Pageable pageable) {
+        String term = search == null ? "" : search.trim().toLowerCase();
+        return PageResponse.of(orderRepository.search(status, term, pageable), OrderResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getForCustomer(Long customerId) {
+        return orderRepository.findAllForCustomer(customerId).stream().map(OrderResponse::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getForCustomer(Long customerId, Long orderId) {
+        return OrderResponse.from(findOwned(customerId, orderId));
+    }
+
+    /** Customers may cancel their own order while it is still pending. */
+    @Transactional
+    public OrderResponse cancelForCustomer(Long customerId, Long orderId) {
+        findOwned(customerId, orderId);
+        return cancel(orderId);
+    }
+
+    private Order findOwned(Long customerId, Long orderId) {
+        Order order = findActive(orderId);
+        if (!order.getCustomer().getId().equals(customerId)) {
+            // Answer "not found" instead of "forbidden" so order ids of other customers are not revealed
+            throw new ResourceNotFoundException("Order not found: " + orderId);
+        }
+        return order;
     }
 
     @Transactional(readOnly = true)

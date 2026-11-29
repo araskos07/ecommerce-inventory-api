@@ -34,3 +34,6 @@ build/
 
 ### Local secrets ###
 local.properties
+
+### Uploaded images ###
+uploads/

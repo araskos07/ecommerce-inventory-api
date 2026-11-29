@@ -1,0 +1,7 @@
+target/
+uploads/
+local.properties
+.idea/
+*.iml
+.git/
+docs/

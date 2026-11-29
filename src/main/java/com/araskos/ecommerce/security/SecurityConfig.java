@@ -7,7 +7,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import com.araskos.ecommerce.user.Role;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -16,21 +20,22 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Stateless security: every API call carries a JWT in the Authorization header.
- * - Public: the web pages, API docs, login/register and the shop catalogue
- * - Signed-in customers: their own profile, addresses and orders (/api/shop/me/**)
- * - Admins only: everything else under /api/**
+ * The token holds the user's role; the role is turned into its permissions on every request,
+ * so changing what a role may do needs no new tokens.
  */
 @Configuration
+@EnableMethodSecurity
 @EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
 
@@ -40,13 +45,13 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/", "/index.html", "/css/**", "/js/**", "/img/**", "/shop", "/shop/**",
+                        .requestMatchers("/", "/index.html", "/css/**", "/js/**", "/img/**",
                                 "/uploads/**", "/favicon.ico", "/error",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/shop/products/**", "/api/shop/categories/**").permitAll()
-                        .requestMatchers("/api/auth/me", "/api/shop/me/**").authenticated()
-                        .requestMatchers("/api/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // Every other API call needs a signed-in staff member; the exact permission
+                        // is checked on each endpoint with @PreAuthorize
+                        .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(o -> o
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
@@ -62,13 +67,24 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** Reads the "roles" claim of the token and turns ADMIN into the authority ROLE_ADMIN. */
+    /** Turns the "roles" claim (e.g. WAREHOUSE) into ROLE_WAREHOUSE plus every permission of that role. */
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
-        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
-        authorities.setAuthoritiesClaimName("roles");
-        authorities.setAuthorityPrefix("ROLE_");
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(authorities);
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            List<GrantedAuthority> authorities = new ArrayList<>();
+            List<String> roles = jwt.getClaimAsStringList("roles");
+            for (String name : roles == null ? List.<String>of() : roles) {
+                Role role;
+                try {
+                    role = Role.valueOf(name);
+                } catch (IllegalArgumentException unknown) {
+                    continue;
+                }
+                authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
+                role.permissions().forEach(p -> authorities.add(new SimpleGrantedAuthority(p.name())));
+            }
+            return authorities;
+        });
         return converter;
     }
 

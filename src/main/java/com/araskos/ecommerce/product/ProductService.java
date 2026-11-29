@@ -34,6 +34,7 @@ public class ProductService {
     private final CategoryRepository categoryRepository;
     private final StockRepository stockRepository;
     private final StockService stockService;
+    private final com.araskos.ecommerce.audit.AuditService auditService;
 
     public static final Map<String, String> SORTABLE = Map.of(
             "name", "name", "price", "currentPrice", "created", "createdAt", "sku", "sku");
@@ -106,6 +107,7 @@ public class ProductService {
 
         priceRepository.save(new ProductPrice(product, request.price()));
         stockService.createStockFor(product, thresholdOf(request));
+        auditService.record("product.create", "Product", product.getId(), "%s (%s) at €%s".formatted(product.getName(), sku, request.price()));
         return toResponse(product);
     }
 
@@ -121,6 +123,7 @@ public class ProductService {
 
         // Only write a new price-history row when the price really changed
         if (product.getCurrentPrice().compareTo(request.price()) != 0) {
+            auditService.record("product.price", "Product", id, "%s: €%s to €%s".formatted(product.getName(), product.getCurrentPrice(), request.price()));
             product.setCurrentPrice(request.price());
             priceRepository.save(new ProductPrice(product, request.price()));
         }
@@ -132,7 +135,9 @@ public class ProductService {
 
     @Transactional
     public void delete(Long id) {
-        findActive(id).markDeleted();
+        Product product = findActive(id);
+        product.markDeleted();
+        auditService.record("product.delete", "Product", id, "Removed " + product.getName() + " (" + product.getSku() + ")");
     }
 
     public Product findActive(Long id) {

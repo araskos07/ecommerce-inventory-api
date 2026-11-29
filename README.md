@@ -1,54 +1,58 @@
-# Stockroom — E-commerce & Inventory Platform
+# Stockroom — Inventory & Sales Back Office
 
-A full-stack Spring Boot application for running a small online shop: a **customer storefront** where people browse, fill a cart and check out, and a **back office** where staff manage the catalogue, stock, supplier purchases, orders and reports. Both sit on one secured REST API.
+A full-stack Spring Boot application for running the back office of a small shop: catalogue, stock, supplier purchases, orders, customers and reports. Staff work in **four roles** with different rights, risky actions go through an **approval chain**, and everything that changes data is written to an **audit log** that the owner reviews in a separate **owner console**.
 
-![Back office overview](docs/screenshots/admin-overview.jpg)
+![Overview](docs/screenshots/overview.jpg)
 
-| Storefront | Checkout |
+| | |
 |---|---|
-| ![Storefront](docs/screenshots/shop-home.jpg) | ![Checkout](docs/screenshots/shop-checkout.jpg) |
-
-| Reports | Products |
-|---|---|
-| ![Reports](docs/screenshots/admin-reports.jpg) | ![Products](docs/screenshots/admin-products.jpg) |
+| ![Approvals](docs/screenshots/approvals.jpg) | ![Team and roles](docs/screenshots/team.jpg) |
+| ![Owner console](docs/screenshots/console.jpg) | ![Light theme](docs/screenshots/overview-light.jpg) |
 
 ## Try it
 
-| | URL | Demo account |
-|---|---|---|
-| Back office | <http://localhost:8080> | `admin@ecommerce.local` / `Admin123!` |
-| Storefront | <http://localhost:8080/shop/> | `anna.nowak@example.com` / `Customer123!` |
-| API docs | <http://localhost:8080/swagger-ui.html> | Use the **Authorize** button with a token from `/api/auth/login` |
+Start the app (see [Getting started](#getting-started)) and open <http://localhost:8080>. The sign-in page lists the demo team; click a role to fill in the form.
 
-On first start the app simulates **five months of shop history** through its own services: supplier deliveries, about 370 customer orders, price changes, cancellations and a few products running low. The dashboard and reports have real data from the first minute.
+| Role | Email | Password | What they can do |
+|---|---|---|---|
+| Owner | `admin@ecommerce.local` | `Admin123!` | Everything, plus the owner console |
+| Manager | `manager@ecommerce.local` | `Manager123!` | Everything in the back office, decides approvals |
+| Warehouse | `warehouse@ecommerce.local` | `Warehouse123!` | Stock, purchases, shipping orders |
+| Sales | `sales@ecommerce.local` | `Sales123!` | Orders and customers |
+
+On the first start the app simulates **five months of shop history** through its own services: supplier deliveries, about 370 orders, price changes and cancellations. The demo team then does a few days of work, so the approval inbox and the audit log are not empty.
 
 ## Features
 
-**Storefront** (`/shop/`)
-- Catalogue with category navigation, search, sorting and paging
-- Product pages with live availability ("Only a few left", "Sold out")
-- Cart kept in the browser, sign-up and sign-in, saved delivery addresses
-- Checkout, order confirmation, order history with a delivery tracker, and cancelling a pending order
+**Roles and the approval chain**
+- Three tiers: **Owner** › **Manager** › **Staff** (Warehouse or Sales). Each role is a set of permissions such as `STOCK_ADJUST` or `APPROVALS_DECIDE`; endpoints check permissions with `@PreAuthorize`, and the UI only shows what the signed-in person can use
+- Purchases above a money limit, stock corrections above a unit limit and order cancellations by staff become **approval requests** instead of happening at once
+- A manager or the owner approves or rejects with a note. Approving carries out the action in the same transaction (the goods enter stock, the correction is applied, the order is cancelled and its stock returned); rejecting changes nothing
+- **Four-eyes rule**: nobody can decide their own request, and a request can only be decided once
+- The owner sets the limits on the approval rules page; every change is audited with old and new values
 
-**Back office** (`/`)
-- Overview with 30-day revenue and order trends against the previous 30 days, a 14-day sales chart, low-stock alerts and best sellers
-- Orders with status filters, search, sorting and paging; complete or cancel with automatic stock return
-- Products with search, filters, sorting, paging, **photo upload** and full **price history**
-- Stock levels with reorder gauges, manual adjustments and a complete movement log
-- Supplier purchases that add stock
-- Category tree with product counts
-- Customers with roles and multiple addresses
-- **Reports** for any period: revenue by month and category, units sold, top customers
-- **CSV export** of products and sales, ready for Excel or Google Sheets
+**Owner console**
+- Overview of the team, pending decisions, recent activity and who signed in when
+- Team & roles: the chain of command, add people, change roles, reset passwords, deactivate accounts, plus a permission matrix. The shop always keeps at least one owner, and nobody can demote or deactivate themselves
+- Audit log of every sign-in and every change, filterable by area and searchable
+
+**Back office**
+- Overview with 30-day revenue and order trends, a 14-day sales chart, low-stock alerts and best sellers
+- Orders with status filters, search, sorting and paging; ship or cancel with automatic stock return
+- Products with photo upload and full price history; category tree
+- Stock levels with reorder meters, adjustments and a complete movement history
+- Supplier purchases with status (received, awaiting approval, rejected)
+- Customers with multiple addresses
+- Reports for any period: revenue by month and category, units sold, top customers; CSV export
+- Light and dark theme, and a command palette (<kbd>⌘K</kbd> / <kbd>Ctrl K</kbd>) for jumping to pages and actions
 
 **Under the hood**
-- **JWT authentication** with two roles: customers can only see and change their own data, admins manage everything
-- Passwords stored as **BCrypt** hashes; login errors never reveal whether an email exists
-- **Stock integrity**: every change goes through one service, writes an audit row and uses optimistic locking, so two parallel sales cannot oversell
-- Orders keep the price that was valid when they were placed; prices have a full history
+- **JWT authentication** (HS256) with the role in the token; permissions are resolved on the server for every request
+- Passwords stored as **BCrypt** hashes; sign-in errors never reveal whether an email exists
+- **Stock integrity**: every change goes through one service, writes a movement row and uses optimistic locking, so two parallel sales cannot oversell
+- Orders keep the price that was valid when they were placed
 - **Soft delete** everywhere, so history stays intact
-- **Flyway** migrations own the database schema; Hibernate only validates it
-- Uploaded images are checked by their file signature, not just the file name
+- **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings); Hibernate only validates it
 - Consistent JSON errors (RFC 9457 problem details) with field-level validation messages
 
 ## Tech stack
@@ -57,7 +61,7 @@ On first start the app simulates **five months of shop history** through its own
 |---|---|
 | Language & framework | Java 21, Spring Boot 4 (Web MVC, Data JPA, Validation, Security) |
 | Database | PostgreSQL, Flyway migrations, Hibernate |
-| Security | Spring Security OAuth2 Resource Server (JWT, HS256), BCrypt |
+| Security | Spring Security OAuth2 Resource Server (JWT), method security, BCrypt |
 | API docs | springdoc-openapi (Swagger UI) |
 | Front end | Dependency-free HTML, CSS and JavaScript served by Spring Boot (no build step) |
 | Testing | JUnit 5, Mockito, AssertJ, MockMvc integration tests on H2 |
@@ -66,30 +70,35 @@ On first start the app simulates **five months of shop history** through its own
 ## Architecture
 
 ```
-Browser (storefront / back office)
-        │  JSON over HTTPS, JWT in the Authorization header
+Browser (back office single page app)
+        │  JSON, JWT in the Authorization header
         ▼
-Spring Security filter chain ── public: catalogue, login, register
-        │                      customer: /api/shop/me/**
-        │                      admin:    /api/**
+Spring Security ── POST /api/auth/login is public, everything else needs a token
+        │          role in the token  →  permissions  →  @PreAuthorize per endpoint
         ▼
-Controllers  →  Services (business rules, transactions)  →  Repositories  →  PostgreSQL
- (DTOs)                                                    (Spring Data JPA)    (Flyway)
+Controllers → Services (rules, transactions, audit) → Repositories → PostgreSQL
+                  │
+                  └─ over a limit? → ApprovalService.submit() → approval_requests
+                                     ApprovalDecisionService.approve() runs the action later
 ```
 
 The code is organised by feature:
 
 ```
 src/main/java/com/araskos/ecommerce
-├── auth        # login, registration, current user
-├── security    # JWT issuing and validation, access rules
-├── shop        # customer-facing API (catalogue, checkout, own orders)
+├── auth        # sign-in and the current user with their permissions
+├── security    # JWT, access rules, Actor (who is doing this request)
+├── user        # users, roles, permissions, customers API
+├── staff       # team management for the owner
+├── approval    # approval requests and decisions
+├── audit       # audit log
+├── settings    # approval rules (owner settings)
+├── console     # owner console overview
 ├── category    # category tree
-├── product     # products, price history, photo upload, CSV export
-├── stock       # quantities and the stock movement log
+├── product     # products, price history, photos, CSV export
+├── stock       # quantities and the movement history
 ├── purchase    # supplier purchases (stock in)
-├── order       # orders (stock out, cancel, complete)
-├── user        # customers and admins
+├── order       # orders (stock out, ship, cancel)
 ├── address     # delivery addresses
 ├── report      # sales reports and CSV
 ├── dashboard   # overview figures
@@ -102,14 +111,15 @@ src/main/java/com/araskos/ecommerce
 
 | Table | Purpose |
 |---|---|
-| `users`, `addresses` | Customers and admins, and their delivery addresses |
+| `users`, `addresses` | Staff and customers (role decides which), delivery addresses |
 | `categories` | Category tree via `parent_category_id` |
 | `products`, `product_prices` | Catalogue and every price a product has had |
-| `stocks`, `stock_movements` | Quantity on hand per product, and an audit log of every change |
-| `buying`, `buying_detail` | Supplier purchases and their lines |
+| `stocks`, `stock_movements` | Quantity on hand per product, and every change to it |
+| `buying`, `buying_detail` | Supplier purchases with their status and lines |
 | `orders`, `orders_detail` | Customer orders and their lines |
-
-The full schema with constraints and indexes is in [`V1__initial_schema.sql`](src/main/resources/db/migration/V1__initial_schema.sql). Unique rules (email, SKU, category name) apply only to active rows, so a deleted record does not block re-use.
+| `approval_requests` | Requests waiting for, or decided by, a manager |
+| `audit_logs` | Who did what and when (append-only) |
+| `app_settings` | Owner settings such as the approval limits |
 
 ## Getting started
 
@@ -140,36 +150,33 @@ Flyway creates the `stockroom` schema and its tables on the first run.
 | `DB_USERNAME` / `DB_PASSWORD` | `postgres` / empty | Database credentials |
 | `JWT_SECRET` | development value | Token signing key, at least 32 characters. **Set it in every real environment.** |
 | `UPLOAD_DIR` | `uploads` | Where product photos are stored |
-| `DEMO_DATA` | `true` | Load demo history into an empty database |
+| `DEMO_DATA` | `true` | Load demo history and the demo team |
 
 ## API overview
 
-All endpoints are documented and testable in Swagger UI. The main groups:
+Everything is documented and testable in Swagger UI at `/swagger-ui.html`.
 
-| Area | Endpoints | Access |
+| Area | Endpoints | Permission |
 |---|---|---|
-| Auth | `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me` | Public / signed in |
-| Shop catalogue | `GET /api/shop/products`, `GET /api/shop/products/{id}`, `GET /api/shop/categories` | Public |
-| My account | `GET/POST /api/shop/me/addresses`, `GET/POST /api/shop/me/orders`, `POST /api/shop/me/orders/{id}/cancel` | Customer |
-| Catalogue admin | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | Admin |
-| Inventory | `/api/stock`, `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` | Admin |
-| Sales | `/api/orders` (+ `/complete`, `/cancel`), `/api/reports/sales`, `/api/reports/sales.csv`, `/api/dashboard` | Admin |
-| Users | `/api/users`, `/api/users/{id}/addresses` | Admin |
+| Auth | `POST /api/auth/login`, `GET /api/auth/me` | Public / signed in |
+| Catalogue | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | `PRODUCTS_*`, `CATEGORIES_*` |
+| Inventory | `/api/stock`, `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` | `STOCK_*`, `PURCHASES_*` |
+| Sales | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`) | `ORDERS_*`, `CUSTOMERS_*` |
+| Insight | `/api/dashboard`, `/api/reports/sales`, `/api/reports/sales.csv` | `DASHBOARD_VIEW`, `REPORTS_VIEW` |
+| Approvals | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Signed in / `APPROVALS_DECIDE` |
+| Owner | `/api/staff`, `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
 
-List endpoints support `page`, `size` and `sort` (for example `?sort=price_desc&page=0&size=20`).
-
-Example: checking out as a customer
+Actions that may need approval answer with the result *or* the request, for example:
 
 ```bash
 TOKEN=$(curl -s -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" \
-  -d '{"email":"anna.nowak@example.com","password":"Customer123!"}' | jq -r .token)
+  -d '{"email":"warehouse@ecommerce.local","password":"Warehouse123!"}' | jq -r .token)
 
-curl -X POST localhost:8080/api/shop/me/orders -H "Authorization: Bearer $TOKEN" \
+curl -X POST localhost:8080/api/stock/adjustments -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"addressId": 1, "items": [{"productId": 7, "quantity": 1}]}'
+  -d '{"productId": 3, "quantityChange": -20, "reason": "Water damage"}'
+# → {"movement": null, "approval": {"status": "PENDING", "summary": "Adjust ... by -20", ...}}
 ```
-
-If there is not enough stock, the API answers `409 Conflict` with a clear message, and nothing is saved.
 
 ## Tests
 
@@ -178,15 +185,14 @@ If there is not enough stock, the API answers `409 Conflict` with a clear messag
 ```
 
 - **Unit tests** for the stock rules (no negative stock, every change logged) and user creation (password hashing, email normalisation, duplicate checks)
-- **Integration tests** that go through the real HTTP layer, security filters and database: role-based access, login failures, validation errors, and a full purchase → checkout → oversell attempt → cancellation flow that checks the stock at every step
+- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, the last-owner guard, and validation errors
 
 The tests use an in-memory H2 database, so they run anywhere, including GitHub Actions on every push.
 
 ## Roadmap
 
-- Flutter mobile app for customers on top of the same API
-- Payment provider integration (Stripe test mode)
-- Email notifications for order status changes
+- Flutter mobile app for warehouse staff (scan, count, receive goods) on top of the same API
+- Email or Slack notification when a request needs a decision
 - Testcontainers for integration tests against real PostgreSQL
 
 ## Author

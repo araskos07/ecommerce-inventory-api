@@ -20,6 +20,7 @@ public class CategoryService {
 
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
+    private final com.araskos.ecommerce.audit.AuditService auditService;
 
     @Transactional(readOnly = true)
     public List<CategoryResponse> getAll() {
@@ -44,7 +45,9 @@ public class CategoryService {
         }
         Category category = new Category();
         applyRequest(category, request);
-        return CategoryResponse.from(categoryRepository.save(category));
+        categoryRepository.save(category);
+        auditService.record("category.create", "Category", category.getId(), "Added category " + category.getName());
+        return CategoryResponse.from(category);
     }
 
     @Transactional
@@ -58,6 +61,7 @@ public class CategoryService {
             throw new IllegalArgumentException("A category cannot be its own parent");
         }
         applyRequest(category, request);
+        auditService.record("category.update", "Category", id, "Updated category " + category.getName());
         return CategoryResponse.from(category);
     }
 
@@ -71,6 +75,7 @@ public class CategoryService {
             throw new BusinessException("This category still has products. Move or delete them first");
         }
         category.markDeleted(); // soft delete: no DELETE query, only deleted_datetime is set
+        auditService.record("category.delete", "Category", id, "Removed category " + category.getName());
     }
 
     private Category findActive(Long id) {

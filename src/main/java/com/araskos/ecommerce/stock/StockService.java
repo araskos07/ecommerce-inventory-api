@@ -1,6 +1,9 @@
 package com.araskos.ecommerce.stock;
 
+import com.araskos.ecommerce.approval.ApprovalType;
 import com.araskos.ecommerce.common.BusinessException;
+import com.araskos.ecommerce.security.Actor;
+import com.araskos.ecommerce.user.Permission;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
 import com.araskos.ecommerce.product.Product;
 import com.araskos.ecommerce.stock.dto.StockAdjustmentRequest;
@@ -22,6 +25,9 @@ public class StockService {
 
     private final StockRepository stockRepository;
     private final StockMovementRepository movementRepository;
+    private final com.araskos.ecommerce.settings.SettingsService settingsService;
+    private final com.araskos.ecommerce.approval.ApprovalService approvalService;
+    private final com.araskos.ecommerce.audit.AuditService auditService;
 
     @Transactional(readOnly = true)
     public List<StockResponse> getAll() {
@@ -33,8 +39,12 @@ public class StockService {
         return movementRepository.findLatest(productId).stream().map(StockMovementResponse::from).toList();
     }
 
+    /**
+     * A manual correction. Small ones happen at once; larger ones (above the owner's threshold) made by
+     * staff without approval rights become a request for a manager instead.
+     */
     @Transactional
-    public StockMovementResponse adjust(StockAdjustmentRequest request) {
+    public AdjustmentResult adjust(StockAdjustmentRequest request) {
         if (request.quantityChange() == 0) {
             throw new IllegalArgumentException("Quantity change cannot be zero");
         }
@@ -42,8 +52,29 @@ public class StockService {
         if (stock.getProduct().isDeleted()) {
             throw new ResourceNotFoundException("Product not found: " + request.productId());
         }
-        return StockMovementResponse.from(
-                change(stock, request.quantityChange(), MovementType.ADJUSTMENT, request.reason().trim()));
+        int threshold = settingsService.approvalRules().stockAdjustmentThreshold();
+        if (!Actor.can(Permission.APPROVALS_DECIDE) && Math.abs(request.quantityChange()) > threshold) {
+            if (stock.getQuantity() + request.quantityChange() < 0) {
+                throw new BusinessException("Not enough stock to remove %d (on hand: %d)".formatted(-request.quantityChange(), stock.getQuantity()));
+            }
+            var approval = approvalService.submit(ApprovalType.STOCK_ADJUSTMENT, stock.getProduct().getId(),
+                    request.quantityChange(), null, "Adjust %s by %+d".formatted(stock.getProduct().getName(), request.quantityChange()),
+                    request.reason().trim());
+            return new AdjustmentResult(null, approval);
+        }
+        return new AdjustmentResult(applyAdjustment(stock.getProduct().getId(), request.quantityChange(), request.reason().trim()), null);
+    }
+
+    @Transactional
+    public StockMovementResponse applyAdjustment(Long productId, int quantityChange, String reason) {
+        Stock stock = findStock(productId);
+        StockMovement movement = change(stock, quantityChange, MovementType.ADJUSTMENT, reason);
+        auditService.record("stock.adjust", "Product", productId,
+                "%s %+d (now %d): %s".formatted(stock.getProduct().getName(), quantityChange, movement.getQuantityAfter(), reason));
+        return StockMovementResponse.from(movement);
+    }
+
+    public record AdjustmentResult(StockMovementResponse movement, com.araskos.ecommerce.approval.dto.ApprovalResponse approval) {
     }
 
     @Transactional

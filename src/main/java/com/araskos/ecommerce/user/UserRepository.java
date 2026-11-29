@@ -20,4 +20,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByPhoneAndDeletedAtIsNull(String phone);
 
     long countByRoleAndDeletedAtIsNull(Role role);
+
+    List<User> findAllByRoleNotAndDeletedAtIsNullOrderByRoleAscLastNameAsc(Role role);
 }

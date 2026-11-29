@@ -1,0 +1,61 @@
+package com.araskos.ecommerce.staff;
+
+import com.araskos.ecommerce.user.Permission;
+import com.araskos.ecommerce.user.Role;
+import com.araskos.ecommerce.user.dto.UserResponse;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+
+@RestController
+@RequestMapping("/api/staff")
+@PreAuthorize("hasAuthority('STAFF_MANAGE')")
+@RequiredArgsConstructor
+public class StaffController {
+
+    private final StaffService staffService;
+
+    @GetMapping
+    public List<UserResponse> getAll() {
+        return staffService.getAll();
+    }
+
+    /** What each role may do, so the console can show it next to the role picker. */
+    @GetMapping("/roles")
+    public List<RoleInfo> roles() {
+        return Arrays.stream(Role.values()).filter(Role::isStaff)
+                .map(r -> new RoleInfo(r, r.label(), r.permissions())).toList();
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public UserResponse create(@Valid @RequestBody StaffService.StaffRequest request) {
+        return staffService.create(request);
+    }
+
+    @PutMapping("/{id}/role")
+    public UserResponse changeRole(@PathVariable Long id, @Valid @RequestBody StaffService.RoleRequest request) {
+        return staffService.changeRole(id, request.role());
+    }
+
+    @PutMapping("/{id}/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@PathVariable Long id, @Valid @RequestBody StaffService.PasswordRequest request) {
+        staffService.resetPassword(id, request.password());
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deactivate(@PathVariable Long id) {
+        staffService.deactivate(id);
+    }
+
+    public record RoleInfo(Role role, String label, Set<Permission> permissions) {
+    }
+}

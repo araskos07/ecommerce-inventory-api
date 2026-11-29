@@ -1,0 +1,61 @@
+package com.araskos.ecommerce.address;
+
+import com.araskos.ecommerce.address.dto.AddressRequest;
+import com.araskos.ecommerce.address.dto.AddressResponse;
+import com.araskos.ecommerce.common.ResourceNotFoundException;
+import com.araskos.ecommerce.user.UserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class AddressService {
+
+    private final AddressRepository addressRepository;
+    private final UserService userService;
+
+    @Transactional(readOnly = true)
+    public List<AddressResponse> getAll(Long userId) {
+        userService.findActive(userId);
+        return addressRepository.findAllByUserIdAndDeletedAtIsNullOrderByIdAsc(userId).stream()
+                .map(AddressResponse::from)
+                .toList();
+    }
+
+    @Transactional
+    public AddressResponse create(Long userId, AddressRequest request) {
+        Address address = new Address();
+        address.setUser(userService.findActive(userId));
+        apply(address, request);
+        return AddressResponse.from(addressRepository.save(address));
+    }
+
+    @Transactional
+    public AddressResponse update(Long userId, Long addressId, AddressRequest request) {
+        Address address = findActive(userId, addressId);
+        apply(address, request);
+        return AddressResponse.from(address);
+    }
+
+    @Transactional
+    public void delete(Long userId, Long addressId) {
+        findActive(userId, addressId).markDeleted();
+    }
+
+    public Address findActive(Long userId, Long addressId) {
+        return addressRepository.findByIdAndUserIdAndDeletedAtIsNull(addressId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Address not found: " + addressId));
+    }
+
+    private void apply(Address address, AddressRequest request) {
+        address.setTitle(request.title().trim());
+        address.setAddressLine(request.addressLine().trim());
+        address.setDistrict(request.district());
+        address.setCity(request.city().trim());
+        address.setPostalCode(request.postalCode());
+        address.setCountry(request.country().trim());
+    }
+}

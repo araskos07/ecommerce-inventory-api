@@ -3,7 +3,9 @@ package com.araskos.ecommerce.category;
 import com.araskos.ecommerce.category.dto.CategoryRequest;
 import com.araskos.ecommerce.category.dto.CategoryResponse;
 import com.araskos.ecommerce.common.DuplicateResourceException;
+import com.araskos.ecommerce.common.BusinessException;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
+import com.araskos.ecommerce.product.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,10 +17,11 @@ import java.util.List;
 public class CategoryService {
 
     private final CategoryRepository categoryRepository;
+    private final ProductRepository productRepository;
 
     @Transactional(readOnly = true)
     public List<CategoryResponse> getAll() {
-        return categoryRepository.findAllByDeletedAtIsNull().stream()
+        return categoryRepository.findAllByDeletedAtIsNullOrderByNameAsc().stream()
                 .map(CategoryResponse::from)
                 .toList();
     }
@@ -56,7 +59,10 @@ public class CategoryService {
     public void delete(Long id) {
         Category category = findActive(id);
         if (categoryRepository.existsByParentIdAndDeletedAtIsNull(id)) {
-            throw new IllegalArgumentException("Delete the sub-categories first");
+            throw new BusinessException("Delete the sub-categories first");
+        }
+        if (productRepository.existsByCategoryIdAndDeletedAtIsNull(id)) {
+            throw new BusinessException("This category still has products. Move or delete them first");
         }
         category.markDeleted(); // soft delete: no DELETE query, only deleted_datetime is set
     }

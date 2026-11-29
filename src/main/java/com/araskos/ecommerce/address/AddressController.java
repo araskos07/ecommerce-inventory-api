@@ -1,0 +1,41 @@
+package com.araskos.ecommerce.address;
+
+import com.araskos.ecommerce.address.dto.AddressRequest;
+import com.araskos.ecommerce.address.dto.AddressResponse;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/users/{userId}/addresses")
+@RequiredArgsConstructor
+public class AddressController {
+
+    private final AddressService addressService;
+
+    @GetMapping
+    public List<AddressResponse> getAll(@PathVariable Long userId) {
+        return addressService.getAll(userId);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public AddressResponse create(@PathVariable Long userId, @Valid @RequestBody AddressRequest request) {
+        return addressService.create(userId, request);
+    }
+
+    @PutMapping("/{addressId}")
+    public AddressResponse update(@PathVariable Long userId, @PathVariable Long addressId,
+                                  @Valid @RequestBody AddressRequest request) {
+        return addressService.update(userId, addressId, request);
+    }
+
+    @DeleteMapping("/{addressId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long userId, @PathVariable Long addressId) {
+        addressService.delete(userId, addressId);
+    }
+}

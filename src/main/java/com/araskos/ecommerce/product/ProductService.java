@@ -1,0 +1,123 @@
+package com.araskos.ecommerce.product;
+
+import com.araskos.ecommerce.category.Category;
+import com.araskos.ecommerce.category.CategoryRepository;
+import com.araskos.ecommerce.common.DuplicateResourceException;
+import com.araskos.ecommerce.common.ResourceNotFoundException;
+import com.araskos.ecommerce.product.dto.PriceHistoryResponse;
+import com.araskos.ecommerce.product.dto.ProductRequest;
+import com.araskos.ecommerce.product.dto.ProductResponse;
+import com.araskos.ecommerce.stock.Stock;
+import com.araskos.ecommerce.stock.StockRepository;
+import com.araskos.ecommerce.stock.StockService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class ProductService {
+
+    private static final int DEFAULT_LOW_STOCK_THRESHOLD = 5;
+
+    private final ProductRepository productRepository;
+    private final ProductPriceRepository priceRepository;
+    private final CategoryRepository categoryRepository;
+    private final StockRepository stockRepository;
+    private final StockService stockService;
+
+    @Transactional(readOnly = true)
+    public List<ProductResponse> search(String search, Long categoryId) {
+        String term = search == null ? "" : search.trim().toLowerCase();
+        List<Product> products = productRepository.search(term, categoryId);
+        Map<Long, Stock> stocks = stockRepository
+                .findAllByProductIdIn(products.stream().map(Product::getId).toList()).stream()
+                .collect(Collectors.toMap(s -> s.getProduct().getId(), Function.identity()));
+        return products.stream().map(p -> ProductResponse.from(p, stocks.get(p.getId()))).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ProductResponse getById(Long id) {
+        return toResponse(findActive(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PriceHistoryResponse> getPriceHistory(Long id) {
+        findActive(id);
+        return priceRepository.findAllByProductIdOrderByValidFromDesc(id).stream()
+                .map(PriceHistoryResponse::from)
+                .toList();
+    }
+
+    @Transactional
+    public ProductResponse create(ProductRequest request) {
+        String sku = request.sku().trim().toUpperCase();
+        if (productRepository.existsBySkuIgnoreCaseAndDeletedAtIsNull(sku)) {
+            throw new DuplicateResourceException("SKU already exists: " + sku);
+        }
+        Product product = new Product();
+        product.setSku(sku);
+        applyDetails(product, request);
+        product.setCurrentPrice(request.price());
+        productRepository.save(product);
+
+        priceRepository.save(new ProductPrice(product, request.price()));
+        stockService.createStockFor(product, thresholdOf(request));
+        return toResponse(product);
+    }
+
+    @Transactional
+    public ProductResponse update(Long id, ProductRequest request) {
+        Product product = findActive(id);
+        String sku = request.sku().trim().toUpperCase();
+        if (!sku.equalsIgnoreCase(product.getSku()) && productRepository.existsBySkuIgnoreCaseAndDeletedAtIsNull(sku)) {
+            throw new DuplicateResourceException("SKU already exists: " + sku);
+        }
+        product.setSku(sku);
+        applyDetails(product, request);
+
+        // Only write a new price-history row when the price really changed
+        if (product.getCurrentPrice().compareTo(request.price()) != 0) {
+            product.setCurrentPrice(request.price());
+            priceRepository.save(new ProductPrice(product, request.price()));
+        }
+        if (request.lowStockThreshold() != null) {
+            stockService.updateThreshold(id, request.lowStockThreshold());
+        }
+        return toResponse(product);
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        findActive(id).markDeleted();
+    }
+
+    public Product findActive(Long id) {
+        return productRepository.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
+    }
+
+    private ProductResponse toResponse(Product product) {
+        return ProductResponse.from(product, stockRepository.findByProductId(product.getId()).orElse(null));
+    }
+
+    private void applyDetails(Product product, ProductRequest request) {
+        product.setName(request.name().trim());
+        product.setDescription(request.description());
+        product.setCategory(request.categoryId() != null ? findCategory(request.categoryId()) : null);
+    }
+
+    private Category findCategory(Long id) {
+        return categoryRepository.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Category not found: " + id));
+    }
+
+    private int thresholdOf(ProductRequest request) {
+        return request.lowStockThreshold() != null ? request.lowStockThreshold() : DEFAULT_LOW_STOCK_THRESHOLD;
+    }
+}

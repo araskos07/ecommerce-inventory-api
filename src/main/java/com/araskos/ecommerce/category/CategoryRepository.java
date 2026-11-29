@@ -8,9 +8,11 @@ import java.util.Optional;
 public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     // Spring writes the SQL from the method name; "DeletedAtIsNull" hides soft-deleted rows
-    List<Category> findAllByDeletedAtIsNull();
+    List<Category> findAllByDeletedAtIsNullOrderByNameAsc();
 
     Optional<Category> findByIdAndDeletedAtIsNull(Long id);
+
+    Optional<Category> findByNameIgnoreCaseAndDeletedAtIsNull(String name);
 
     boolean existsByNameIgnoreCaseAndDeletedAtIsNull(String name);
 

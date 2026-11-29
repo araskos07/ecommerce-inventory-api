@@ -1,4 +1,4 @@
-/* Stockroom back office: a dependency-free single page app on top of the REST API.
+/* Depotly back office: a dependency-free single page app on top of the REST API.
    What each person sees is driven by the permissions the server returns at sign-in. */
 (() => {
   'use strict';
@@ -89,7 +89,7 @@
 
   function setTheme(next) {
     document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('stockroom.theme', next); } catch { /* private mode */ }
+    try { localStorage.setItem('depotly.theme', next); } catch { /* private mode */ }
   }
   const toggleTheme = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   $('#theme-btn').addEventListener('click', toggleTheme);
@@ -131,7 +131,7 @@
     constructor(message, status, fields) { super(message); this.status = status; this.fields = fields || {}; }
   }
 
-  const TOKEN_KEY = 'stockroom.token';
+  const TOKEN_KEY = 'depotly.token';
   const session = {
     get token() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } },
     set token(v) { try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } },
@@ -350,7 +350,7 @@
   const avatar = (name, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
   const RANK = { OWNER: 3, MANAGER: 2, WAREHOUSE: 1, SALES: 1 };
   const roleChip = (role, label) => `<span class="role-chip ${role === 'OWNER' ? 'owner' : ''}"><span class="rank" aria-hidden="true">${[1, 2, 3].map((n) => `<i class="${n <= (RANK[role] || 0) ? 'on' : ''}"></i>`).join('')}</span>${esc(t(label || role))}</span>`;
-  const { productImage } = window.StockroomArt;
+  const { productImage } = window.DepotlyArt;
   const thumb = (p) => `<span class="thumb">${productImage(p, { label: false })}</span>`;
   const cell = (title, sub) => `<div class="cell-title">${title}</div>${sub ? `<div class="cell-sub">${sub}</div>` : ''}`;
 
@@ -1813,10 +1813,10 @@
     closePop();
     loginEl.hidden = false;
     loginEl.className = 'login';
-    document.title = `${t('Sign in')} · Stockroom`;
+    document.title = `${t('Sign in')} · Depotly`;
     loginEl.innerHTML = `
       <section class="login-form">
-        <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg></span><span><b>Stockroom</b><small style="display:block">${t('Back office')}</small></span></div>
+        <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h6.5a8 8 0 0 1 0 16H5z"/><path d="M8.5 9h4.5M8.5 12h7M8.5 15h3"/></svg></span><span><b>Depotly</b><small style="display:block">${t('Back office')}</small></span></div>
         <h1>${t('Sign in')}</h1>
         <p>${esc(message || t('Inventory, purchasing and sales. What you see depends on your role.'))}</p>
         <form novalidate>
@@ -1904,7 +1904,7 @@
     const nextSpace = CONSOLE_ROUTES.has(name) && allowed ? 'console' : name === 'approvals' ? (space || 'floor') : 'floor';
     if (nextSpace !== space) { space = nextSpace; renderNav(space); }
     $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
-    document.title = `${t(def.title)} · Stockroom`;
+    document.title = `${t(def.title)} · Depotly`;
     const changed = name !== current;
     current = name;
     if (!allowed) {

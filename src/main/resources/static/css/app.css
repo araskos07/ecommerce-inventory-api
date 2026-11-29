@@ -1,4 +1,4 @@
-/* Stockroom back office — dense, work-first design system.
+/* Depotly back office — dense, work-first design system.
    Small type, tight rows, hairline structure. One accent (petrol) for actions, status colours for meaning.
    Two themes share one set of tokens; components only use the tokens. */
 
@@ -116,8 +116,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .appbar .brand { display: flex; align-items: center; gap: 9px; color: var(--bar-ink); padding: 0 8px; height: 46px; text-decoration: none; width: 200px; }
 .brand-mark { width: 24px; height: 24px; border-radius: 5px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
 .console-mode .brand-mark { background: var(--console); color: #fff; }
-.brand-mark svg { width: 15px; height: 15px; stroke-width: 2.1; }
-.brand b { font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+.brand-mark svg { width: 16px; height: 16px; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.brand b { font-size: 14.5px; font-weight: 700; letter-spacing: -.005em; }
 .brand small { display: block; font-size: 11px; color: var(--bar-ink-2); margin-top: -2px; }
 .bar-btn {
   height: 32px; min-width: 32px; padding: 0 8px; border-radius: var(--r); border: 0; background: none; color: var(--bar-ink-2);

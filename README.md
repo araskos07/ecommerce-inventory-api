@@ -1,4 +1,6 @@
-# Stockroom — Inventory & Sales Back Office
+<p align="center"><img src="docs/logo.svg" alt="Depotly" width="320"></p>
+
+# Depotly — Inventory & Sales Back Office
 
 [![CI](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml/badge.svg)](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
@@ -203,7 +205,7 @@ Requirements: Java 21 and PostgreSQL.
    ```
 3. Run: `./mvnw spring-boot:run`
 
-Flyway creates the `stockroom` schema and its tables on the first run.
+Flyway creates the `depotly` schema and its tables on the first run.
 
 ### Option 3: Put it online (Render, free)
 

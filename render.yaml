@@ -4,21 +4,21 @@
 # and a free database expires after 30 days.
 services:
   - type: web
-    name: stockroom
+    name: depotly
     runtime: docker
     plan: free
     healthCheckPath: /api/health
     envVars:
       - key: DB_HOST
-        fromDatabase: { name: stockroom-db, property: host }
+        fromDatabase: { name: depotly-db, property: host }
       - key: DB_PORT
-        fromDatabase: { name: stockroom-db, property: port }
+        fromDatabase: { name: depotly-db, property: port }
       - key: DB_NAME
-        fromDatabase: { name: stockroom-db, property: database }
+        fromDatabase: { name: depotly-db, property: database }
       - key: DB_USERNAME
-        fromDatabase: { name: stockroom-db, property: user }
+        fromDatabase: { name: depotly-db, property: user }
       - key: DB_PASSWORD
-        fromDatabase: { name: stockroom-db, property: password }
+        fromDatabase: { name: depotly-db, property: password }
       - key: JWT_SECRET
         generateValue: true
       - key: DEMO_MODE
@@ -27,7 +27,7 @@ services:
         value: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k"
 
 databases:
-  - name: stockroom-db
+  - name: depotly-db
     plan: free
-    databaseName: stockroom
-    user: stockroom
+    databaseName: depotly
+    user: depotly

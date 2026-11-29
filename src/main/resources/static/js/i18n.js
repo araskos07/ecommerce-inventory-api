@@ -672,7 +672,7 @@ window.I18N = (() => {
     [/^(.+) - (.+)$/, '', ['{0} – {1}', '{0} – {1}', '{0} – {1}', '{0} – {1}'], [0]],
   ];
 
-  const KEY = 'stockroom.lang';
+  const KEY = 'depotly.lang';
   const pick = () => {
     let saved = null;
     try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }

@@ -18,7 +18,7 @@ public class OpenApiConfig {
     public OpenAPI ecommerceOpenApi() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("Stockroom - E-commerce & Inventory API")
+                        .title("Depotly - Inventory & Sales Back Office API")
                         .version("3.0.0")
                         .description("""
                                 Back-office API for a small shop: catalogue, price history, stock, purchases, orders, \

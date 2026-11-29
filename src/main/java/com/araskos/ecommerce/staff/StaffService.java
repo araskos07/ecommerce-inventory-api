@@ -30,6 +30,7 @@ public class StaffService {
     private final UserService userService;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final com.araskos.ecommerce.config.DemoGuard demoGuard;
 
     @Transactional(readOnly = true)
     public List<UserResponse> getAll() {
@@ -57,6 +58,7 @@ public class StaffService {
         if (Objects.equals(user.getId(), Actor.id())) {
             throw new BusinessException("You cannot change your own role");
         }
+        demoGuard.protect(user);
         if (user.getRole() == Role.OWNER) {
             ensureAnotherOwner();
         }
@@ -73,6 +75,7 @@ public class StaffService {
         if (Objects.equals(user.getId(), Actor.id())) {
             throw new BusinessException("You cannot deactivate your own account");
         }
+        demoGuard.protect(user);
         if (user.getRole() == Role.OWNER) {
             ensureAnotherOwner();
         }
@@ -83,6 +86,7 @@ public class StaffService {
     @Transactional
     public void resetPassword(Long id, String password) {
         User user = findStaff(id);
+        demoGuard.protect(user);
         user.setPasswordHash(passwordEncoder.encode(password));
         auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
     }

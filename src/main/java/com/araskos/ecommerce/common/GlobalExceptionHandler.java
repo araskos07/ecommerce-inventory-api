@@ -37,6 +37,11 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Someone else changed this at the same time. Reload and try again.");
     }
 
+    @ExceptionHandler(TooManyAttemptsException.class)
+    public ProblemDetail handleTooMany(TooManyAttemptsException ex) {
+        return problem(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusiness(BusinessException ex) {
         return problem(HttpStatus.CONFLICT, ex.getMessage());

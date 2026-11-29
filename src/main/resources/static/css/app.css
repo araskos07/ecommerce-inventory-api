@@ -580,3 +580,13 @@ tfoot td { background: var(--sunken); font-weight: 600; border-top: 1px solid va
   .decide { flex-wrap: wrap; }
   .decide input { width: 100%; }
 }
+/* Phones: keep every top-bar button on screen and let wide tables scroll sideways */
+@media (max-width: 600px) {
+  .appbar { gap: 2px; padding-right: 6px; }
+  .appbar .brand b, .lang-btn span, #theme-btn { display: none; }
+  .gsearch { flex: 1 1 auto; min-width: 0; margin-right: 4px; }
+  .gsearch input { padding-right: 8px; }
+  .bar-btn { padding: 0 6px; }
+  .grid-wrap { overflow-x: auto; }
+  .grid-wrap th, .grid-wrap td { white-space: nowrap; }
+}

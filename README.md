@@ -2,13 +2,18 @@
 
 A full-stack Spring Boot application for running the back office of a small shop: catalogue, stock, supplier purchases, orders, customers and reports. Staff work in **four roles** with different rights, risky actions go through an **approval chain**, and everything that changes data is written to an **audit log** that the owner reviews in a separate **owner console**.
 
+The interface comes in **English, Polish, Turkish, German and Spanish**, in a light and a dark theme, and works on a phone.
+
 ![Overview](docs/screenshots/overview.jpg)
 
 | | |
 |---|---|
-| ![Approvals inbox, dark theme](docs/screenshots/approvals.jpg) | ![Team and roles in the owner console](docs/screenshots/team.jpg) |
+| ![Approvals inbox with the four-eyes rule](docs/screenshots/approvals.jpg) | ![Order detail with progress and packing slip](docs/screenshots/order.jpg) |
+| ![Shelf map of the warehouse](docs/screenshots/stock-map.jpg) | ![Team and roles in the owner console](docs/screenshots/team.jpg) |
+| ![Customers in Polish, light theme, with the language menu open](docs/screenshots/languages.jpg) | ![Sales report, light theme](docs/screenshots/reports-light.jpg) |
+| ![Owner console overview](docs/screenshots/console.jpg) | ![Sign-in page with the demo accounts](docs/screenshots/sign-in.jpg) |
 
-![Shelf map](docs/screenshots/stock-map.jpg)
+<p align="center"><img src="docs/screenshots/mobile.jpg" alt="Overview on a phone, in Turkish" width="300"></p>
 
 ## Try it
 
@@ -59,7 +64,8 @@ On the first start the app simulates **five months of shop history** through its
 
 **Under the hood**
 - **JWT authentication** (HS256). The token only identifies the person; their current role is loaded from the database on every request, so a role change or a deactivation takes effect immediately instead of when the token expires
-- Passwords stored as **BCrypt** hashes; sign-in errors never reveal whether an email exists
+- Passwords stored as **BCrypt** hashes; sign-in errors never reveal whether an email exists; after five wrong passwords an address is locked for 15 minutes (429)
+- Production-ready setup: Docker image with a health check, configuration from environment variables, a one-click Render blueprint, gzip, and a public-demo mode that keeps the demo accounts intact
 - **Stock integrity**: every change goes through one service, writes a movement row and uses optimistic locking, so two parallel sales cannot oversell
 - Orders keep the price that was valid when they were placed
 - **Soft delete** everywhere, so history stays intact
@@ -156,15 +162,26 @@ Requirements: Java 21 and PostgreSQL.
 
 Flyway creates the `stockroom` schema and its tables on the first run.
 
+### Option 3: Put it online (Render, free)
+
+The repository contains a [`render.yaml`](render.yaml) blueprint. On [Render](https://render.com) choose **New › Blueprint**, pick this repository and confirm: it creates the PostgreSQL database and the web service, connects them, generates `JWT_SECRET` and turns on demo mode. The first build takes a few minutes; after that every push to `main` redeploys.
+
+On the free plan the app sleeps after 15 idle minutes (the next visit wakes it in about a minute), the free database expires after 30 days, and uploaded product photos do not survive a redeploy.
+
 ### Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DB_URL` | `jdbc:postgresql://localhost:5432/ecommerce` | JDBC URL |
+| `PORT` | `8080` | HTTP port (hosting platforms set it) |
+| `DB_URL` | built from `DB_HOST`, `DB_PORT`, `DB_NAME` | Full JDBC URL, if you prefer one value |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `ecommerce` | Database location |
 | `DB_USERNAME` / `DB_PASSWORD` | `postgres` / empty | Database credentials |
-| `JWT_SECRET` | development value | Token signing key, at least 32 characters. **Set it in every real environment.** |
+| `JWT_SECRET` | random at startup | Token signing key, at least 32 characters. Without it a random key is used, which is safe but signs everyone out on every restart |
 | `UPLOAD_DIR` | `uploads` | Where product photos are stored |
-| `DEMO_DATA` | `true` | Load demo history and the demo team |
+| `DEMO_DATA` | `true` | Load demo history and the demo team on an empty database |
+| `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role or be deactivated |
+
+`GET /api/health` answers `{"status":"UP"}` when the app can reach its database; hosting platforms and the Docker health check use it.
 
 ## API overview
 
@@ -199,8 +216,8 @@ curl -X POST localhost:8080/api/stock/adjustments -H "Authorization: Bearer $TOK
 ./mvnw test
 ```
 
-- **Unit tests** for the stock rules (no negative stock, every change logged) and user creation (password hashing, email normalisation, duplicate checks)
-- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, and validation errors (19 tests in total)
+- **Unit tests** for the stock rules (no negative stock, every change logged), user creation (password hashing, email normalisation, duplicate checks), the sign-in throttle and the demo-account guard
+- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, the public health check, the sign-in throttle, and validation errors (24 tests in total)
 
 The tests use an in-memory H2 database, so they run anywhere, including GitHub Actions on every push.
 

@@ -7,6 +7,9 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Flyway-336791)
 ![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20PL%20%C2%B7%20TR%20%C2%B7%20DE%20%C2%B7%20ES-blue)
+[![Live demo](https://img.shields.io/badge/Live%20demo-depotly.onrender.com-3fb6bb)](https://depotly.onrender.com)
+
+**Live demo: [depotly.onrender.com](https://depotly.onrender.com)** — pick a role on the sign-in page, no registration needed. It runs on a free plan, so the first visit after a quiet period can take about a minute to wake up.
 
 A full-stack Spring Boot application for running the back office of a small shop: catalogue, stock, supplier purchases, orders, customers and reports. Staff work in **four roles** with different rights, risky actions go through an **approval chain**, and everything that changes data is written to an **audit log** that the owner reviews in a separate **owner console**.
 
@@ -18,7 +21,7 @@ More screenshots: [sales](#sales), [inventory](#inventory), [approvals and the o
 
 ## Try it
 
-Start the app (see [Getting started](#getting-started)) and open <http://localhost:8080>. The sign-in page lists the demo team; click a role to fill in the form.
+Open the [live demo](https://depotly.onrender.com), or start the app yourself (see [Getting started](#getting-started)) and open <http://localhost:8080>. The sign-in page lists the demo team; click a role to fill in the form. In the live demo the four demo accounts are protected, so their passwords and roles cannot be changed.
 
 | Role | Email | Password | What they can do |
 |---|---|---|---|

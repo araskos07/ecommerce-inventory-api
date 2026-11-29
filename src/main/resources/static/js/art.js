@@ -13,10 +13,15 @@
     grinder: '<path d="M44 18h32l-6 22H50z"/><rect x="40" y="40" width="40" height="44" rx="6"/><circle cx="60" cy="58" r="7"/><path d="M36 96h48M44 84v12M76 84v12"/>',
     backpack: '<path d="M38 40a22 22 0 0 1 44 0v52a6 6 0 0 1-6 6H44a6 6 0 0 1-6-6z"/><path d="M50 40v-8a10 10 0 0 1 20 0v8"/><rect x="46" y="62" width="28" height="22" rx="4"/><path d="M46 70h28"/>',
     mat: '<rect x="22" y="56" width="62" height="30" rx="4"/><circle cx="88" cy="58" r="14"/><circle cx="88" cy="58" r="7" opacity=".35"/><path d="M30 64h46M30 72h46M30 80h46" opacity=".35"/>',
+    kettle: '<path d="M34 54h46v34a10 10 0 0 1-10 10H44a10 10 0 0 1-10-10z"/><path d="M42 54c0-10 8-16 15-16s15 6 15 16"/><path d="M80 62c8-2 14 2 16-12"/><path d="M34 62c-8 0-10 14 0 16"/><path d="M52 38v-6h10v6"/>',
+    poles: '<path d="M38 20l14 82M82 20L68 102"/><path d="M34 22h10M76 22h10"/><path d="M40 34l6 1M74 35l6-1" stroke-width="6"/><circle cx="51" cy="94" r="4"/><circle cx="69" cy="94" r="4"/>',
+    sleeve: '<rect x="20" y="34" width="80" height="56" rx="8"/><path d="M20 46h80"/><path d="M84 40h8" stroke-width="4"/><path d="M32 60h30M32 70h22" opacity=".35"/>',
+    monitor: '<rect x="22" y="22" width="32" height="76" rx="5"/><rect x="66" y="22" width="32" height="76" rx="5"/><circle cx="38" cy="40" r="6"/><circle cx="38" cy="72" r="12"/><circle cx="82" cy="40" r="6"/><circle cx="82" cy="72" r="12"/>',
     box: '<path d="M60 22l34 16v44L60 98 26 82V38z"/><path d="M26 38l34 16 34-16M60 54v44"/><path d="M43 30l34 16" opacity=".35"/>',
   };
 
   const RULES = [
+    [/sleeve|case/i, 'sleeve'], [/monitor/i, 'monitor'], [/kettle/i, 'kettle'], [/pole/i, 'poles'],
     [/earbud|buds/i, 'earbuds'], [/headphone/i, 'headphones'], [/speaker/i, 'speaker'],
     [/laptop|book/i, 'laptop'], [/phone/i, 'phone'], [/espresso|coffee machine|barista/i, 'espresso'],
     [/grinder/i, 'grinder'], [/backpack|bag/i, 'backpack'], [/mat|yoga/i, 'mat'],

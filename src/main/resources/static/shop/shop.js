@@ -330,7 +330,8 @@
         : await api('POST', '/api/auth/register', { firstName: v.firstName, lastName: v.lastName, email: v.email, phone: v.phone || null, password: v.password });
       signIn(auth);
       toast(signin ? `Welcome back, ${auth.user.firstName}` : `Account created. Welcome, ${auth.user.firstName}!`);
-      location.hash = next || '#/';
+      const target = next || '#/';
+      if (location.hash === target) route(); else location.hash = target;
     });
   }
 

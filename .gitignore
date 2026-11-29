@@ -37,3 +37,6 @@ local.properties
 
 ### Uploaded images ###
 uploads/
+
+### Files delivered by the Claude app (not part of the project) ###
+Claude outputs/

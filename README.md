@@ -1,19 +1,18 @@
 # Stockroom — Inventory & Sales Back Office
 
+[![CI](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml/badge.svg)](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Flyway-336791)
+![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20PL%20%C2%B7%20TR%20%C2%B7%20DE%20%C2%B7%20ES-blue)
+
 A full-stack Spring Boot application for running the back office of a small shop: catalogue, stock, supplier purchases, orders, customers and reports. Staff work in **four roles** with different rights, risky actions go through an **approval chain**, and everything that changes data is written to an **audit log** that the owner reviews in a separate **owner console**.
 
 The interface comes in **English, Polish, Turkish, German and Spanish**, in a light and a dark theme, and works on a phone.
 
 ![Overview](docs/screenshots/overview.jpg)
 
-| | |
-|---|---|
-| ![Approvals inbox with the four-eyes rule](docs/screenshots/approvals.jpg) | ![Order detail with progress and packing slip](docs/screenshots/order.jpg) |
-| ![Shelf map of the warehouse](docs/screenshots/stock-map.jpg) | ![Team and roles in the owner console](docs/screenshots/team.jpg) |
-| ![Customers in Polish, light theme, with the language menu open](docs/screenshots/languages.jpg) | ![Sales report, light theme](docs/screenshots/reports-light.jpg) |
-| ![Owner console overview](docs/screenshots/console.jpg) | ![Sign-in page with the demo accounts](docs/screenshots/sign-in.jpg) |
-
-<p align="center"><img src="docs/screenshots/mobile.jpg" alt="Overview on a phone, in Turkish" width="300"></p>
+More screenshots: [sales](#sales), [inventory](#inventory), [approvals and the owner console](#approvals-and-the-owner-console), [languages and phone](#on-a-phone).
 
 ## Try it
 
@@ -71,6 +70,50 @@ On the first start the app simulates **five months of shop history** through its
 - **Soft delete** everywhere, so history stays intact
 - **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings, `V3` notifications, `V4` decision locking and notification kinds); Hibernate only validates it
 - Consistent JSON errors (RFC 9457 problem details) with field-level validation messages
+
+## Screenshots
+
+All screenshots come from a fresh installation with the demo data. Each one links to the full-size image.
+
+### Sales
+
+| | |
+|---|---|
+| ![Orders with filters, sorting and bulk shipping](docs/screenshots/orders.jpg)<br>**Orders with filters, sorting and bulk shipping** | ![Order detail with progress and a printable packing slip](docs/screenshots/order.jpg)<br>**Order detail with progress and a printable packing slip** |
+| ![New order with a searchable product picker](docs/screenshots/new-order.jpg)<br>**New order with a searchable product picker** | ![Customer history and lifetime value](docs/screenshots/customer-detail.jpg)<br>**Customer history and lifetime value** |
+
+### Inventory
+
+| | |
+|---|---|
+| ![Stock levels with reorder meters](docs/screenshots/stock.jpg)<br>**Stock levels with reorder meters** | ![Shelf map of the warehouse](docs/screenshots/stock-map.jpg)<br>**Shelf map of the warehouse** |
+| ![Every stock movement, with its reason](docs/screenshots/stock-history.jpg)<br>**Every stock movement, with its reason** | ![Supplier purchases and their status](docs/screenshots/purchases.jpg)<br>**Supplier purchases and their status** |
+| ![Products (German, light theme)](docs/screenshots/products-de.jpg)<br>**Products (German, light theme)** | ![Price history of a product (German)](docs/screenshots/product-price-history-de.jpg)<br>**Price history of a product (German)** |
+| ![Receiving goods: over the limit it needs approval (Spanish)](docs/screenshots/receive-goods-es.jpg)<br>**Receiving goods: over the limit it needs approval (Spanish)** | ![Category tree](docs/screenshots/categories.jpg)<br>**Category tree** |
+
+### Approvals and the owner console
+
+| | |
+|---|---|
+| ![Approval inbox with the four-eyes rule](docs/screenshots/approvals.jpg)<br>**Approval inbox with the four-eyes rule** | ![Notifications for requests and decisions](docs/screenshots/notifications.jpg)<br>**Notifications for requests and decisions** |
+| ![Owner console overview](docs/screenshots/console.jpg)<br>**Owner console overview** | ![Team, chain of command and permission matrix](docs/screenshots/team.jpg)<br>**Team, chain of command and permission matrix** |
+| ![Approval limits set by the owner](docs/screenshots/approval-rules.jpg)<br>**Approval limits set by the owner** | ![Audit log (Turkish)](docs/screenshots/audit-tr.jpg)<br>**Audit log (Turkish)** |
+
+### Everyday comfort
+
+| | |
+|---|---|
+| ![Global search across orders, products, customers and pages](docs/screenshots/search.jpg)<br>**Global search across orders, products, customers and pages** | ![Keyboard shortcuts](docs/screenshots/shortcuts.jpg)<br>**Keyboard shortcuts** |
+| ![Five languages, switched from the top bar (Polish, light theme)](docs/screenshots/languages.jpg)<br>**Five languages, switched from the top bar (Polish, light theme)** | ![Sales report for any period, with CSV export](docs/screenshots/reports-light.jpg)<br>**Sales report for any period, with CSV export** |
+| ![What the warehouse role sees (Spanish)](docs/screenshots/warehouse-view-es.jpg)<br>**What the warehouse role sees (Spanish)** | ![Sign-in page with the demo accounts](docs/screenshots/sign-in.jpg)<br>**Sign-in page with the demo accounts** |
+
+### On a phone
+
+<p>
+  <img src="docs/screenshots/mobile.jpg" alt="Overview on a phone" width="250">
+  <img src="docs/screenshots/mobile-orders.jpg" alt="Orders on a phone" width="250">
+  <img src="docs/screenshots/mobile-menu.jpg" alt="Navigation menu on a phone" width="250">
+</p>
 
 ## Tech stack
 

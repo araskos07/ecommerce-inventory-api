@@ -37,6 +37,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query(value = """
             select o from Order o join o.customer c
             where o.deletedAt is null and (:status is null or o.status = :status)
+              and (:customerId is null or c.id = :customerId)
               and (:search = '' or lower(o.orderNumber) like concat('%', :search, '%')
                    or lower(concat(c.firstName, ' ', c.lastName)) like concat('%', :search, '%')
                    or lower(c.email) like concat('%', :search, '%'))
@@ -44,11 +45,13 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             countQuery = """
             select count(o) from Order o join o.customer c
             where o.deletedAt is null and (:status is null or o.status = :status)
+              and (:customerId is null or c.id = :customerId)
               and (:search = '' or lower(o.orderNumber) like concat('%', :search, '%')
                    or lower(concat(c.firstName, ' ', c.lastName)) like concat('%', :search, '%')
                    or lower(c.email) like concat('%', :search, '%'))
             """)
-    Page<Order> search(@Param("status") OrderStatus status, @Param("search") String search, Pageable pageable);
+    Page<Order> search(@Param("status") OrderStatus status, @Param("customerId") Long customerId,
+                       @Param("search") String search, Pageable pageable);
 
     @Query("""
             select distinct o from Order o

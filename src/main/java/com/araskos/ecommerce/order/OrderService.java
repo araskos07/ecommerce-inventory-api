@@ -40,9 +40,9 @@ public class OrderService {
             "created", "createdAt", "total", "totalAmount", "number", "orderNumber");
 
     @Transactional(readOnly = true)
-    public PageResponse<OrderResponse> search(OrderStatus status, String search, Pageable pageable) {
+    public PageResponse<OrderResponse> search(OrderStatus status, Long customerId, String search, Pageable pageable) {
         String term = search == null ? "" : search.trim().toLowerCase();
-        return PageResponse.of(orderRepository.search(status, term, pageable), OrderResponse::from);
+        return PageResponse.of(orderRepository.search(status, customerId, term, pageable), OrderResponse::from);
     }
 
     /**

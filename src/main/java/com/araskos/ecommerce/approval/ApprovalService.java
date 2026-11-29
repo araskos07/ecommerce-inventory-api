@@ -17,6 +17,7 @@ public class ApprovalService {
 
     private final ApprovalRequestRepository repository;
     private final AuditService auditService;
+    private final com.araskos.ecommerce.notification.NotificationService notificationService;
 
     @Transactional
     public ApprovalResponse submit(ApprovalType type, Long targetId, Integer quantity, BigDecimal amount,
@@ -35,6 +36,7 @@ public class ApprovalService {
         request.setRequestedByName(Actor.name());
         repository.save(request);
         auditService.record("approval.request", "ApprovalRequest", request.getId(), summary);
+        notificationService.notifyDeciders(Actor.name() + " needs your approval", summary, "#/approvals");
         return ApprovalResponse.from(request);
     }
 }

@@ -167,6 +167,39 @@ class ApiIntegrationTests {
     }
 
     @Test
+    void requesterIsNotifiedWhenTheirRequestIsDecided() throws Exception {
+        long productId = productWithStock(40);
+        String result = body(call(warehouse, post("/api/stock/adjustments", adjustment(productId, -30, "Broken shelf")))
+                .andExpect(status().isCreated()));
+        // The manager hears about the new request
+        call(manager, get("/api/notifications")).andExpect(jsonPath("$.unread").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+        call(manager, post("/api/approvals/" + id(result, "$.approval.id") + "/reject", "{\"note\":\"Count again\"}"))
+                .andExpect(status().isOk());
+        // ...and the warehouse clerk hears back
+        call(warehouse, get("/api/notifications"))
+                .andExpect(jsonPath("$.unread").value(1))
+                .andExpect(jsonPath("$.items[0].title").value(org.hamcrest.Matchers.containsString("rejected your request")));
+        call(warehouse, post("/api/notifications/read-all", "{}")).andExpect(status().isNoContent());
+        call(warehouse, get("/api/notifications")).andExpect(jsonPath("$.unread").value(0));
+    }
+
+    @Test
+    void searchOnlyReturnsWhatTheRoleMaySee() throws Exception {
+        productWithStock(1);
+        String hits = body(call(warehouse, get("/api/search?q=kettle")).andExpect(status().isOk()));
+        assertThat((java.util.List<?>) JsonPath.read(hits, "$[?(@.type == 'product')]")).isNotEmpty();
+        assertThat((java.util.List<?>) JsonPath.read(hits, "$[?(@.type == 'customer')]")).isEmpty();
+    }
+
+    @Test
+    void staffCanChangeTheirOwnPassword() throws Exception {
+        call(sales, post("/api/auth/password", "{\"currentPassword\":\"wrong-one\",\"newPassword\":\"NewSecret123!\"}"))
+                .andExpect(status().isBadRequest());
+        call(sales, post("/api/auth/password", "{\"currentPassword\":\"Secret123!\",\"newPassword\":\"NewSecret123!\"}"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
     void ownerCannotRemoveTheLastOwner() throws Exception {
         String list = body(call(owner, get("/api/staff")).andExpect(status().isOk()));
         assertThat((java.util.List<?>) JsonPath.read(list, "$[?(@.role == 'OWNER')]")).isNotEmpty();

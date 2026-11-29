@@ -1,0 +1,74 @@
+package com.araskos.ecommerce.category;
+
+import com.araskos.ecommerce.category.dto.CategoryRequest;
+import com.araskos.ecommerce.category.dto.CategoryResponse;
+import com.araskos.ecommerce.common.DuplicateResourceException;
+import com.araskos.ecommerce.common.ResourceNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class CategoryService {
+
+    private final CategoryRepository categoryRepository;
+
+    @Transactional(readOnly = true)
+    public List<CategoryResponse> getAll() {
+        return categoryRepository.findAllByDeletedAtIsNull().stream()
+                .map(CategoryResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public CategoryResponse getById(Long id) {
+        return CategoryResponse.from(findActive(id));
+    }
+
+    @Transactional
+    public CategoryResponse create(CategoryRequest request) {
+        if (categoryRepository.existsByNameIgnoreCaseAndDeletedAtIsNull(request.name())) {
+            throw new DuplicateResourceException("Category already exists: " + request.name());
+        }
+        Category category = new Category();
+        applyRequest(category, request);
+        return CategoryResponse.from(categoryRepository.save(category));
+    }
+
+    @Transactional
+    public CategoryResponse update(Long id, CategoryRequest request) {
+        Category category = findActive(id);
+        boolean nameChanged = !category.getName().equalsIgnoreCase(request.name());
+        if (nameChanged && categoryRepository.existsByNameIgnoreCaseAndDeletedAtIsNull(request.name())) {
+            throw new DuplicateResourceException("Category already exists: " + request.name());
+        }
+        if (id.equals(request.parentId())) {
+            throw new IllegalArgumentException("A category cannot be its own parent");
+        }
+        applyRequest(category, request);
+        return CategoryResponse.from(category);
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        Category category = findActive(id);
+        if (categoryRepository.existsByParentIdAndDeletedAtIsNull(id)) {
+            throw new IllegalArgumentException("Delete the sub-categories first");
+        }
+        category.markDeleted(); // soft delete: no DELETE query, only deleted_datetime is set
+    }
+
+    private Category findActive(Long id) {
+        return categoryRepository.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Category not found: " + id));
+    }
+
+    private void applyRequest(Category category, CategoryRequest request) {
+        category.setName(request.name().trim());
+        category.setDescription(request.description());
+        category.setParent(request.parentId() != null ? findActive(request.parentId()) : null);
+    }
+}

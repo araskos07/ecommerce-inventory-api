@@ -29,7 +29,8 @@ On the first start the app simulates **five months of shop history** through its
 - Three tiers: **Owner** › **Manager** › **Staff** (Warehouse or Sales). Each role is a set of permissions such as `STOCK_ADJUST` or `APPROVALS_DECIDE`; endpoints check permissions with `@PreAuthorize`, and the UI only shows what the signed-in person can use
 - Purchases above a money limit, stock corrections above a unit limit and order cancellations by staff become **approval requests** instead of happening at once
 - A manager or the owner approves or rejects with a note. Approving carries out the action in the same transaction (the goods enter stock, the correction is applied, the order is cancelled and its stock returned); rejecting changes nothing
-- **Four-eyes rule**: nobody can decide their own request, and a request can only be decided once
+- **Four-eyes rule**: nobody can decide their own request, and a request can only be decided once. Two managers clicking at the same moment are caught by optimistic locking (`@Version`); the second gets a clear 409
+- An order with a pending cancellation request cannot be shipped until a manager decides
 - The owner sets the limits on the approval rules page; every change is audited with old and new values
 
 **Owner console**
@@ -53,14 +54,15 @@ On the first start the app simulates **five months of shop history** through its
 - Customer history (lifetime value, average order, all orders), product stock and price history, printable packing slips
 - Unsaved changes are never lost silently; <kbd>⌘ Enter</kbd> saves, <kbd>?</kbd> lists all keyboard shortcuts
 - My account page with own password change; light and dark theme; works on a phone
+- **Five languages**: English, Polish, Turkish, German and Spanish. Picked on the sign-in page or from the user menu, remembered in the browser, and defaulting to the browser language. Dates, money and numbers follow the locale, plural forms are correct per language (Polish has three), and server messages such as errors and approval summaries are translated too
 
 **Under the hood**
-- **JWT authentication** (HS256) with the role in the token; permissions are resolved on the server for every request
+- **JWT authentication** (HS256). The token only identifies the person; their current role is loaded from the database on every request, so a role change or a deactivation takes effect immediately instead of when the token expires
 - Passwords stored as **BCrypt** hashes; sign-in errors never reveal whether an email exists
 - **Stock integrity**: every change goes through one service, writes a movement row and uses optimistic locking, so two parallel sales cannot oversell
 - Orders keep the price that was valid when they were placed
 - **Soft delete** everywhere, so history stays intact
-- **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings, `V3` notifications); Hibernate only validates it
+- **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings, `V3` notifications, `V4` decision locking and notification kinds); Hibernate only validates it
 - Consistent JSON errors (RFC 9457 problem details) with field-level validation messages
 
 ## Tech stack
@@ -197,7 +199,7 @@ curl -X POST localhost:8080/api/stock/adjustments -H "Authorization: Bearer $TOK
 ```
 
 - **Unit tests** for the stock rules (no negative stock, every change logged) and user creation (password hashing, email normalisation, duplicate checks)
-- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, and validation errors
+- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, and validation errors (19 tests in total)
 
 The tests use an in-memory H2 database, so they run anywhere, including GitHub Actions on every push.
 

@@ -23,6 +23,14 @@ public class Notification {
     @Column(name = "recipient_id", nullable = false)
     private Long recipientId;
 
+    // What happened, so the UI can word it in the reader's language: REQUEST_NEW, REQUEST_APPROVED, REQUEST_REJECTED
+    @Column(length = 30)
+    private String kind;
+
+    // Who caused it
+    @Column(name = "actor_name", length = 130)
+    private String actorName;
+
     @Column(nullable = false, length = 150)
     private String title;
 

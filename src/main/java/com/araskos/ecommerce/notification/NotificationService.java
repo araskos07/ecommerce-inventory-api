@@ -23,12 +23,14 @@ public class NotificationService {
     private final UserRepository userRepository;
 
     @Transactional
-    public void notify(Long recipientId, String title, String body, String link) {
+    public void notify(Long recipientId, String kind, String title, String body, String link) {
         if (recipientId == null) {
             return;
         }
         Notification n = new Notification();
         n.setRecipientId(recipientId);
+        n.setKind(kind);
+        n.setActorName(Actor.name());
         n.setTitle(title);
         n.setBody(body != null && body.length() > 300 ? body.substring(0, 300) : body);
         n.setLink(link);
@@ -37,12 +39,12 @@ public class NotificationService {
 
     /** Tells everyone who can decide approvals, except the person who caused the event. */
     @Transactional
-    public void notifyDeciders(String title, String body, String link) {
+    public void notifyDeciders(String kind, String title, String body, String link) {
         List<Role> roles = Arrays.stream(Role.values()).filter(r -> r.can(Permission.APPROVALS_DECIDE)).toList();
         Long actor = Actor.id();
         userRepository.findAllByRoleInAndDeletedAtIsNull(roles).stream()
                 .filter(u -> !Objects.equals(u.getId(), actor))
-                .forEach(u -> notify(u.getId(), title, body, link));
+                .forEach(u -> notify(u.getId(), kind, title, body, link));
     }
 
     @Transactional(readOnly = true)
@@ -68,9 +70,11 @@ public class NotificationService {
     public record Inbox(long unread, List<Item> items) {
     }
 
-    public record Item(Long id, String title, String body, String link, boolean read, LocalDateTime createdAt) {
+    public record Item(Long id, String kind, String actorName, String title, String body, String link, boolean read,
+                       LocalDateTime createdAt) {
         static Item from(Notification n) {
-            return new Item(n.getId(), n.getTitle(), n.getBody(), n.getLink(), n.getReadAt() != null, n.getCreatedAt());
+            return new Item(n.getId(), n.getKind(), n.getActorName(), n.getTitle(), n.getBody(), n.getLink(),
+                    n.getReadAt() != null, n.getCreatedAt());
         }
     }
 }

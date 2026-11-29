@@ -29,6 +29,7 @@ public class ApprovalDecisionService {
     private final StockService stockService;
     private final OrderService orderService;
     private final AuditService auditService;
+    private final com.araskos.ecommerce.notification.NotificationService notificationService;
 
     @Transactional(readOnly = true)
     public List<ApprovalResponse> find(ApprovalStatus status, boolean onlyMine) {
@@ -84,5 +85,10 @@ public class ApprovalDecisionService {
         request.setDecidedByName(Actor.name());
         request.setDecisionNote(note == null || note.isBlank() ? null : note.trim());
         request.setDecidedAt(LocalDateTime.now());
+        String verb = status == ApprovalStatus.APPROVED ? "approved" : "rejected";
+        notificationService.notify(request.getRequestedById(),
+                "%s %s your request".formatted(Actor.name(), verb),
+                request.getSummary() + (request.getDecisionNote() != null ? ": \"" + request.getDecisionNote() + "\"" : ""),
+                "#/approvals");
     }
 }

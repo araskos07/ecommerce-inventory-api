@@ -6,8 +6,9 @@ A full-stack Spring Boot application for running the back office of a small shop
 
 | | |
 |---|---|
-| ![Approvals](docs/screenshots/approvals.jpg) | ![Team and roles](docs/screenshots/team.jpg) |
-| ![Owner console](docs/screenshots/console.jpg) | ![Light theme](docs/screenshots/overview-light.jpg) |
+| ![Approvals inbox, dark theme](docs/screenshots/approvals.jpg) | ![Team and roles in the owner console](docs/screenshots/team.jpg) |
+
+![Shelf map](docs/screenshots/stock-map.jpg)
 
 ## Try it
 
@@ -44,7 +45,14 @@ On the first start the app simulates **five months of shop history** through its
 - Supplier purchases with status (received, awaiting approval, rejected)
 - Customers with multiple addresses
 - Reports for any period: revenue by month and category, units sold, top customers; CSV export
-- Light and dark theme, and a command palette (<kbd>⌘K</kbd> / <kbd>Ctrl K</kbd>) for jumping to pages and actions
+- **Global search** in the top bar (<kbd>/</kbd> or <kbd>⌘K</kbd>): orders, products and customers from the server, plus pages and actions, filtered by role
+- **Notifications**: deciders hear about new requests, requesters hear about decisions
+- **Shelf map**: a top-down view of the warehouse, one aisle per category, each bin filled to its stock level
+- Reorder in one step: select low products (or "Reorder all" on the overview) and get a purchase pre-filled up to three times the reorder level
+- Searchable product picker with live line totals and over-stock warnings; bulk "mark as shipped"
+- Customer history (lifetime value, average order, all orders), product stock and price history, printable packing slips
+- Unsaved changes are never lost silently; <kbd>⌘ Enter</kbd> saves, <kbd>?</kbd> lists all keyboard shortcuts
+- My account page with own password change; light and dark theme; works on a phone
 
 **Under the hood**
 - **JWT authentication** (HS256) with the role in the token; permissions are resolved on the server for every request
@@ -52,7 +60,7 @@ On the first start the app simulates **five months of shop history** through its
 - **Stock integrity**: every change goes through one service, writes a movement row and uses optimistic locking, so two parallel sales cannot oversell
 - Orders keep the price that was valid when they were placed
 - **Soft delete** everywhere, so history stays intact
-- **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings); Hibernate only validates it
+- **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings, `V3` notifications); Hibernate only validates it
 - Consistent JSON errors (RFC 9457 problem details) with field-level validation messages
 
 ## Tech stack
@@ -94,6 +102,8 @@ src/main/java/com/araskos/ecommerce
 ├── audit       # audit log
 ├── settings    # approval rules (owner settings)
 ├── console     # owner console overview
+├── notification # personal notifications
+├── search      # global search
 ├── category    # category tree
 ├── product     # products, price history, photos, CSV export
 ├── stock       # quantities and the movement history
@@ -120,6 +130,7 @@ src/main/java/com/araskos/ecommerce
 | `approval_requests` | Requests waiting for, or decided by, a manager |
 | `audit_logs` | Who did what and when (append-only) |
 | `app_settings` | Owner settings such as the approval limits |
+| `notifications` | Personal notifications for staff |
 
 ## Getting started
 
@@ -164,6 +175,7 @@ Everything is documented and testable in Swagger UI at `/swagger-ui.html`.
 | Sales | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`) | `ORDERS_*`, `CUSTOMERS_*` |
 | Insight | `/api/dashboard`, `/api/reports/sales`, `/api/reports/sales.csv` | `DASHBOARD_VIEW`, `REPORTS_VIEW` |
 | Approvals | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Signed in / `APPROVALS_DECIDE` |
+| Everyone | `GET /api/search?q=`, `GET /api/notifications`, `POST /api/auth/password` | Signed in (results filtered by role) |
 | Owner | `/api/staff`, `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
 
 Actions that may need approval answer with the result *or* the request, for example:
@@ -185,14 +197,14 @@ curl -X POST localhost:8080/api/stock/adjustments -H "Authorization: Bearer $TOK
 ```
 
 - **Unit tests** for the stock rules (no negative stock, every change logged) and user creation (password hashing, email normalisation, duplicate checks)
-- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, the last-owner guard, and validation errors
+- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, and validation errors
 
 The tests use an in-memory H2 database, so they run anywhere, including GitHub Actions on every push.
 
 ## Roadmap
 
 - Flutter mobile app for warehouse staff (scan, count, receive goods) on top of the same API
-- Email or Slack notification when a request needs a decision
+- Email or Slack delivery for notifications
 - Testcontainers for integration tests against real PostgreSQL
 
 ## Author

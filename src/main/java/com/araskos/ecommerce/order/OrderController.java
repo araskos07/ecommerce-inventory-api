@@ -22,11 +22,12 @@ public class OrderController {
     /** Paged list, e.g. /api/orders?status=PENDING&search=anna&sort=total_desc&page=0&size=20 */
     @GetMapping
     public PageResponse<OrderResponse> search(@RequestParam(required = false) OrderStatus status,
+                                              @RequestParam(required = false) Long customerId,
                                               @RequestParam(required = false) String search,
                                               @RequestParam(required = false) String sort,
                                               @RequestParam(required = false) Integer page,
                                               @RequestParam(required = false) Integer size) {
-        return orderService.search(status, search,
+        return orderService.search(status, customerId, search,
                 Paging.of(page, size, sort, OrderService.SORTABLE, Sort.by(Sort.Direction.DESC, "createdAt")));
     }
 

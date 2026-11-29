@@ -37,6 +37,19 @@ public class AuthController {
         return new Me(UserResponse.from(user), user.getRole().permissions());
     }
 
+    /** Any staff member can change their own password; the current one is required. */
+    @PostMapping("/password")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void changePassword(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PasswordChange request) {
+        authService.changePassword(CurrentUser.id(jwt), request.currentPassword(), request.newPassword());
+    }
+
+    public record PasswordChange(
+            @jakarta.validation.constraints.NotBlank(message = "Enter your current password") String currentPassword,
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(min = 8, max = 72, message = "Password must be 8-72 characters") String newPassword) {
+    }
+
     public record Me(UserResponse user, Set<Permission> permissions) {
     }
 }

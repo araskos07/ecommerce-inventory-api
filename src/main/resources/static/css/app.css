@@ -79,12 +79,18 @@ a { color: inherit; }
 .rail nav a.active { background: rgba(242,194,48,.12); color: #fff; box-shadow: inset 3px 0 0 var(--tape); }
 .rail nav a.active svg { color: var(--tape); }
 
-.rail-foot {
-  margin-top: auto; padding: 10px 12px;
-  font-size: 13px; color: #8F9BB5; text-decoration: none;
-  border-top: 1px solid rgba(255,255,255,.08);
+.rail-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); }
+.me { display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px; min-width: 0; }
+.me span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.me strong { color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me small { color: #8F9BB5; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me .avatar { background: rgba(242,194,48,.16); color: var(--tape); }
+.rail-links { display: flex; gap: 2px; flex-wrap: wrap; padding: 0 2px; }
+.rail-links a, .rail-links button {
+  padding: 6px 8px; border: 0; border-radius: 6px; background: none;
+  color: #8F9BB5; font: inherit; font-size: 12.5px; text-decoration: none; cursor: pointer;
 }
-.rail-foot:hover { color: #fff; }
+.rail-links a:hover, .rail-links button:hover { color: #fff; background: rgba(255,255,255,.06); }
 
 main { padding: 34px 44px 60px; min-width: 0; outline: none; }
 
@@ -339,6 +345,8 @@ tbody tr.clickable:hover td { background: #F7F9FC; }
 @media (max-width: 860px) {
   :root { --rail: 72px; }
   .brand span, .rail nav a span, .rail-foot { display: none; }
+  .login { grid-template-columns: 1fr; }
+  .login-art { display: none; }
   .brand { justify-content: center; padding: 4px 0 22px; }
   .rail nav a { justify-content: center; }
   main { padding: 24px 18px 48px; }
@@ -361,3 +369,78 @@ tbody tr.clickable:hover td { background: #F7F9FC; }
   .line, .line.no-cost { grid-template-columns: 1fr 70px 36px; }
   .line .cost { grid-column: 1 / 3; }
 }
+
+
+/* ---------- People, thumbnails, paging ---------- */
+
+.person { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.avatar {
+  display: inline-grid; place-items: center; flex: none;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: #E3E8F1; color: var(--ink-2);
+  font-size: 12.5px; font-weight: 700; letter-spacing: .02em;
+}
+.thumb { flex: none; width: 46px; height: 46px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--paper); }
+.thumb .art, .photo-pic .art { width: 100%; height: 100%; display: block; object-fit: cover; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); background: #FAFBFC; }
+.pager > span { font-size: 13.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.ledger + .pager, #list > .pager { margin-top: -1px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); }
+#list > .ledger:has(+ .pager) { border-radius: var(--r-md) var(--r-md) 0 0; }
+.count { font-size: 12.5px; color: var(--ink-soft); background: var(--paper); padding: 3px 10px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---------- KPI details ---------- */
+
+.kpi { position: relative; display: flex; flex-direction: column; }
+.trend { display: block; margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); }
+.trend.up { color: var(--go); font-weight: 600; }
+.trend.down { color: var(--stop); font-weight: 600; }
+.trend a { color: #8A6A05; font-weight: 600; }
+.spark { width: 100%; height: 34px; margin-top: 10px; }
+.spark polyline { fill: none; stroke: var(--tape-deep); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.kpi.lead { background: var(--ink); color: #fff; border-radius: var(--r-md) 0 0 var(--r-md); }
+.kpi.lead .label, .kpi.lead .trend { color: #AAB5CC; }
+.kpi.lead .trend.up { color: #7FD8BE; }
+.kpi.lead .trend.down { color: #F4A493; }
+.kpi.lead .spark polyline { stroke: var(--tape); }
+
+/* ---------- Report bars ---------- */
+
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.bar-label { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; margin-bottom: 6px; }
+.bar-track { height: 10px; border-radius: 2px; background: repeating-linear-gradient(90deg, #E4E8EE 0 9px, #fff 9px 10px); overflow: hidden; }
+.bar-track span { display: block; height: 100%; width: var(--w); background: var(--ink); border-radius: 2px; }
+.bars li:first-child .bar-track span { background: var(--tape-deep); }
+
+/* ---------- Product photo ---------- */
+
+.photo { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; }
+.photo-pic { width: 112px; height: 112px; border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--line); }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.photo-actions p { flex-basis: 100%; }
+label.btn { position: relative; }
+
+/* ---------- Sign in ---------- */
+
+.login { min-height: 100vh; display: grid; grid-template-columns: minmax(360px, 520px) 1fr; background: var(--shelf); }
+.login-card { display: flex; flex-direction: column; justify-content: center; padding: 56px; }
+.login-brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 20px; font-stretch: 115%; margin-bottom: 48px; }
+.login-brand svg { width: 30px; height: 30px; stroke: var(--ink); stroke-width: 2.3; }
+.login-card h1 { margin: 0; font-size: 34px; line-height: 1.05; font-weight: 760; font-stretch: 118%; letter-spacing: -.02em; }
+.login-card > p { margin: 10px 0 28px; }
+.login-hint { margin-top: 18px; padding: 12px 14px; border-radius: var(--r-md); background: var(--paper); font-size: 13.5px; color: var(--ink-soft); }
+.login-shop { margin-top: 18px; font-size: 13.5px; color: var(--ink-soft); }
+.login-art { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 2px; background: var(--ink); padding: 2px; }
+.login-art span { overflow: hidden; }
+.login-art .art { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+/* ---------- One orchestrated reveal on the overview and reports ---------- */
+
+.reveal .kpi { animation: rise .5s var(--ease) both; }
+.reveal .kpi:nth-child(2) { animation-delay: .05s; }
+.reveal .kpi:nth-child(3) { animation-delay: .1s; }
+.reveal .kpi:nth-child(4) { animation-delay: .15s; }
+.reveal .kpi:nth-child(5) { animation-delay: .2s; }
+.reveal .chart .bar { transform-box: fill-box; transform-origin: bottom; animation: grow .6s var(--ease) both; animation-delay: calc(var(--i, 0) * 35ms + .15s); }
+.reveal .gauge-fill, .reveal .bar-track span { animation: fill .9s var(--ease) both .25s; }
+@keyframes grow { from { transform: scaleY(0); } }
+@keyframes fill { from { width: 0; } }

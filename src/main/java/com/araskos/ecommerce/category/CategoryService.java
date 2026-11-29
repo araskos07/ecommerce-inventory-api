@@ -10,7 +10,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -21,8 +23,12 @@ public class CategoryService {
 
     @Transactional(readOnly = true)
     public List<CategoryResponse> getAll() {
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : productRepository.countPerCategory()) {
+            counts.put((Long) row[0], (Long) row[1]);
+        }
         return categoryRepository.findAllByDeletedAtIsNullOrderByNameAsc().stream()
-                .map(CategoryResponse::from)
+                .map(c -> CategoryResponse.from(c, counts.getOrDefault(c.getId(), 0L)))
                 .toList();
     }
 

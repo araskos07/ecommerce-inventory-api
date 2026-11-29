@@ -37,4 +37,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     boolean existsByCategoryIdAndDeletedAtIsNull(Long categoryId);
 
     long countByDeletedAtIsNull();
+
+    /** Number of active products per category id: rows of [categoryId, count]. */
+    @Query("select p.category.id, count(p) from Product p where p.deletedAt is null and p.category is not null group by p.category.id")
+    List<Object[]> countPerCategory();
 }

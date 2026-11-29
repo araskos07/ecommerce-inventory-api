@@ -11,7 +11,8 @@
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<div class="shell">
+<div class="login" id="login" hidden></div>
+<div class="shell" hidden>
   <aside class="rail" aria-label="Main navigation">
     <a class="brand" href="#/dashboard" aria-label="Stockroom home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 11l10-5 10 5v11l-10 5-10-5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M6 11l10 5 10-5M16 16v11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
@@ -24,9 +25,17 @@
       <a href="#/stock" data-route="stock"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Stock</span></a>
       <a href="#/purchases" data-route="purchases"><svg viewBox="0 0 24 24"><path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg><span>Purchases</span></a>
       <a href="#/categories" data-route="categories"><svg viewBox="0 0 24 24"><path d="M4 5h6v6H4zM14 13h6v6h-6zM7 11v5h7"/></svg><span>Categories</span></a>
+      <a href="#/reports" data-route="reports"><svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-7"/></svg><span>Reports</span></a>
       <a href="#/customers" data-route="customers"><svg viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6.3"/></svg><span>Customers</span></a>
     </nav>
-    <a class="rail-foot" href="/swagger-ui.html" target="_blank" rel="noopener">API reference</a>
+    <div class="rail-foot">
+      <div class="me" id="me"></div>
+      <div class="rail-links">
+        <a href="/shop/" target="_blank" rel="noopener">Open shop</a>
+        <a href="/swagger-ui.html" target="_blank" rel="noopener">API</a>
+        <button type="button" id="signout">Sign out</button>
+      </div>
+    </div>
   </aside>
 
   <main id="view" tabindex="-1"></main>
@@ -43,6 +52,7 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<script src="/js/art.js"></script>
 <script src="/js/app.js"></script>
 </body>
 </html>

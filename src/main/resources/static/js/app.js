@@ -38,21 +38,44 @@
     constructor(message, status, fields) { super(message); this.status = status; this.fields = fields || {}; }
   }
 
-  async function api(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
+  const TOKEN_KEY = 'stockroom.admin.token';
+  const session = {
+    get token() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } },
+    set token(v) { try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } },
+    user: null,
+  };
+
+  async function api(method, url, body, isForm) {
+    const headers = {};
+    if (body && !isForm) headers['Content-Type'] = 'application/json';
+    if (session.token) headers.Authorization = 'Bearer ' + session.token;
+    const res = await fetch(url, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined });
     if (res.status === 204) return null;
     const text = await res.text();
-    const data = text ? JSON.parse(text) : null;
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (res.status === 401 && !url.startsWith('/api/auth/login')) {
+      session.token = null;
+      showLogin('Your session has ended. Please sign in again.');
+      throw new ApiError('Signed out', 401);
+    }
     if (!res.ok) {
       throw new ApiError(data?.detail || `Request failed (${res.status})`, res.status, data?.errors);
     }
     return data;
   }
   const get = (url) => api('GET', url);
+
+  /** Downloads a protected file (CSV export) with the current token. */
+  async function download(url, fallbackName) {
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + session.token } });
+    if (!res.ok) { toast('Export failed', 'error'); return; }
+    const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast(`${name} downloaded`);
+  }
 
   // ---------- Toasts ----------
 
@@ -202,6 +225,40 @@
       <tbody>${rows.join('')}</tbody></table></div></div>`;
   }
 
+  const { productImage } = window.StockroomArt;
+  const thumb = (p) => `<span class="thumb">${productImage(p, { label: false })}</span>`;
+  const initials = (name) => (name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  const avatar = (name) => `<span class="avatar" aria-hidden="true">${esc(initials(name))}</span>`;
+
+  /** Pagination bar under a table: "1-20 of 54" with previous/next. */
+  function pager(page, onPage) {
+    if (!page || page.totalElements === 0) return '';
+    const from = page.page * page.size + 1;
+    const to = Math.min(page.totalElements, from + page.content.length - 1);
+    const el = document.createElement('div');
+    el.className = 'pager';
+    el.innerHTML = `<span>${from}–${to} of ${page.totalElements}</span>
+      <div class="page-actions"><button class="btn btn-sm" data-prev ${page.page === 0 ? 'disabled' : ''}>Previous</button>
+      <button class="btn btn-sm" data-next ${page.page + 1 >= page.totalPages ? 'disabled' : ''}>Next</button></div>`;
+    el.querySelector('[data-prev]').onclick = () => onPage(page.page - 1);
+    el.querySelector('[data-next]').onclick = () => onPage(page.page + 1);
+    return el;
+  }
+
+  function trend(now, before) {
+    const a = Number(now), b = Number(before);
+    if (!b) return a ? '<span class="trend up">New this period</span>' : '';
+    const pct = Math.round(((a - b) / b) * 100);
+    if (pct === 0) return '<span class="trend">Same as the 30 days before</span>';
+    return `<span class="trend ${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs. previous 30 days</span>`;
+  }
+
+  function sparkline(values) {
+    const w = 120, h = 34, max = Math.max(...values, 1);
+    const pts = values.map((v, i) => `${(i / (values.length - 1)) * w},${h - 3 - (v / max) * (h - 6)}`).join(' ');
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}"/></svg>`;
+  }
+
   function bindRows(root, handler) {
     root.querySelectorAll('tr[data-id]').forEach((tr) => {
       tr.tabIndex = 0;
@@ -213,13 +270,13 @@
   // Simple caches for dropdowns
   const lookups = {
     async categories() { return get('/api/categories'); },
-    async products() { return get('/api/products'); },
+    async products() { return (await get('/api/products?size=500&sort=name_asc')).content; },
     async customers() { return get('/api/users?role=CUSTOMER'); },
   };
 
   // ---------- Overview ----------
 
-  function salesChart(days) {
+  function salesChart(days, monthly = false) {
     const w = 640, h = 230, padL = 46, padB = 26, padT = 18;
     const max = Math.max(...days.map((d) => Number(d.total)), 1);
     const nice = Math.ceil(max / 1000) * 1000 || 1000;
@@ -232,29 +289,31 @@
     const bars = days.map((d, i) => {
       const x = padL + i * bw + bw * 0.18;
       const bh = Math.max(Number(d.total) > 0 ? 2 : 0, (h - padT - padB) * (Number(d.total) / nice));
-      const label = new Date(d.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-      const isToday = i === days.length - 1;
+      const label = monthly ? d.label : new Date(d.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const isToday = !monthly && i === days.length - 1;
       return `<g>
-        <rect class="bar${isToday ? ' today' : ''}" x="${x}" y="${h - padB - bh}" width="${bw * 0.64}" height="${bh}" rx="2"><title>${label}: ${money(d.total)} from ${d.orders} order(s)</title></rect>
+        <rect class="bar${isToday ? ' today' : ''}" style="--i:${i}" x="${x}" y="${h - padB - bh}" width="${bw * 0.64}" height="${bh}" rx="2"><title>${label}: ${money(d.total)}${monthly ? `, ${d.orders} units` : ` from ${d.orders} order(s)`}</title></rect>
         <text class="tip" x="${x + bw * 0.32}" y="${h - padB - bh - 6}" text-anchor="middle">${moneyShort(d.total).replace('.00', '')}</text>
-        ${i % 2 === days.length % 2 ? '' : `<text class="axis" x="${x + bw * 0.32}" y="${h - 6}" text-anchor="middle">${isToday ? 'Today' : label}</text>`}
+        ${!monthly && i % 2 === days.length % 2 ? '' : `<text class="axis" x="${x + bw * 0.32}" y="${h - 6}" text-anchor="middle">${isToday ? 'Today' : label}</text>`}
       </g>`;
     }).join('');
-    return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Sales for the last 14 days">${grid}${bars}</svg>`;
+    return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${monthly ? 'Revenue by month' : 'Sales for the last 14 days'}">${grid}${bars}</svg>`;
   }
 
   async function renderDashboard() {
     view.innerHTML = pageHead('Overview', 'How the shop is doing over the last 30 days.') + loading();
     const d = await get('/api/dashboard');
-    const kpi = (label, value, extra = '') => `<div class="kpi ${extra}"><div class="label">${label}</div><div class="value">${value}</div></div>`;
-    view.innerHTML = pageHead('Overview', 'How the shop is doing over the last 30 days.',
+    const hour = new Date().getHours();
+    const hello = `${hour < 5 ? 'Working late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, ${session.user?.firstName || 'there'}`;
+    const kpi = (label, value, extra = '', foot = '') => `<div class="kpi ${extra}"><div class="label">${label}</div><div class="value">${value}</div>${foot}</div>`;
+    view.innerHTML = pageHead(hello, `${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Here is how the shop did over the last 30 days.`,
       `<a class="btn" href="#/purchases/new">Record a purchase</a><a class="btn btn-primary" href="#/orders/new">${icon.plus}New order</a>`) + `
       <section class="kpis" aria-label="Key figures">
-        ${kpi('Revenue, 30 days', moneyShort(d.revenueLast30Days))}
-        ${kpi('Orders', d.orderCount)}
-        ${kpi('Customers', d.customerCount)}
-        ${kpi('Stock value', moneyShort(d.inventoryValue))}
-        ${kpi('Running low', d.lowStockCount, d.lowStockCount ? 'alert' : '')}
+        ${kpi('Revenue, 30 days', moneyShort(d.revenueLast30Days), 'lead', `${sparkline(d.salesLast14Days.map((x) => Number(x.total)))}${trend(d.revenueLast30Days, d.revenuePrevious30Days)}`)}
+        ${kpi('Orders, 30 days', d.ordersLast30Days, '', trend(d.ordersLast30Days, d.ordersPrevious30Days))}
+        ${kpi('Customers', d.customerCount, '', `<span class="trend">${d.orderCount} orders all time</span>`)}
+        ${kpi('Stock value', moneyShort(d.inventoryValue), '', '<span class="trend">At selling price</span>')}
+        ${kpi('Running low', d.lowStockCount, d.lowStockCount ? 'alert' : '', `<span class="trend">${d.lowStockCount ? '<a href="#/stock">Review stock</a>' : 'All shelves healthy'}</span>`)}
       </section>
       <div class="board">
         <div class="stack">
@@ -294,33 +353,49 @@
         </div>
       </div>`;
     bindRows(view, (id) => openOrder(id));
+    view.classList.remove('reveal'); void view.offsetWidth; view.classList.add('reveal');
   }
 
   // ---------- Orders ----------
 
-  let orderFilter = '';
+  const orderQuery = { status: '', search: '', sort: 'created_desc', page: 0 };
 
   async function renderOrders() {
     const filters = [['', 'All'], ['PENDING', 'Pending'], ['COMPLETED', 'Completed'], ['CANCELLED', 'Cancelled']];
     view.innerHTML = pageHead('Orders', 'Every sale takes items out of stock. Cancelling a pending order puts them back.',
-      `<a class="btn btn-primary" href="#/orders/new">${icon.plus}New order</a>`) + `
-      <div class="toolbar"><div class="segmented" role="group" aria-label="Filter by status">
-        ${filters.map(([v, l]) => `<button data-status="${v}" class="${v === orderFilter ? 'on' : ''}">${l}</button>`).join('')}
-      </div></div><div id="list">${loading()}</div>`;
-    view.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => { orderFilter = b.dataset.status; renderOrders(); }));
-    const orders = await get('/api/orders' + (orderFilter ? `?status=${orderFilter}` : ''));
-    const list = view.querySelector('#list');
-    list.innerHTML = table(
-      [{ label: 'Order' }, { label: 'Customer' }, { label: 'Date' }, { label: 'Items', cls: 'num' }, { label: 'Status' }, { label: 'Total', cls: 'num' }],
-      orders.map((o) => `<tr class="clickable" data-id="${o.id}">
-        <td class="strong">${esc(o.orderNumber)}</td>
-        <td>${esc(o.customerName)}<div class="muted small">${esc(o.customerEmail)}</div></td>
-        <td class="muted">${dateTime(o.createdAt)}</td>
-        <td class="num">${o.itemCount}</td>
-        <td>${statusStamp(o.status)}</td>
-        <td class="num strong">${money(o.totalAmount)}</td></tr>`),
-      { emptyTitle: 'No orders found', emptyText: 'Try another filter or create a new order.' });
-    bindRows(list, (id) => openOrder(id));
+      `<button class="btn" data-export>Export sales CSV</button><a class="btn btn-primary" href="#/orders/new">${icon.plus}New order</a>`) + `
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="Filter by status">
+          ${filters.map(([v, l]) => `<button data-status="${v}" class="${v === orderQuery.status ? 'on' : ''}">${l}</button>`).join('')}
+        </div>
+        <label class="search">${icon.search}<input type="search" placeholder="Order number, customer or email" aria-label="Search orders" value="${esc(orderQuery.search)}" data-search></label>
+        ${select('orderSort', [{ value: 'created_desc', label: 'Newest first' }, { value: 'created_asc', label: 'Oldest first' }, { value: 'total_desc', label: 'Highest total' }, { value: 'total_asc', label: 'Lowest total' }], orderQuery.sort, 'aria-label="Sort orders" data-sort')}
+      </div><div id="list">${loading()}</div>`;
+    view.querySelector('[data-export]').onclick = () => download('/api/reports/sales.csv', 'sales.csv');
+    view.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => { orderQuery.status = b.dataset.status; orderQuery.page = 0; renderOrders(); }));
+    const load = async () => {
+      const qs = new URLSearchParams({ page: orderQuery.page, size: 15, sort: orderQuery.sort });
+      if (orderQuery.status) qs.set('status', orderQuery.status);
+      if (orderQuery.search) qs.set('search', orderQuery.search);
+      const page = await get('/api/orders?' + qs);
+      const list = view.querySelector('#list');
+      list.innerHTML = table(
+        [{ label: 'Order' }, { label: 'Customer' }, { label: 'Date' }, { label: 'Items', cls: 'num' }, { label: 'Status' }, { label: 'Total', cls: 'num' }],
+        page.content.map((o) => `<tr class="clickable" data-id="${o.id}">
+          <td class="strong">${esc(o.orderNumber)}</td>
+          <td><div class="person">${avatar(o.customerName)}<span>${esc(o.customerName)}<div class="muted small">${esc(o.customerEmail)}</div></span></div></td>
+          <td class="muted">${dateTime(o.createdAt)}</td>
+          <td class="num">${o.itemCount}</td>
+          <td>${statusStamp(o.status)}</td>
+          <td class="num strong">${money(o.totalAmount)}</td></tr>`),
+        { emptyTitle: 'No orders found', emptyText: 'Try another filter or search, or create a new order.' });
+      const bar = pager(page, (n) => { orderQuery.page = n; load(); });
+      if (bar) list.appendChild(bar);
+      bindRows(list, (id) => openOrder(id));
+    };
+    view.querySelector('[data-search]').addEventListener('input', debounce((e) => { orderQuery.search = e.target.value.trim(); orderQuery.page = 0; load(); }));
+    view.querySelector('[data-sort]').addEventListener('change', (e) => { orderQuery.sort = e.target.value; orderQuery.page = 0; load(); });
+    await load();
   }
 
   async function openOrder(id) {
@@ -424,35 +499,40 @@
 
   // ---------- Products ----------
 
-  let productQuery = { search: '', categoryId: '' };
+  const productQuery = { search: '', categoryId: '', sort: 'created_desc', page: 0 };
 
   async function renderProducts() {
     const categories = await lookups.categories();
     view.innerHTML = pageHead('Products', 'Your catalogue with live prices and stock.',
-      `<button class="btn btn-primary" data-new>${icon.plus}New product</button>`) + `
+      `<button class="btn" data-export>Export CSV</button><button class="btn btn-primary" data-new>${icon.plus}New product</button>`) + `
       <div class="toolbar">
         <label class="search">${icon.search}<input type="search" placeholder="Search by name or SKU" aria-label="Search products" value="${esc(productQuery.search)}" data-search></label>
-        ${select('categoryFilter', [{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c.id, label: c.name }))], productQuery.categoryId, 'aria-label="Filter by category" data-category')}
+        ${select('categoryFilter', [{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c.id, label: c.parentId ? `  ${c.name}` : c.name }))], productQuery.categoryId, 'aria-label="Filter by category" data-category')}
+        ${select('productSort', [{ value: 'created_desc', label: 'Newest first' }, { value: 'name_asc', label: 'Name A–Z' }, { value: 'price_asc', label: 'Price: low to high' }, { value: 'price_desc', label: 'Price: high to low' }], productQuery.sort, 'aria-label="Sort products" data-sort')}
       </div><div id="list">${loading()}</div>`;
     view.querySelector('[data-new]').onclick = () => editProduct(null, categories);
+    view.querySelector('[data-export]').onclick = () => download('/api/products/export.csv', 'products.csv');
     const load = async () => {
-      const qs = new URLSearchParams();
+      const qs = new URLSearchParams({ page: productQuery.page, size: 12, sort: productQuery.sort });
       if (productQuery.search) qs.set('search', productQuery.search);
       if (productQuery.categoryId) qs.set('categoryId', productQuery.categoryId);
-      const products = await get('/api/products?' + qs);
+      const page = await get('/api/products?' + qs);
       const list = view.querySelector('#list');
       list.innerHTML = table(
         [{ label: 'Product' }, { label: 'Category' }, { label: 'Price', cls: 'num' }, { label: 'In stock' }],
-        products.map((p) => `<tr class="clickable" data-id="${p.id}">
-          <td><div class="strong">${esc(p.name)}</div><div class="sku">${esc(p.sku)}</div></td>
+        page.content.map((p) => `<tr class="clickable" data-id="${p.id}">
+          <td><div class="person">${thumb(p)}<span><div class="strong">${esc(p.name)}</div><div class="sku">${esc(p.sku)}</div></span></div></td>
           <td class="muted">${esc(p.categoryName || 'Uncategorised')}</td>
           <td class="num strong">${money(p.price)}</td>
           <td>${gauge(p.stockQuantity, p.lowStockThreshold)}</td></tr>`),
         { emptyTitle: 'No products match', emptyText: 'Change the search or add a new product.' });
+      const bar = pager(page, (n) => { productQuery.page = n; load(); });
+      if (bar) list.appendChild(bar);
       bindRows(list, (id) => editProduct(id, categories));
     };
-    view.querySelector('[data-search]').addEventListener('input', debounce((e) => { productQuery.search = e.target.value.trim(); load(); }));
-    view.querySelector('[data-category]').addEventListener('change', (e) => { productQuery.categoryId = e.target.value; load(); });
+    view.querySelector('[data-search]').addEventListener('input', debounce((e) => { productQuery.search = e.target.value.trim(); productQuery.page = 0; load(); }));
+    view.querySelector('[data-category]').addEventListener('change', (e) => { productQuery.categoryId = e.target.value; productQuery.page = 0; load(); });
+    view.querySelector('[data-sort]').addEventListener('change', (e) => { productQuery.sort = e.target.value; productQuery.page = 0; load(); });
     await load();
   }
 
@@ -475,7 +555,16 @@
         <div class="drawer-foot">${id ? `<button type="button" class="btn btn-danger" data-delete>${icon.trash}Delete</button>` : ''}<span style="flex:1"></span><button type="submit" class="btn btn-primary">${id ? 'Save changes' : 'Create product'}</button></div>
         <div data-confirm></div>
       </form>
-      ${id ? `<div class="drawer-section"><h3>Stock</h3>${gauge(p.stockQuantity, p.lowStockThreshold)}</div>
+      ${id ? `<div class="drawer-section"><h3>Photo</h3>
+        <div class="photo">
+          <div class="photo-pic">${productImage(p)}</div>
+          <div class="photo-actions">
+            <p class="muted small" style="margin:0 0 10px">${p.imageUrl ? 'Shown in the shop and the back office.' : 'No photo yet. The shop shows a drawing until you upload one.'} JPG, PNG or WebP, up to 3 MB.</p>
+            <label class="btn btn-sm">${icon.plus}${p.imageUrl ? 'Replace photo' : 'Upload photo'}<input type="file" accept="image/jpeg,image/png,image/webp" data-photo hidden></label>
+            ${p.imageUrl ? `<button type="button" class="btn btn-sm btn-danger" data-remove-photo>Remove</button>` : ''}
+          </div>
+        </div></div>
+      <div class="drawer-section"><h3>Stock</h3>${gauge(p.stockQuantity, p.lowStockThreshold)}</div>
       <div class="drawer-section"><h3>Price history</h3>
         ${table([{ label: 'From' }, { label: 'Price', cls: 'num' }], prices.map((h, i) => `<tr><td class="muted">${dateTime(h.validFrom)}${i === 0 ? ' · current' : ''}</td><td class="num strong">${money(h.price)}</td></tr>`))}
       </div>` : ''}`, (body) => {
@@ -484,6 +573,18 @@
         const payload = { name: v.name, sku: v.sku, description: orNull(v.description), categoryId: numOrNull(v.categoryId), price: numOrNull(v.price), lowStockThreshold: numOrNull(v.lowStockThreshold) };
         const saved = await api(id ? 'PUT' : 'POST', id ? `/api/products/${id}` : '/api/products', payload);
         drawer.close(); toast(id ? `${saved.name} saved` : `${saved.name} created`); route();
+      });
+      body.querySelector('[data-photo]')?.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const data = new FormData();
+        data.append('file', file);
+        try { await api('POST', `/api/products/${id}/image`, data, true); toast('Photo uploaded'); editProduct(id, categories); route(); }
+        catch (err) { toast(err.message, 'error'); }
+      });
+      body.querySelector('[data-remove-photo]')?.addEventListener('click', async () => {
+        try { await api('DELETE', `/api/products/${id}/image`); toast('Photo removed'); editProduct(id, categories); route(); }
+        catch (err) { toast(err.message, 'error'); }
       });
       body.querySelector('[data-delete]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
         `Delete ${p.name}? It disappears from the catalogue, but past orders keep it.`, 'Delete product',
@@ -619,6 +720,7 @@
     const node = (c) => `<li>
       <div class="tree-node">
         <div class="grow"><div class="name">${esc(c.name)}</div>${c.description ? `<div class="muted small">${esc(c.description)}</div>` : ''}</div>
+        <span class="count" title="Products in this category">${c.productCount} product${c.productCount === 1 ? '' : 's'}</span>
         <div class="actions">
           <button class="icon-btn" data-sub="${c.id}" aria-label="Add a sub-category to ${esc(c.name)}" title="Add sub-category">${icon.sub}</button>
           <button class="icon-btn" data-edit="${c.id}" aria-label="Edit ${esc(c.name)}" title="Edit">${icon.edit}</button>
@@ -667,7 +769,7 @@
     list.innerHTML = table(
       [{ label: 'Name' }, { label: 'Email' }, { label: 'Phone' }, { label: 'Role' }, { label: 'Joined' }],
       users.map((u) => `<tr class="clickable" data-id="${u.id}">
-        <td class="strong">${esc(u.fullName)}</td><td>${esc(u.email)}</td><td class="muted">${esc(u.phone || '—')}</td>
+        <td><div class="person">${avatar(u.fullName)}<span class="strong">${esc(u.fullName)}</span></div></td><td>${esc(u.email)}</td><td class="muted">${esc(u.phone || '—')}</td>
         <td>${u.role === 'ADMIN' ? '<span class="stamp adjust">Admin</span>' : '<span class="muted">Customer</span>'}</td>
         <td class="muted">${date(u.createdAt)}</td></tr>`),
       { emptyTitle: 'No customers yet', emptyText: 'Add a customer to take their first order.' });
@@ -719,6 +821,114 @@
     });
   }
 
+  // ---------- Reports ----------
+
+  const reportRange = { preset: '90' };
+
+  function rangeOf(preset) {
+    const to = new Date();
+    const from = new Date(to);
+    if (preset === 'year') { from.setMonth(0, 1); } else { from.setDate(to.getDate() - Number(preset) + 1); }
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { from: iso(from), to: iso(to) };
+  }
+
+  function barList(slices, valueFn, labelFn) {
+    const max = Math.max(...slices.map(valueFn), 1);
+    return `<ul class="bars">${slices.map((s) => `<li>
+      <div class="bar-label"><span>${esc(s.label)}</span><span class="strong">${labelFn(s)}</span></div>
+      <div class="bar-track"><span style="--w:${(valueFn(s) / max) * 100}%"></span></div></li>`).join('')}</ul>`;
+  }
+
+  async function renderReports() {
+    const presets = [['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months'], ['year', 'This year']];
+    const { from, to } = rangeOf(reportRange.preset);
+    view.innerHTML = pageHead('Reports', `Sales from ${date(from)} to ${date(to)}. Cancelled orders are not counted.`,
+      `<button class="btn" data-export>Download CSV</button>`) + `
+      <div class="toolbar"><div class="segmented" role="group" aria-label="Period">
+        ${presets.map(([v, l]) => `<button data-preset="${v}" class="${v === reportRange.preset ? 'on' : ''}">${l}</button>`).join('')}
+      </div></div><div id="report">${loading()}</div>`;
+    view.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => { reportRange.preset = b.dataset.preset; renderReports(); });
+    view.querySelector('[data-export]').onclick = () => download(`/api/reports/sales.csv?from=${from}&to=${to}`, 'sales.csv');
+    const r = await get(`/api/reports/sales?from=${from}&to=${to}`);
+    const kpi = (label, value) => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+    const months = r.byMonth.map((m) => ({ ...m, label: new Date(m.label + '-01').toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }) }));
+    view.querySelector('#report').innerHTML = `
+      <section class="kpis" aria-label="Report totals">
+        ${kpi('Revenue', moneyShort(r.revenue))}${kpi('Orders', r.orders)}${kpi('Average order', money(r.averageOrderValue))}
+        ${kpi('Units sold', r.unitsSold)}${kpi('Cancelled', r.cancelledOrders)}
+      </section>
+      <div class="board">
+        <div class="stack">
+          <section class="panel"><div class="panel-head"><h2>Revenue by month</h2></div>
+            <div class="panel-body">${r.orders ? salesChart(months.map((m) => ({ date: m.label, total: m.revenue, orders: m.units, label: m.label })), true) : '<p class="muted">No sales in this period.</p>'}</div></section>
+          <section class="panel"><div class="panel-head"><h2>Top customers</h2></div>
+            ${table([{ label: 'Customer' }, { label: 'Orders', cls: 'num' }, { label: 'Revenue', cls: 'num' }],
+              r.topCustomers.map((c) => `<tr><td><div class="person">${avatar(c.name)}<span><span class="strong">${esc(c.name)}</span><div class="muted small">${esc(c.email)}</div></span></div></td><td class="num">${c.orders}</td><td class="num strong">${money(c.revenue)}</td></tr>`),
+              { emptyTitle: 'No customers in this period', emptyText: '' })}</section>
+        </div>
+        <div class="stack">
+          <section class="panel"><div class="panel-head"><h2>Revenue by category</h2></div>
+            <div class="panel-body">${r.byCategory.length ? barList(r.byCategory, (s) => Number(s.revenue), (s) => money(s.revenue)) : '<p class="muted">No sales in this period.</p>'}</div></section>
+          <section class="panel"><div class="panel-head"><h2>Units by category</h2></div>
+            <div class="panel-body">${r.byCategory.length ? barList([...r.byCategory].sort((a, b) => b.units - a.units), (s) => s.units, (s) => `${s.units} units`) : '<p class="muted">No sales in this period.</p>'}</div></section>
+        </div>
+      </div>`;
+    view.classList.remove('reveal'); void view.offsetWidth; view.classList.add('reveal');
+  }
+
+  // ---------- Sign in ----------
+
+  const loginEl = document.getElementById('login');
+  const shellEl = document.querySelector('.shell');
+
+  function showLogin(message) {
+    session.user = null;
+    shellEl.hidden = true;
+    drawerEl.hidden = true; backdrop.hidden = true;
+    loginEl.hidden = false;
+    loginEl.innerHTML = `
+      <div class="login-card">
+        <div class="login-brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 11l10-5 10 5v11l-10 5-10-5z"/><path d="M6 11l10 5 10-5M16 16v11"/></svg>Stockroom</div>
+        <h1>Sign in to the back office</h1>
+        <p class="muted">${esc(message || 'Manage products, stock, purchases and orders.')}</p>
+        <form novalidate>
+          ${field('email', 'Email', input('email', '', 'type="email" autocomplete="username"'))}
+          ${field('password', 'Password', input('password', '', 'type="password" autocomplete="current-password"'))}
+          <button type="submit" class="btn btn-primary" style="width:100%">Sign in</button>
+        </form>
+        <div class="login-hint">Demo account: <strong>admin@ecommerce.local</strong> / <strong>Admin123!</strong></div>
+        <a class="login-shop" href="/shop/">Looking for the shop? Go to the storefront</a>
+      </div>
+      <div class="login-art" aria-hidden="true">${['Barista One Espresso Machine', 'AeroBook 14 Laptop', 'Pulse ANC Headphones', 'Nova X1 Smartphone', 'Trail Runner Backpack', 'Boom Mini Speaker'].map((n, i) => `<span>${window.StockroomArt.art({ name: n, categoryName: ['Coffee', 'Laptops', 'Audio', 'Smartphones', 'Sports', 'Audio'][i] }, { label: false })}</span>`).join('')}</div>`;
+    const form = loginEl.querySelector('form');
+    onSubmit(form, async (v) => {
+      const auth = await api('POST', '/api/auth/login', { email: v.email, password: v.password });
+      if (auth.user.role !== 'ADMIN') {
+        throw new ApiError('This account is a customer account. Use the shop instead, or sign in as an admin.', 403);
+      }
+      session.token = auth.token;
+      enterApp(auth.user);
+    });
+    form.querySelector('input').focus();
+  }
+
+  function enterApp(user) {
+    session.user = user;
+    loginEl.hidden = true;
+    loginEl.innerHTML = '';
+    shellEl.hidden = false;
+    document.getElementById('me').innerHTML = `${avatar(user.fullName)}<span><strong>${esc(user.fullName)}</strong><small>${esc(user.email)}</small></span>`;
+    current = '';
+    route();
+  }
+
+  document.getElementById('signout').addEventListener('click', () => {
+    session.token = null;
+    toast('Signed out');
+    showLogin();
+  });
+
   // ---------- Router ----------
 
   const routes = {
@@ -729,6 +939,7 @@
     purchases: renderPurchases,
     categories: renderCategories,
     customers: renderCustomers,
+    reports: renderReports,
   };
   let current = '';
 
@@ -756,6 +967,16 @@
     }
   }
 
-  window.addEventListener('hashchange', route);
-  route();
+  window.addEventListener('hashchange', () => { if (session.user) route(); });
+
+  (async () => {
+    if (!session.token) { showLogin(); return; }
+    try {
+      const user = await get('/api/auth/me');
+      if (user.role !== 'ADMIN') { session.token = null; showLogin(); return; }
+      enterApp(user);
+    } catch {
+      if (!session.user) showLogin();
+    }
+  })();
 })();

@@ -32,7 +32,10 @@ public class DashboardService {
     @Transactional(readOnly = true)
     public DashboardResponse getSummary() {
         LocalDate today = LocalDate.now();
-        List<Order> last30Days = orderRepository.findSince(today.minusDays(29).atStartOfDay(), OrderStatus.CANCELLED);
+        List<Order> last60Days = orderRepository.findSince(today.minusDays(59).atStartOfDay(), OrderStatus.CANCELLED);
+        var cutoff = today.minusDays(29).atStartOfDay();
+        List<Order> last30Days = last60Days.stream().filter(o -> !o.getCreatedAt().isBefore(cutoff)).toList();
+        List<Order> previous30Days = last60Days.stream().filter(o -> o.getCreatedAt().isBefore(cutoff)).toList();
 
         BigDecimal revenue = last30Days.stream()
                 .map(Order::getTotalAmount)
@@ -56,6 +59,9 @@ public class DashboardService {
                 userRepository.countByRoleAndDeletedAtIsNull(Role.CUSTOMER),
                 orderRepository.countByDeletedAtIsNull(),
                 revenue,
+                previous30Days.stream().map(Order::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add),
+                last30Days.size(),
+                previous30Days.size(),
                 inventoryValue,
                 (int) stocks.stream().filter(StockResponse::lowStock).count(),
                 dailySales(last30Days, today),

@@ -167,7 +167,7 @@
       <div class="body">
         <span class="cat">${esc(p.categoryName || '')}</span>
         <span class="name">${esc(p.name)}</span>
-        <div class="foot"><span class="price">${money(p.price)}</span>
+        <div class="card-foot"><span class="price">${money(p.price)}</span>
           <button class="add" data-add="${p.id}" aria-label="Add ${esc(p.name)} to cart" ${out ? 'disabled' : ''}>${icon.plus}</button></div>
       </div></a>`;
   }
@@ -201,7 +201,7 @@
     if (search) qs.set('search', search);
     const [data, featured] = await Promise.all([
       api('GET', '/api/shop/products?' + qs),
-      showWelcome ? api('GET', '/api/shop/products?sort=price_desc&size=3') : Promise.resolve(null),
+      showWelcome ? api('GET', '/api/shop/products?sort=price_desc&size=6') : Promise.resolve(null),
     ]);
     const subs = cat ? categories.filter((c) => c.parentId === cat.id) : [];
     const title = search ? `Results for “${search}”` : cat ? cat.name : 'Everything in stock';

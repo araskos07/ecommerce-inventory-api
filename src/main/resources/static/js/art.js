@@ -48,9 +48,9 @@
     const kind = kindOf(name, category);
     const label = opts.label === false ? '' : `<title>${name.replace(/[<&]/g, '')}</title>`;
     return `<svg class="art" viewBox="0 0 120 120" role="img" aria-label="${name.replace(/"/g, '&quot;')}" preserveAspectRatio="xMidYMid slice">${label}
-      <rect width="120" height="120" fill="${bg}"/>
-      <path d="M0 104h120v16H0z" fill="${ink}" opacity=".06"/>
-      <g fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}</g>
+      <rect width="120" height="120" fill="${bg}" stroke="none"/>
+      <path d="M0 100h120v20H0z" fill="${ink}" opacity=".05" stroke="none"/>
+      <g transform="translate(18 14) scale(.7)" fill="none" stroke="${ink}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}</g>
     </svg>`;
   }
 

@@ -1,7 +1,6 @@
 package com.araskos.ecommerce;
 
 import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,9 +42,10 @@ class PostgresIntegrationTests {
 
     @Test
     void migrationsMatchTheEntitiesAndTheDemoShopLoads() {
-        MigrationInfo[] applied = flyway.info().applied();
-        assertThat(applied).hasSize(5);
-        assertThat(Arrays.stream(applied).allMatch(m -> m.getState().isApplied() && !m.getState().isFailed())).isTrue();
+        // Versioned migrations only; Flyway also lists the creation of the schema itself
+        var migrations = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null).toList();
+        assertThat(migrations).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5");
+        assertThat(migrations).allMatch(m -> m.getState().isApplied() && !m.getState().isFailed());
 
         assertThat(jdbc.queryForObject("select count(*) from depotly.orders", Long.class)).isGreaterThan(300);
         assertThat(jdbc.queryForObject(

@@ -63,6 +63,7 @@
     login: `<svg viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4"/></svg>`,
     logout: `<svg viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 16l4-4-4-4M18 12H8"/></svg>`,
     user: `<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>`,
+    globe: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg>`,
     moon: `<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>`,
     keyboard: `<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>`,
     print: `<svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>`,
@@ -99,6 +100,8 @@
   /** Fills the fixed parts of index.html: data-i18n sets the text, data-i18n-attr="placeholder" etc. an attribute. */
   function localizeStatic() {
     document.documentElement.lang = I18N.lang;
+    const code = document.getElementById('lang-code');
+    if (code) code.textContent = I18N.lang.toUpperCase();
     $$('[data-i18n]').forEach((el) => {
       const key = el.dataset.i18nKey || (el.dataset.i18nKey = el.dataset.i18n);
       if (el.dataset.i18nAttr) el.setAttribute(el.dataset.i18nAttr, t(key)); else el.textContent = t(key);
@@ -107,7 +110,7 @@
       if (aria) el.setAttribute('aria-label', t(aria));
     });
   }
-  const langPicker = () => `<select data-lang-picker aria-label="${t('Language')}" style="width:auto">${I18N.LANGS.map((l) => `<option value="${l.code}" ${l.code === I18N.lang ? 'selected' : ''}>${l.label}</option>`).join('')}</select>`;
+  const langPicker = () => `<label class="lang-select" title="${t('Language')}">${I.globe}<select data-lang-picker aria-label="${t('Language')}">${I18N.LANGS.map((l) => `<option value="${l.code}" ${l.code === I18N.lang ? 'selected' : ''}>${l.label}</option>`).join('')}</select></label>`;
   const mountLangPicker = (root) => root.querySelector('[data-lang-picker]')?.addEventListener('change', (e) => setLanguage(e.target.value));
 
   function setLanguage(code) {
@@ -169,6 +172,16 @@
     if (!res.ok) { toast(t('Export failed'), 'error'); return; }
     const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
     const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast(t('{name} downloaded', { name }));
+  }
+
+  /** Builds a CSV in the browser from rows already on screen. A BOM makes Excel read the accents correctly. */
+  function saveCsv(name, header, rows) {
+    const cell = (v) => { const x = v === null || v === undefined ? '' : String(v); return /[",;\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const text = '\uFEFF' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: name });
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     toast(t('{name} downloaded', { name }));
@@ -592,6 +605,13 @@
         if (li.classList.contains('unread')) { await api('POST', `/api/notifications/${li.dataset.n}/read`); refreshCounts(); }
         if (li.dataset.link) { if (location.hash === li.dataset.link) route(); else location.hash = li.dataset.link; }
       });
+    });
+  });
+
+  $('#lang-btn').addEventListener('click', () => {
+    popover($('#lang-btn'), 'user-pop lang-pop', `<div class="pop-head">${t('Language')}</div>
+      <ul style="padding:4px">${I18N.LANGS.map((l) => `<li style="padding:0"><button class="item" data-lang="${l.code}" lang="${l.code}" aria-current="${l.code === I18N.lang}">${l.code === I18N.lang ? I.check : '<svg viewBox="0 0 24 24"></svg>'}<span class="grow">${l.label}</span><small class="muted">${l.code.toUpperCase()}</small></button></li>`).join('')}</ul>`, (el) => {
+      $$('[data-lang]', el).forEach((b) => b.onclick = () => { closePop(); if (b.dataset.lang !== I18N.lang) setLanguage(b.dataset.lang); });
     });
   });
 
@@ -1077,20 +1097,31 @@
   const customerState = { search: '', grid: { sort: 'name', dir: 'asc' } };
 
   async function renderCustomers() {
-    view.innerHTML = pageHead('Customers', '', can('CUSTOMERS_MANAGE') ? `<button class="btn btn-primary" data-new>${I.plus}${t('New customer')}</button>` : '', 'Sales') + `
+    view.innerHTML = pageHead('Customers', '', [`<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
+      can('CUSTOMERS_MANAGE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New customer')}</button>`].filter(Boolean).join(''), 'Sales') + `
       <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Name, email or phone')}" aria-label="${t('Search customers')}" value="${esc(customerState.search)}" data-search></label></div>
       <div id="list">${loading()}</div>`;
     view.querySelector('[data-new]')?.addEventListener('click', () => editCustomer(null));
-    const users = await lookups.customers();
+    const [users, statRows] = await Promise.all([lookups.customers(), get('/api/customers/stats')]);
+    const stats = new Map(statRows.map((r) => [r.customerId, r]));
+    const st = (u) => stats.get(u.id) || { orders: 0, spent: 0, lastOrderAt: null };
+    let shown = users;
+    view.querySelector('[data-export]').onclick = () => saveCsv('customers.csv',
+      [t('Name'), t('Email'), t('Phone'), t('Orders'), t('Lifetime value'), t('Last order'), t('Customer since')],
+      shown.map((u) => [u.fullName, u.email, u.phone || '', st(u).orders, Number(st(u).spent).toFixed(2), (st(u).lastOrderAt || '').slice(0, 10), (u.createdAt || '').slice(0, 10)]));
     const paint = () => {
       const q = customerState.search.toLowerCase();
+      shown = users.filter((u) => !q || `${u.fullName} ${u.email} ${u.phone || ''}`.toLowerCase().includes(q));
       grid($('#list', view), {
-        rows: users.filter((u) => !q || `${u.fullName} ${u.email} ${u.phone || ''}`.toLowerCase().includes(q)), key: (u) => u.id, state: customerState.grid,
+        rows: shown, key: (u) => u.id, state: customerState.grid,
         onRow: (u) => editCustomer(u.id), emptyTitle: 'No customers found',
         columns: [
           { key: 'name', label: 'Name', value: (u) => `${u.lastName} ${u.firstName}`, render: (u) => `<div class="person">${avatar(u.fullName)}<span class="cell-title">${esc(u.fullName)}</span></div>` },
           { key: 'email', label: 'Email', value: (u) => u.email, render: (u) => esc(u.email) },
           { key: 'phone', label: 'Phone', value: (u) => u.phone || '', render: (u) => `<span class="muted">${esc(u.phone || '—')}</span>` },
+          { key: 'orders', label: 'Orders', cls: 'num', value: (u) => st(u).orders, render: (u) => st(u).orders || `<span class="muted">0</span>` },
+          { key: 'spent', label: 'Lifetime value', cls: 'num', value: (u) => Number(st(u).spent), render: (u) => `<span class="strong">${money(st(u).spent)}</span>` },
+          { key: 'last', label: 'Last order', value: (u) => st(u).lastOrderAt || '', render: (u) => `<span class="muted">${st(u).lastOrderAt ? ago(st(u).lastOrderAt) : '—'}</span>` },
           { key: 'since', label: 'Customer since', value: (u) => u.createdAt, render: (u) => `<span class="muted">${date(u.createdAt)}</span>` },
         ],
       });
@@ -1133,7 +1164,7 @@
     const addresses = await get(`/api/customers/${id}/addresses`);
     return `<div class="section"><h3>${t('Addresses')}</h3>
       <div class="grid-wrap"><table><tbody>${addresses.map((a) => `<tr><td class="strong" style="width:90px">${esc(a.title)}</td><td>${esc(a.addressLine)}, ${esc(a.postalCode || '')} ${esc(a.city)}, ${esc(a.country)}</td>
-        <td class="actions-cell">${edit ? `<button class="icon-btn" data-del-address="${a.id}" aria-label="Remove ${esc(a.title)} address">${I.trash}</button>` : ''}</td></tr>`).join('') || `<tr><td class="muted">${t('No addresses saved')}</td></tr>`}</tbody></table></div>
+        <td class="actions-cell">${edit ? `<button class="icon-btn" data-del-address="${a.id}" aria-label="${esc(t('Remove {name}', { name: a.title }))}">${I.trash}</button>` : ''}</td></tr>`).join('') || `<tr><td class="muted">${t('No addresses saved')}</td></tr>`}</tbody></table></div>
       ${edit ? `<form novalidate data-address data-clean style="margin-top:10px">
         <div class="row-3">${field('title', 'Label', input('title', '', `placeholder="${t('Home, Office…')}" maxlength="50"`))}${field('city', 'City', input('city', '', 'maxlength="80"'))}${field('postalCode', 'Postal code', input('postalCode', '', 'maxlength="15"'))}</div>
         <div class="row">${field('addressLine', 'Street and number', input('addressLine', '', 'maxlength="255"'))}${field('country', 'Country', input('country', 'Poland', 'maxlength="60"'))}</div>
@@ -1391,7 +1422,8 @@
   const purchaseState = { status: '', search: '', grid: { sort: 'date', dir: 'desc' } };
 
   async function renderPurchases() {
-    view.innerHTML = pageHead('Purchases', '', can('PURCHASES_CREATE') ? `<button class="btn btn-primary" data-new>${I.truck}${t('Receive goods')}</button>` : '', 'Inventory') + `
+    view.innerHTML = pageHead('Purchases', '', [`<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
+      can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-new>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
       <div class="toolbar">
         <label class="search">${I.search}<input type="search" placeholder="${t('Supplier or invoice')}" aria-label="${t('Search purchases')}" value="${esc(purchaseState.search)}" data-search></label>
         <div class="seg" role="group" aria-label="${t('Status')}">${[['', 'All'], ['RECEIVED', 'Received'], ['PENDING_APPROVAL', 'Awaiting approval'], ['REJECTED', 'Rejected']].map(([v, l]) => `<button data-status="${v}" class="${v === purchaseState.status ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
@@ -1399,10 +1431,15 @@
     view.querySelector('[data-new]')?.addEventListener('click', () => newPurchase());
     $$('[data-status]', view).forEach((b) => b.onclick = () => { purchaseState.status = b.dataset.status; purchaseState.grid.page = 0; renderPurchases(); });
     const purchases = await get('/api/purchases');
+    let shown = purchases;
+    view.querySelector('[data-export]').onclick = () => saveCsv('purchases.csv',
+      [t('Date'), t('Supplier'), t('Invoice'), t('Status'), t('Units'), t('Total cost')],
+      shown.map((p) => [p.purchaseDate, p.supplierName, p.invoiceNumber || '', t((STATUS[p.status] || [p.status])[0]), p.itemCount, Number(p.totalAmount).toFixed(2)]));
     const paint = () => {
       const q = purchaseState.search.toLowerCase();
+      shown = purchases.filter((p) => (!purchaseState.status || p.status === purchaseState.status) && (!q || `${p.supplierName} ${p.invoiceNumber || ''}`.toLowerCase().includes(q)));
       grid($('#list', view), {
-        rows: purchases.filter((p) => (!purchaseState.status || p.status === purchaseState.status) && (!q || `${p.supplierName} ${p.invoiceNumber || ''}`.toLowerCase().includes(q))),
+        rows: shown,
         key: (p) => p.id, state: purchaseState.grid, onRow: (p) => openPurchase(p.id), emptyTitle: 'No purchases match',
         footer: (rows) => `<td colspan="4">${plural(rows.length, 'purchase')}</td><td class="num">${rows.reduce((s, x) => s + x.itemCount, 0)}</td><td class="num">${money(rows.reduce((s, x) => s + Number(x.totalAmount), 0))}</td>`,
         columns: [
@@ -1476,10 +1513,12 @@
     view.innerHTML = pageHead('Categories', '', edit ? `<button class="btn btn-primary" data-new>${I.plus}${t('New category')}</button>` : '', 'Inventory') + `<div id="list">${loading()}</div>`;
     const cats = await lookups.categories();
     const children = (pid) => cats.filter((c) => (c.parentId ?? null) === pid);
+    // A parent shows everything beneath it, so "Electronics" is not reported as empty
+    const total = (c) => c.productCount + children(c.id).reduce((sum, ch) => sum + total(ch), 0);
     const node = (c) => `<li><div class="tree-node">
         <div class="grow"><span class="name">${esc(c.name)}</span>${c.description ? ` <span class="small faint">${esc(c.description)}</span>` : ''}</div>
-        <span class="pill">${plural(c.productCount, 'product')}</span>
-        ${edit ? `<div class="actions"><button class="icon-btn" data-sub="${c.id}" title="${t('Add sub-category')}" aria-label="Add a sub-category to ${esc(c.name)}">${I.sub}</button><button class="icon-btn" data-edit="${c.id}" title="${t('Edit')}" aria-label="Edit ${esc(c.name)}">${I.edit}</button></div>` : ''}
+        <span class="pill" title="${children(c.id).length ? esc(t('{n} directly in this category', { n: c.productCount })) : ''}">${plural(total(c), 'product')}</span>
+        ${edit ? `<div class="actions"><button class="icon-btn" data-sub="${c.id}" title="${t('Add sub-category')}" aria-label="${esc(t('Add a sub-category to {name}', { name: c.name }))}">${I.sub}</button><button class="icon-btn" data-edit="${c.id}" title="${t('Edit')}" aria-label="${esc(t('Edit {name}', { name: c.name }))}">${I.edit}</button></div>` : ''}
       </div>${children(c.id).length ? `<ul>${children(c.id).map(node).join('')}</ul>` : ''}</li>`;
     const list = $('#list', view);
     list.innerHTML = `<div class="grid-wrap">${cats.length ? `<ul class="tree">${children(null).map(node).join('')}</ul>` : empty('No categories yet')}</div>`;
@@ -1493,7 +1532,7 @@
     const blocked = new Set(id ? [id] : []);
     let grew = true;
     while (grew) { grew = false; cats.forEach((x) => { if (blocked.has(x.parentId) && !blocked.has(x.id)) { blocked.add(x.id); grew = true; } }); }
-    drawer.open(id ? `Edit ${c.name}` : t('New category'), `
+    drawer.open(id ? t('Edit {name}', { name: c.name }) : t('New category'), `
       <form novalidate id="category-form">
         ${field('name', 'Name', input('name', c.name, 'maxlength="100"'))}
         ${field('parentId', 'Parent category', select('parentId', [{ value: '', label: 'None (top level)' }, ...cats.filter((x) => !blocked.has(x.id)).map((x) => ({ value: x.id, label: x.name }))], c.parentId))}
@@ -1527,7 +1566,7 @@
     const { from, to } = rangeOf(reportRange.preset);
     view.innerHTML = pageHead('Sales report', t('{a} to {b}. Cancelled orders are excluded.', { a: date(from), b: date(to) }), `<button class="btn" data-export>${I.download}${t('Download CSV')}</button>`, 'Analysis') + `
       <div class="toolbar"><div class="seg" role="group" aria-label="${t('Period')}">${presets.map(([v, l]) => `<button data-preset="${v}" class="${v === reportRange.preset ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
-        ${reportRange.preset === 'custom' ? `<span class="sep"></span><input type="date" data-from value="${from}" max="${today()}" style="width:150px" aria-label="${t('From')}"><span class="muted">to</span><input type="date" data-to value="${to}" max="${today()}" style="width:150px" aria-label="${t('To')}"><button class="btn btn-sm" data-apply>${t('Apply')}</button>` : ''}
+        ${reportRange.preset === 'custom' ? `<span class="sep"></span><input type="date" data-from value="${from}" max="${today()}" style="width:150px" aria-label="${t('From')}"><span class="muted">–</span><input type="date" data-to value="${to}" max="${today()}" style="width:150px" aria-label="${t('To')}"><button class="btn btn-sm" data-apply>${t('Apply')}</button>` : ''}
       </div><div id="report" style="margin-top:10px">${loading()}</div>`;
     $$('[data-preset]', view).forEach((b) => b.onclick = () => { reportRange.preset = b.dataset.preset; if (b.dataset.preset === 'custom') { reportRange.from = from; reportRange.to = to; } renderReports(); });
     view.querySelector('[data-apply]')?.addEventListener('click', () => { reportRange.from = view.querySelector('[data-from]').value; reportRange.to = view.querySelector('[data-to]').value; renderReports(); });
@@ -1609,7 +1648,7 @@
           <section class="panel"><div class="panel-head"><h2>${t('Approval limits')}</h2><a href="#/rules">${t('Change')}</a></div>
             <div class="grid-wrap flush"><table><tbody>
               <tr><td>${t('Purchases above')}</td><td class="num strong">${money(o.rules.purchaseThreshold)}</td></tr>
-              <tr><td>${t('Stock corrections above')}</td><td class="num strong">${o.rules.stockAdjustmentThreshold} units</td></tr>
+              <tr><td>${t('Stock corrections above')}</td><td class="num strong">${plural(o.rules.stockAdjustmentThreshold, 'unit')}</td></tr>
               <tr><td>${t('Cancellations by staff')}</td><td class="num strong">${o.rules.orderCancelNeedsApproval ? t('Need approval') : t('Allowed')}</td></tr>
             </tbody></table></div></section>
           <section class="panel"><div class="panel-head"><h2>${t('Last sign-in')}</h2><a href="#/team">${t('Team')}</a></div>
@@ -1683,7 +1722,7 @@
   function openStaff(u, roles) {
     const self = u.id === session.user.id;
     drawer.open(u.fullName, `
-      <div class="person" style="margin-bottom:12px">${avatar(u.fullName, 'lg')}<div class="grow"><div class="strong">${esc(u.email)}</div><div class="small muted">Joined ${date(u.createdAt)}, last signed in ${ago(u.lastLoginAt)}</div></div>${roleChip(u.role, u.roleLabel)}</div>
+      <div class="person" style="margin-bottom:12px">${avatar(u.fullName, 'lg')}<div class="grow"><div class="strong">${esc(u.email)}</div><div class="small muted">${u.lastLoginAt ? t('Joined {date}, last signed in {ago}', { date: date(u.createdAt), ago: ago(u.lastLoginAt) }) : t('Joined {date}, never signed in', { date: date(u.createdAt) })}</div></div>${roleChip(u.role, u.roleLabel)}</div>
       ${self ? `<div class="notice">${I.info}<span>${t('This is your own account. Another owner has to change your role or deactivate you. Change your password under My account.')}</span></div>` : `
       <form novalidate data-role id="role-form"><div class="row">${field('role', 'Role', select('role', roleOptions(roles), u.role), 'Takes effect immediately')}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">${t('Change role')}</button></div></div></form>
       <div class="section"><h3>${t('Reset password')}</h3>
@@ -1705,7 +1744,7 @@
         <div class="rule"><div><h3>${t('Large purchases')}</h3><p>${t('A delivery worth more than this is booked, but the goods only count as stock once a manager approves.')}</p></div>
           <div data-field="purchaseThreshold"><div class="affix"><span class="pre">€</span><input name="purchaseThreshold" type="number" min="0" step="50" value="${r.purchaseThreshold}" aria-label="${t('Purchase limit in euro')}"></div></div></div>
         <div class="rule"><div><h3>${t('Large stock corrections')}</h3><p>${t('Adding or removing more units than this in one adjustment needs approval.')}</p></div>
-          <div data-field="stockAdjustmentThreshold"><div class="affix"><input name="stockAdjustmentThreshold" type="number" min="0" step="1" value="${r.stockAdjustmentThreshold}" aria-label="${t('Unit limit')}"><span class="post">units</span></div></div></div>
+          <div data-field="stockAdjustmentThreshold"><div class="affix"><input name="stockAdjustmentThreshold" type="number" min="0" step="1" value="${r.stockAdjustmentThreshold}" aria-label="${t('Unit limit')}"><span class="post">${esc(I18N.n(2, 'unit').replace(/^\S+\s*/, '') || t('pcs'))}</span></div></div></div>
         <div class="rule"><div><h3>${t('Order cancellations')}</h3><p>${t('When on, staff can only request a cancellation; the order stays pending, with its stock reserved, until a manager decides.')}</p></div>
           <label class="switch"><input type="checkbox" name="orderCancelNeedsApproval" ${r.orderCancelNeedsApproval ? 'checked' : ''}><i></i><span data-switch-label>${r.orderCancelNeedsApproval ? t('Need approval') : t('Allowed')}</span></label></div>
         <div class="drawer-foot" style="border-top:1px solid var(--line)"><span class="small muted">${t('Changes are recorded in the audit log with old and new values.')}</span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Save rules')}</button></div>
@@ -1723,7 +1762,7 @@
 
   async function renderAudit() {
     const filters = [['', 'Everything'], ['approval', 'Approvals'], ['stock', 'Stock'], ['purchase', 'Purchases'], ['order', 'Orders'], ['product', 'Catalogue'], ['staff', 'Team'], ['auth', 'Sign-ins']];
-    view.innerHTML = pageHead('Audit log', 'Entries cannot be edited or deleted.', '', 'Owner console') + `
+    view.innerHTML = pageHead('Audit log', 'Entries cannot be edited or deleted.', `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`, 'Owner console') + `
       <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Person or detail')}" aria-label="${t('Search the audit log')}" value="${esc(auditQuery.search)}" data-search></label>
         <div class="seg" role="group" aria-label="${t('Area')}">${filters.map(([v, l]) => `<button data-action="${v}" class="${v === auditQuery.action ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
       <div id="list">${loading()}</div>`;
@@ -1737,6 +1776,20 @@
         server: { ...page, onPage: (n) => { auditQuery.page = n; load(); }, onSort: () => {} } });
     };
     view.querySelector('[data-search]').addEventListener('input', debounce((e) => { auditQuery.search = e.target.value.trim(); auditQuery.page = 0; load(); }));
+    // Exports every entry matching the current filter, not only the page on screen (at most 5,000)
+    view.querySelector('[data-export]').onclick = async () => {
+      const rows = [];
+      for (let p = 0; p < 50; p++) {
+        const qs = new URLSearchParams({ page: p, size: 100 });
+        if (auditQuery.action) qs.set('action', auditQuery.action);
+        if (auditQuery.search) qs.set('search', auditQuery.search);
+        const page = await get('/api/audit?' + qs);
+        rows.push(...page.content);
+        if (p + 1 >= page.totalPages) break;
+      }
+      saveCsv('audit-log.csv', [t('When'), t('Person'), t('Role'), t('Action'), t('Details')],
+        rows.map((e) => [e.createdAt.replace('T', ' ').slice(0, 19), e.actorName, e.actorRole ? t(e.actorRole.charAt(0) + e.actorRole.slice(1).toLowerCase()) : '', t(ACTION_LABEL[e.action] || e.action), t(I18N.server(e.details || ''))]));
+    };
     await load();
   }
 
@@ -1760,6 +1813,7 @@
     closePop();
     loginEl.hidden = false;
     loginEl.className = 'login';
+    document.title = `${t('Sign in')} · Stockroom`;
     loginEl.innerHTML = `
       <section class="login-form">
         <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg></span><span><b>Stockroom</b><small style="display:block">${t('Back office')}</small></span></div>

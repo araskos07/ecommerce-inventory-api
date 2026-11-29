@@ -71,4 +71,22 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                               @Param("excluded") OrderStatus excluded);
 
     long countByDeletedAtIsNull();
+
+    /** One row per customer: how many orders, what they spent (cancelled orders excluded) and when they last ordered. */
+    @Query("""
+            select o.customer.id as customerId, count(o) as orders,
+                   sum(case when o.status <> :excluded then o.totalAmount else null end) as spent,
+                   max(o.createdAt) as lastOrderAt
+            from Order o
+            where o.deletedAt is null
+            group by o.customer.id
+            """)
+    List<CustomerOrderStats> customerStats(@Param("excluded") OrderStatus excluded);
+
+    interface CustomerOrderStats {
+        Long getCustomerId();
+        Long getOrders();
+        java.math.BigDecimal getSpent();
+        LocalDateTime getLastOrderAt();
+    }
 }

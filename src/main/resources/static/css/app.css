@@ -589,4 +589,30 @@ tfoot td { background: var(--sunken); font-weight: 600; border-top: 1px solid va
   .bar-btn { padding: 0 6px; }
   .grid-wrap { overflow-x: auto; }
   .grid-wrap th, .grid-wrap td { white-space: nowrap; }
+
+  /* Lists become cards: one row per card, each value labelled with its column name */
+  .grid-wrap:has(table.cards) { overflow: visible; }
+  .grid-wrap table.cards thead { display: none; }
+  .grid-wrap table.cards, .grid-wrap table.cards tbody, .grid-wrap table.cards tfoot { display: block; width: 100%; }
+  .grid-wrap table.cards tr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .grid-wrap table.cards tr:last-child { border-bottom: 0; }
+  .grid-wrap table.cards td { display: flex; justify-content: space-between; align-items: center; gap: 12px; height: auto;
+    min-height: 26px; padding: 2px 0; border: 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .grid-wrap table.cards td::before { content: attr(data-label); flex: none; max-width: 45%; text-align: left; color: var(--ink-3); font-size: 12px; }
+  .grid-wrap table.cards td[data-label=""]::before { content: none; }
+  .grid-wrap table.cards td:not(.check):first-of-type, .grid-wrap table.cards td.check + td { justify-content: flex-start; text-align: left; font-weight: 600; }
+  .grid-wrap table.cards td.check { float: right; width: auto; min-height: 0; margin-left: 8px; }
+  .grid-wrap table.cards tfoot tr { background: var(--sunken); }
+  .grid-foot { flex-wrap: wrap; gap: 8px; }
+
+  /* Panels open full screen; inputs at 16px so iPhones do not zoom in while typing */
+  .drawer { width: 100vw; }
+  input, select, textarea { font-size: 16px; }
+  .btn { min-height: 38px; }
+  .page-head .actions, .page-head > div:last-child { flex-wrap: wrap; }
+  .toolbar .seg { overflow-x: auto; max-width: 100%; }
+  .figures { grid-template-columns: 1fr 1fr; }
+}
+@supports (padding: env(safe-area-inset-bottom)) {
+  .drawer-body, #view { padding-bottom: calc(30px + env(safe-area-inset-bottom)); }
 }

@@ -13,9 +13,48 @@ import java.util.Map;
 
 /**
  * Turns exceptions into consistent JSON error responses (RFC 9457 "problem details").
+ * Anything unexpected is logged with its request id and answered with a 500 that carries the same id
+ * as "reference", so a person can quote it; no stack trace or internal detail ever reaches the client.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    // Security decides these itself (401 / 403); never turn them into a 500
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ProblemDetail handleDenied(org.springframework.security.access.AccessDeniedException ex) {
+        return problem(HttpStatus.FORBIDDEN, "Your account does not have access to this action");
+    }
+
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    public ProblemDetail handleUnauthenticated(org.springframework.security.core.AuthenticationException ex) {
+        return problem(HttpStatus.UNAUTHORIZED, "Please sign in to continue");
+    }
+
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ProblemDetail handleUnreadable(org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "The request body is not valid JSON");
+    }
+
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handleTypeMismatch(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid value for " + ex.getName());
+    }
+
+    @ExceptionHandler(Exception.class)
+    public org.springframework.http.ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
+        // Spring's own web errors (405, 404 for a missing route, 415...) keep their status and message
+        if (ex instanceof org.springframework.web.ErrorResponse error) {
+            return org.springframework.http.ResponseEntity.status(error.getStatusCode()).body(error.getBody());
+        }
+        String reference = org.slf4j.MDC.get("requestId");
+        log.error("Unexpected error (reference {})", reference, ex);
+        ProblemDetail problem = problem(HttpStatus.INTERNAL_SERVER_ERROR,
+                "Something went wrong on our side. Please try again.");
+        problem.setProperty("reference", reference);
+        return org.springframework.http.ResponseEntity.internalServerError().body(problem);
+    }
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ProblemDetail handleNotFound(ResourceNotFoundException ex) {

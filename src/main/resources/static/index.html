@@ -2,18 +2,19 @@
 <html lang="en" translate="no">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- The app has its own translations; stop the browser from machine-translating them again -->
   <meta name="google" content="notranslate">
+  <meta name="theme-color" content="#14181c">
+  <meta name="description" content="Depotly: inventory and sales back office with roles, approvals and an audit log.">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Depotly">
   <title>Depotly · Back office</title>
-  <script>
-    // Apply the saved theme before anything paints, so there is no flash
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem('depotly.theme'); } catch (e) { }
-      document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
-    })();
-  </script>
+  <!-- Applies the saved theme before anything paints (a file, because the security policy forbids inline scripts) -->
+  <script src="/js/theme.js"></script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%230d6c72'/><g fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' transform='translate(2.4 2.4) scale(.8)'><path d='M5 4h6.5a8 8 0 0 1 0 16H5z'/><path d='M8.5 9h4.5M8.5 12h7M8.5 15h3'/></g></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

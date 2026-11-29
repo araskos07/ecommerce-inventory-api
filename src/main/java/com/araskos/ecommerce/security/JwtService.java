@@ -10,7 +10,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-/** Issues signed JSON Web Tokens after a successful login. */
+/** Issues signed JSON Web Tokens after a successful login. The token id ("jti") is the session id. */
 @Service
 @RequiredArgsConstructor
 public class JwtService {
@@ -18,10 +18,15 @@ public class JwtService {
     private final JwtEncoder jwtEncoder;
     private final JwtProperties properties;
 
-    public IssuedToken issue(User user) {
+    /** When a token issued now would expire, so the session can be stored with the same lifetime. */
+    public Instant expiryFromNow() {
+        return Instant.now().plus(properties.expirationMinutes(), ChronoUnit.MINUTES);
+    }
+
+    public IssuedToken issue(User user, String sessionId, Instant expiresAt) {
         Instant now = Instant.now();
-        Instant expiresAt = now.plus(properties.expirationMinutes(), ChronoUnit.MINUTES);
         JwtClaimsSet claims = JwtClaimsSet.builder()
+                .id(sessionId)
                 .issuer(properties.issuer())
                 .subject(String.valueOf(user.getId()))
                 .issuedAt(now)

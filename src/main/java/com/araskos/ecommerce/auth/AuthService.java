@@ -5,6 +5,10 @@ import com.araskos.ecommerce.auth.dto.AuthResponse;
 import com.araskos.ecommerce.auth.dto.LoginRequest;
 import com.araskos.ecommerce.common.AuthenticationFailedException;
 import com.araskos.ecommerce.security.JwtService;
+import com.araskos.ecommerce.session.ClientInfo;
+import com.araskos.ecommerce.session.SessionService;
+import com.araskos.ecommerce.session.SignInAttempt;
+import com.araskos.ecommerce.session.UserSession;
 import com.araskos.ecommerce.user.User;
 import com.araskos.ecommerce.user.UserRepository;
 import com.araskos.ecommerce.user.dto.UserResponse;
@@ -25,29 +29,64 @@ public class AuthService {
     private final AuditService auditService;
     private final LoginThrottle loginThrottle;
     private final com.araskos.ecommerce.config.DemoGuard demoGuard;
+    private final SessionService sessionService;
 
-    /** Only staff can sign in. Customer records have no login. */
-    @Transactional
-    public AuthResponse login(LoginRequest request) {
+    /**
+     * Only staff can sign in; customer records have no login. Every attempt is recorded with its
+     * address and device, and a successful one opens a session that can be ended later.
+     */
+    // A refused sign-in still commits, so the failed attempt stays recorded (nothing else is written then)
+    @Transactional(noRollbackFor = {AuthenticationFailedException.class, com.araskos.ecommerce.common.TooManyAttemptsException.class})
+    public AuthResponse login(LoginRequest request, ClientInfo client) {
         String email = request.email().trim();
-        loginThrottle.check(email);
-        User user = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email)
-                .filter(u -> u.getRole().isStaff())
-                .filter(u -> passwordEncoder.matches(request.password(), u.getPasswordHash()))
-                // Same message for "unknown email" and "wrong password", so accounts cannot be guessed
-                .orElseThrow(() -> {
-                    loginThrottle.failed(email);
-                    return new AuthenticationFailedException("Invalid email or password");
-                });
+        User found = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email).orElse(null);
+        Long knownId = found == null ? null : found.getId();
+        try {
+            loginThrottle.check(email);
+            loginThrottle.checkIp(client.ip());
+        } catch (RuntimeException locked) {
+            sessionService.recordAttempt(email, knownId, SignInAttempt.Result.LOCKED, client);
+            throw locked;
+        }
+        if (found == null) {
+            // Spend the same time as a real password check, so response times do not reveal unknown emails
+            passwordEncoder.matches(request.password(), dummyHash());
+        }
+        SignInAttempt.Result failure = found == null ? SignInAttempt.Result.UNKNOWN_ACCOUNT
+                : !found.getRole().isStaff() ? SignInAttempt.Result.NOT_STAFF
+                : !passwordEncoder.matches(request.password(), found.getPasswordHash()) ? SignInAttempt.Result.WRONG_PASSWORD
+                : null;
+        if (failure != null) {
+            loginThrottle.failed(email);
+            loginThrottle.failedFromIp(client.ip());
+            sessionService.recordAttempt(email, knownId, failure, client);
+            // Same message for every reason, so nobody can find out which emails have an account
+            throw new AuthenticationFailedException("Invalid email or password");
+        }
         loginThrottle.succeeded(email);
+        User user = found;
         user.setLastLoginAt(LocalDateTime.now());
+        java.time.Instant expiresAt = jwtService.expiryFromNow();
+        UserSession session = sessionService.start(user, client,
+                LocalDateTime.ofInstant(expiresAt, java.time.ZoneId.systemDefault()));
+        sessionService.recordAttempt(email, user.getId(), SignInAttempt.Result.SUCCESS, client);
         auditService.recordAs(user, "auth.login", "User", user.getId(), "Signed in");
-        JwtService.IssuedToken token = jwtService.issue(user);
+        JwtService.IssuedToken token = jwtService.issue(user, session.getId(), expiresAt);
         return new AuthResponse(token.value(), token.expiresAt(), UserResponse.from(user), user.getRole().permissions());
     }
 
+    private volatile String dummyHash;
+
+    private String dummyHash() {
+        if (dummyHash == null) {
+            dummyHash = passwordEncoder.encode(java.util.UUID.randomUUID().toString());
+        }
+        return dummyHash;
+    }
+
+    /** Changes the password and signs out every other device; the current one stays signed in. */
     @Transactional
-    public void changePassword(Long userId, String currentPassword, String newPassword) {
+    public void changePassword(Long userId, String sessionId, String currentPassword, String newPassword) {
         User user = userRepository.findById(userId).filter(u -> !u.isDeleted())
                 .orElseThrow(() -> new AuthenticationFailedException("Account not found"));
         demoGuard.protect(user);
@@ -57,6 +96,8 @@ public class AuthService {
         if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
             throw new IllegalArgumentException("The new password must be different from the current one");
         }
+        PasswordPolicy.check(newPassword, user.getEmail());
+        sessionService.endOthers(user.getId(), sessionId, "PASSWORD_CHANGED");
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         auditService.recordAs(user, "auth.password", "User", user.getId(), "Changed own password");
     }

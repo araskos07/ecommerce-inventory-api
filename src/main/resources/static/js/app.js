@@ -82,6 +82,7 @@
     console: `<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>`,
     team: `<svg viewBox="0 0 24 24"><path d="M12 6v3M12 9H6v3M12 9h6v3"/><rect x="9" y="3" width="6" height="3" rx="1"/><rect x="3" y="12" width="6" height="4" rx="1"/><rect x="15" y="12" width="6" height="4" rx="1"/></svg>`,
     rules: `<svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>`,
+    security: `<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/></svg>`,
     audit: `<svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/></svg>`,
   };
 
@@ -402,15 +403,15 @@
         return;
       }
       container.innerHTML = `${selectable && selected.size ? `<div class="selection-bar">${opts.selectionBar(selected)}</div>` : ''}
-        <div class="grid-wrap"><div class="scroll"><table>
+        <div class="grid-wrap"><div class="scroll"><table class="cards">
         <thead><tr>${selectable ? `<th class="check"><input type="checkbox" data-all ${allOn ? 'checked' : ''} aria-label="${t('Select all on this page')}"></th>` : ''}
           ${opts.columns.map((c) => `<th class="${c.cls || ''} ${sortableCol(c) ? 'sortable' : ''}" ${sortableCol(c) ? `data-sort="${c.key}" tabindex="0" aria-sort="${sortedNow(c) ? (dirNow === 'desc' ? 'descending' : 'ascending') : 'none'}"` : ''}>${esc(t(c.label))}${sortedNow(c) ? `<span class="arrow">${dirNow === 'desc' ? '↓' : '↑'}</span>` : ''}</th>`).join('')}</tr></thead>
         <tbody>${pageRows.map((r) => {
           const k = opts.key ? opts.key(r) : '';
           const on = selected?.has(k);
           return `<tr data-key="${esc(k)}" class="${opts.onRow ? 'clickable' : ''} ${on ? 'selected' : ''}" ${opts.onRow ? 'tabindex="0"' : ''}>
-            ${selectable ? `<td class="check">${opts.canSelect(r) ? `<input type="checkbox" data-pick ${on ? 'checked' : ''} aria-label="${t('Select row')}">` : ''}</td>` : ''}
-            ${opts.columns.map((c) => `<td class="${c.cls || ''}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`;
+            ${selectable ? `<td class="check" data-label="">${opts.canSelect(r) ? `<input type="checkbox" data-pick ${on ? 'checked' : ''} aria-label="${t('Select row')}">` : ''}</td>` : ''}
+            ${opts.columns.map((c) => `<td class="${c.cls || ''}" data-label="${esc(c.label ? t(c.label) : '')}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`;
         }).join('')}</tbody>
         ${opts.footer ? `<tfoot><tr>${selectable ? `<td></td>` : ''}${opts.footer(rows)}</tr></tfoot>` : ''}
         </table></div>
@@ -533,10 +534,11 @@
       { route: 'team', label: 'Team & roles', perm: 'STAFF_MANAGE' },
       { route: 'rules', label: 'Approval rules', perm: 'SETTINGS_MANAGE' },
       { route: 'audit', label: 'Audit log', perm: 'AUDIT_VIEW' },
+      { route: 'security', label: 'Security', perm: 'AUDIT_VIEW' },
       { route: 'approvals', label: 'Approvals', perm: null, badge: true },
     ] },
   ];
-  const CONSOLE_ROUTES = new Set(['console', 'team', 'rules', 'audit']);
+  const CONSOLE_ROUTES = new Set(['console', 'team', 'rules', 'audit', 'security']);
 
   function renderNav(space) {
     const model = space === 'console' ? CONSOLE_NAV : FLOOR_NAV;
@@ -583,6 +585,7 @@
     openPop = { el, btn };
     mount?.(el);
   }
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-print]')) window.print(); });
   document.addEventListener('click', (e) => {
     if (openPop && !openPop.el.contains(e.target) && !openPop.btn.contains(e.target)) closePop();
   });
@@ -645,14 +648,31 @@
           <div class="row">${field('newPassword', t('New password'), input('newPassword', '', 'type="password" autocomplete="new-password"'), t('At least 8 characters'))}
           ${field('repeat', t('Repeat new password'), input('repeat', '', 'type="password" autocomplete="new-password"'))}</div>
           <button type="submit" class="btn btn-primary">${I.key}${t('Change password')}</button>
-        </form></div>`, (body) => {
+        </form></div>
+      <div class="section"><h3>${t('Signed-in devices')}</h3><div id="my-sessions">${loading()}</div></div>`, (body) => {
       mountLangPicker(body);
+      paintMySessions(body.querySelector('#my-sessions'));
       const form = body.querySelector('form');
       onSubmit(form, async (v) => {
         if (v.newPassword !== v.repeat) throw new ApiError(t('The two new passwords do not match'), 400, { repeat: t('Does not match the new password') });
         await api('POST', '/api/auth/password', { currentPassword: v.currentPassword, newPassword: v.newPassword });
-        form.reset(); drawer.dirty = false; toast(t('Password changed'));
+        form.reset(); drawer.dirty = false; toast(t('Password changed. Your other devices were signed out.'));
+        paintMySessions(body.querySelector('#my-sessions'));
       });
+    });
+  }
+
+  async function paintMySessions(box) {
+    const list = await get('/api/auth/sessions');
+    const others = list.filter((x) => !x.current).length;
+    box.innerHTML = `<div class="grid-wrap flush"><table><tbody>${list.map((x) => `<tr>
+        <td>${cell(esc(deviceLabel(x.device)), esc(x.ipAddress || ''))}</td>
+        <td class="num muted">${x.current ? pill(t('This device'), 'ok') : esc(t('Active {ago}', { ago: ago(x.lastSeenAt) }))}</td></tr>`).join('')}</tbody></table></div>
+      ${others ? `<button type="button" class="btn" data-end-others style="margin-top:8px">${I.logout}${t('Sign out other devices')}</button>` : `<p class="small muted" style="margin-top:6px">${t('You are signed in on this device only.')}</p>`}`;
+    box.querySelector('[data-end-others]')?.addEventListener('click', async () => {
+      const r = await api('POST', '/api/auth/sessions/end-others');
+      toast(t('Signed out on {n} other devices', { n: r.ended }));
+      paintMySessions(box);
     });
   }
 
@@ -973,7 +993,7 @@
         };
         box.querySelector('[data-reason]').focus();
       });
-    }, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" onclick="window.print()" title="${t('Print packing slip')}">${I.print}${t('Print')}</button>` });
+    }, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" data-print title="${t('Print packing slip')}">${I.print}${t('Print')}</button>` });
   }
 
   /** Searchable product picker. Type a name or SKU; arrows and Enter pick. */
@@ -1466,7 +1486,7 @@
       <div class="section"><h3>${t('Items')}</h3><div class="grid-wrap"><table><thead><tr><th>${t('Product')}</th><th class="num">${t('Qty')}</th><th class="num">${t('Unit cost')}</th><th class="num">${t('Line total')}</th></tr></thead>
         <tbody>${p.items.map((i) => `<tr><td>${cell(esc(i.productName), esc(i.sku))}</td><td class="num">${i.quantity}</td><td class="num">${money(i.unitCost)}</td><td class="num strong">${money(i.lineTotal)}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td colspan="3">${t('Total cost')}</td><td class="num">${money(p.totalAmount)}</td></tr></tfoot></table></div></div>`,
-    null, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" onclick="window.print()">${I.print}${t('Print')}</button>` });
+    null, { tools: `<button class="btn btn-sm btn-ghost no-print" type="button" data-print>${I.print}${t('Print')}</button>` });
   }
 
   async function newPurchase(initialLines = []) {
@@ -1601,6 +1621,7 @@
     if (action.startsWith('stock') || action.startsWith('purchase')) return ['stock', I.stock];
     if (action.startsWith('order') || action.startsWith('customer')) return ['order', I.orders];
     if (action.startsWith('auth')) return ['auth', I.login];
+    if (action.startsWith('security')) return ['', I.security];
     if (action.startsWith('staff') || action.startsWith('settings')) return ['', I.key];
     return ['', I.products];
   };
@@ -1612,7 +1633,7 @@
     'category.update': 'Edited a category', 'category.delete': 'Deleted a category', 'customer.create': 'Added a customer',
     'customer.update': 'Edited a customer', 'customer.delete': 'Removed a customer', 'staff.create': 'Added a team member',
     'staff.role': 'Changed a role', 'staff.deactivate': 'Deactivated an account', 'staff.password': 'Reset a password',
-    'settings.update': 'Changed approval rules',
+    'settings.update': 'Changed approval rules', 'security.session': 'Ended sessions',
   };
   const PERM_LABEL = {
     DASHBOARD_VIEW: 'Overview', ORDERS_VIEW: 'See orders', ORDERS_CREATE: 'Take orders', ORDERS_FULFIL: 'Ship orders', ORDERS_CANCEL: 'Cancel orders',
@@ -1761,7 +1782,7 @@
   const auditQuery = { action: '', search: '', page: 0 };
 
   async function renderAudit() {
-    const filters = [['', 'Everything'], ['approval', 'Approvals'], ['stock', 'Stock'], ['purchase', 'Purchases'], ['order', 'Orders'], ['product', 'Catalogue'], ['staff', 'Team'], ['auth', 'Sign-ins']];
+    const filters = [['', 'Everything'], ['approval', 'Approvals'], ['stock', 'Stock'], ['purchase', 'Purchases'], ['order', 'Orders'], ['product', 'Catalogue'], ['staff', 'Team'], ['auth', 'Sign-ins'], ['security', 'Security']];
     view.innerHTML = pageHead('Audit log', 'Entries cannot be edited or deleted.', `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`, 'Owner console') + `
       <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Person or detail')}" aria-label="${t('Search the audit log')}" value="${esc(auditQuery.search)}" data-search></label>
         <div class="seg" role="group" aria-label="${t('Area')}">${filters.map(([v, l]) => `<button data-action="${v}" class="${v === auditQuery.action ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
@@ -1791,6 +1812,74 @@
         rows.map((e) => [e.createdAt.replace('T', ' ').slice(0, 19), e.actorName, e.actorRole ? t(e.actorRole.charAt(0) + e.actorRole.slice(1).toLowerCase()) : '', t(ACTION_LABEL[e.action] || e.action), t(I18N.server(e.details || ''))]));
     };
     await load();
+  }
+
+  // ---------- Security (owner console) ----------
+
+  /** "Chrome on macOS" in the reader's language. */
+  const deviceLabel = (d) => { const m = /^(.+) on (.+)$/.exec(d || ''); return m ? t('{browser} on {system}', { browser: m[1], system: m[2] }) : t(d || 'Unknown device'); };
+
+  const SIGN_IN_RESULT = {
+    SUCCESS: ['Signed in', 'ok'], WRONG_PASSWORD: ['Wrong password', 'warn'], UNKNOWN_ACCOUNT: ['Unknown account', 'warn'],
+    NOT_STAFF: ['No back-office access', 'warn'], LOCKED: ['Blocked: too many attempts', 'danger'],
+  };
+  const signInQuery = { failedOnly: false, page: 0 };
+
+  async function renderSecurity() {
+    view.innerHTML = pageHead('Security', '', '', 'Owner console') + loading();
+    const o = await get('/api/security/overview');
+    const fig = (label, value, foot = '', cls = '') => `<div class="figure ${cls}"><div class="label">${t(label)}</div><div class="value">${value}</div><div class="foot">${t(foot)}</div></div>`;
+    view.innerHTML = pageHead('Security', 'Who is signed in, on which device, and every sign-in attempt.', '', 'Owner console') + consoleNotice() + `
+      <section class="figures">
+        ${fig('Active now', o.activeUsers, 'People active in the last 15 minutes')}
+        ${fig('Signed-in devices', o.activeSessions, 'Open sessions')}
+        ${fig('Sign-ins, 24 h', o.signInsLast24h)}
+        ${fig('Failed sign-ins, 24 h', o.failedLast24h, '', o.failedLast24h ? 'alert' : '')}
+        ${fig('Blocked now', o.locked.length, 'Locked for 15 minutes after wrong passwords', o.locked.length ? 'alert' : '')}
+      </section>
+      ${o.locked.length ? `<section class="panel" style="margin-bottom:10px"><div class="panel-head"><h2>${t('Blocked after too many wrong passwords')}</h2></div>
+        <div class="grid-wrap flush"><table><tbody>${o.locked.map((l) => `<tr><td>${pill(t(l.kind === 'IP' ? 'IP address' : 'Email'), 'warn')} ${esc(l.value)}</td><td class="num muted">${esc(t('Until {time}', { time: dateTime(l.until) }))}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+      <section class="panel" style="margin-bottom:10px"><div class="panel-head"><h2>${t('Signed-in devices')}</h2></div><div id="sessions"></div><div id="session-confirm"></div></section>
+      <section class="panel"><div class="panel-head"><h2>${t('Sign-in history')}</h2>
+        <div class="seg" role="group" aria-label="${t('Filter')}">${[[false, 'All'], [true, 'Failed only']].map(([v, l]) => `<button data-failed="${v}" class="${v === signInQuery.failedOnly ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
+        <div id="attempts"></div></section>`;
+    const manage = can('STAFF_MANAGE');
+    grid($('#sessions', view), {
+      rows: o.sessions, key: (x) => x.id, pageSize: 10, emptyTitle: 'Nobody is signed in',
+      columns: [
+        { key: 'who', label: 'Person', value: (x) => x.name, render: (x) => `<div class="person">${avatar(x.name)}${cell(esc(x.name), x.role ? esc(t(x.role.charAt(0) + x.role.slice(1).toLowerCase())) : '')}</div>` },
+        { key: 'device', label: 'Device', value: (x) => x.device, render: (x) => esc(deviceLabel(x.device)) },
+        { key: 'ip', label: 'IP address', value: (x) => x.ipAddress || '', render: (x) => `<span class="muted">${esc(x.ipAddress || '—')}</span>` },
+        { key: 'since', label: 'Signed in', value: (x) => x.signedInAt, render: (x) => `<span class="muted nowrap">${dateTime(x.signedInAt)}</span>` },
+        { key: 'seen', label: 'Last active', value: (x) => x.lastSeenAt, render: (x) => `<span class="nowrap">${ago(x.lastSeenAt)}</span>` },
+        { key: 'act', label: '', cls: 'actions-cell', render: (x) => (x.current ? pill(t('This device'), 'ok')
+          : manage ? `<button class="btn btn-sm" data-end="${esc(x.id)}" data-name="${esc(x.name)}">${t('End session')}</button>` : '') },
+      ],
+    });
+    $$('[data-end]', view).forEach((b) => b.onclick = (e) => {
+      e.stopPropagation();
+      confirmInline($('#session-confirm', view), t('{name} will have to sign in again on this device.', { name: b.dataset.name }), 'End session', async () => {
+        await api('DELETE', `/api/security/sessions/${b.dataset.end}`);
+        toast(t('Session ended'));
+        renderSecurity();
+      });
+    });
+    $$('[data-failed]', view).forEach((b) => b.onclick = () => { signInQuery.failedOnly = b.dataset.failed === 'true'; signInQuery.page = 0; renderSecurity(); });
+    const loadAttempts = async () => {
+      const page = await get(`/api/security/sign-ins?failedOnly=${signInQuery.failedOnly}&page=${signInQuery.page}&size=25`);
+      grid($('#attempts', view), {
+        rows: page.content, key: (a) => a.id, pageSize: 25, emptyTitle: 'No sign-in attempts',
+        server: { ...page, onPage: (n) => { signInQuery.page = n; loadAttempts(); }, onSort: () => {} },
+        columns: [
+          { key: 'at', label: 'When', render: (a) => `<span class="muted nowrap">${dateTime(a.at)}</span>` },
+          { key: 'who', label: 'Account', render: (a) => cell(esc(a.name || a.email), a.name ? esc(a.email) : '') },
+          { key: 'result', label: 'Result', render: (a) => { const [l, c] = SIGN_IN_RESULT[a.result] || [a.result, '']; return pill(t(l), c); } },
+          { key: 'device', label: 'Device', render: (a) => esc(deviceLabel(a.device)) },
+          { key: 'ip', label: 'IP address', render: (a) => `<span class="muted">${esc(a.ipAddress || '—')}</span>` },
+        ],
+      });
+    };
+    await loadAttempts();
   }
 
   // ---------- Sign in ----------
@@ -1869,6 +1958,9 @@
   }
 
   function signOut() {
+    const token = session.token;
+    // End the session on the server, so this token cannot be used again even if someone copied it
+    if (token) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(() => {});
     session.token = null;
     toast(t('Signed out'));
     showLogin();
@@ -1890,6 +1982,7 @@
     team: { render: renderTeam, perm: 'STAFF_MANAGE', title: 'Team & roles', actions: { new: [async () => newStaff(await get('/api/staff/roles')), 'STAFF_MANAGE'] } },
     rules: { render: renderRules, perm: 'SETTINGS_MANAGE', title: 'Approval rules' },
     audit: { render: renderAudit, perm: 'AUDIT_VIEW', title: 'Audit log' },
+    security: { render: renderSecurity, perm: 'AUDIT_VIEW', title: 'Security' },
   };
   let current = '';
   let space = '';

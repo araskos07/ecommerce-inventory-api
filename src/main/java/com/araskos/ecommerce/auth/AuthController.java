@@ -3,6 +3,11 @@ package com.araskos.ecommerce.auth;
 import com.araskos.ecommerce.auth.dto.AuthResponse;
 import com.araskos.ecommerce.auth.dto.LoginRequest;
 import com.araskos.ecommerce.security.CurrentUser;
+import com.araskos.ecommerce.session.ClientInfo;
+import com.araskos.ecommerce.session.SessionService;
+import com.araskos.ecommerce.session.UserSession;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import com.araskos.ecommerce.user.Permission;
 import com.araskos.ecommerce.user.User;
 import com.araskos.ecommerce.user.UserService;
@@ -14,6 +19,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
 @RestController
@@ -23,10 +30,32 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserService userService;
+    private final SessionService sessionService;
 
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
+    public AuthResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+        return authService.login(request, ClientInfo.of(http));
+    }
+
+    /** Ends this device's session; the token stops working at once. */
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@AuthenticationPrincipal Jwt jwt) {
+        sessionService.end(jwt.getId(), "SIGNED_OUT");
+    }
+
+    /** The devices this person is signed in on, newest activity first. */
+    @GetMapping("/sessions")
+    public List<MySession> sessions(@AuthenticationPrincipal Jwt jwt) {
+        return sessionService.activeFor(CurrentUser.id(jwt)).stream()
+                .map(s -> MySession.from(s, jwt.getId()))
+                .toList();
+    }
+
+    /** "Sign out other devices": every session except this one ends. */
+    @PostMapping("/sessions/end-others")
+    public EndedSessions endOtherSessions(@AuthenticationPrincipal Jwt jwt) {
+        return new EndedSessions(sessionService.endOthers(CurrentUser.id(jwt), jwt.getId(), "SIGNED_OUT_ELSEWHERE"));
     }
 
     /** The signed-in staff member and what they are allowed to do (the UI hides what they cannot use). */
@@ -41,7 +70,7 @@ public class AuthController {
     @PostMapping("/password")
     @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
     public void changePassword(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PasswordChange request) {
-        authService.changePassword(CurrentUser.id(jwt), request.currentPassword(), request.newPassword());
+        authService.changePassword(CurrentUser.id(jwt), jwt.getId(), request.currentPassword(), request.newPassword());
     }
 
     public record PasswordChange(
@@ -51,5 +80,16 @@ public class AuthController {
     }
 
     public record Me(UserResponse user, Set<Permission> permissions) {
+    }
+
+    public record MySession(String id, String device, String ipAddress, LocalDateTime signedInAt,
+                            LocalDateTime lastSeenAt, boolean current) {
+        static MySession from(UserSession s, String currentId) {
+            return new MySession(s.getId(), ClientInfo.device(s.getUserAgent()), s.getIpAddress(),
+                    s.getCreatedAt(), s.getLastSeenAt(), s.getId().equals(currentId));
+        }
+    }
+
+    public record EndedSessions(int ended) {
     }
 }

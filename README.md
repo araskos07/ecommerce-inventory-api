@@ -46,6 +46,7 @@ On the first start the app simulates **five months of shop history** through its
 - Overview of the team, pending decisions, recent activity and who signed in when
 - Team & roles: the chain of command, add people, change roles, reset passwords, deactivate accounts, plus a permission matrix. The shop always keeps at least one owner, and nobody can demote or deactivate themselves
 - Audit log of every sign-in and every change, filterable by area and searchable
+- **Security page**: who is active right now, every signed-in device with its IP address, the full sign-in history including failed attempts, addresses that are currently blocked, and the power to end any session
 
 **Back office**
 - Overview with 30-day revenue and order trends, a 14-day sales chart, low-stock alerts and best sellers
@@ -63,17 +64,19 @@ On the first start the app simulates **five months of shop history** through its
 - Searchable product picker with live line totals and over-stock warnings; bulk "mark as shipped"
 - Customer history (lifetime value, average order, all orders), product stock and price history, printable packing slips
 - Unsaved changes are never lost silently; <kbd>⌘ Enter</kbd> saves, <kbd>?</kbd> lists all keyboard shortcuts
-- My account page with own password change; light and dark theme; works on a phone
+- My account page with own password change and a list of signed-in devices ("sign out other devices"); light and dark theme
+- **Phone-ready**: lists turn into cards, panels open full screen, and the app can be installed on the home screen like a native app
 - **Five languages**: English, Polish, Turkish, German and Spanish. Picked from the globe button in the top bar or on the sign-in page, remembered in the browser, and defaulting to the browser language. Dates, money and numbers follow the locale, plural forms are correct per language (Polish has three), and server messages such as errors and approval summaries are translated too
 
 **Under the hood**
-- **JWT authentication** (HS256). The token only identifies the person; their current role is loaded from the database on every request, so a role change or a deactivation takes effect immediately instead of when the token expires
-- Passwords stored as **BCrypt** hashes; sign-in errors never reveal whether an email exists; after five wrong passwords an address is locked for 15 minutes (429)
-- Production-ready setup: Docker image with a health check, configuration from environment variables, a one-click Render blueprint, gzip, and a public-demo mode that keeps the demo accounts intact
+- **JWT authentication with server-side sessions**: the token carries a session id that is checked on every request, together with the person's current role. Signing out, a password change or reset, a deactivation or the owner ending a session take effect immediately instead of when the token expires
+- **Hardened by default**: BCrypt passwords with a strength policy, sign-in lock per email and per IP address, per-IP rate limit, Content Security Policy and other security headers, no stack traces in responses. Details in [SECURITY.md](SECURITY.md)
+- **Logging you can follow**: every request gets an id (returned as `X-Request-Id`) that appears on every log line together with the user id, plus one access log line per API call; JSON logs for log platforms with one environment variable
+- Production-ready setup: Docker image with a health check, configuration from environment variables, a one-click Render blueprint, gzip, and a public-demo mode that keeps the demo accounts intact; Dependabot and CodeQL watch the dependencies and the code
 - **Stock integrity**: every change goes through one service, writes a movement row and uses optimistic locking, so two parallel sales cannot oversell
 - Orders keep the price that was valid when they were placed
 - **Soft delete** everywhere, so history stays intact
-- **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings, `V3` notifications, `V4` decision locking and notification kinds); Hibernate only validates it
+- **Flyway** migrations own the schema (`V1` initial, `V2` roles, approvals, audit, settings, `V3` notifications, `V4` decision locking and notification kinds, `V5` sessions and sign-in history); Hibernate only validates it
 - Consistent JSON errors (RFC 9457 problem details) with field-level validation messages
 
 ## Screenshots
@@ -103,6 +106,7 @@ All screenshots come from a fresh installation with the demo data. Each one link
 | ![Approval inbox with the four-eyes rule](docs/screenshots/approvals.jpg)<br>**Approval inbox with the four-eyes rule** | ![Notifications for requests and decisions](docs/screenshots/notifications.jpg)<br>**Notifications for requests and decisions** |
 | ![Owner console overview](docs/screenshots/console.jpg)<br>**Owner console overview** | ![Team, chain of command and permission matrix](docs/screenshots/team.jpg)<br>**Team, chain of command and permission matrix** |
 | ![Approval limits set by the owner](docs/screenshots/approval-rules.jpg)<br>**Approval limits set by the owner** | ![Audit log (Turkish)](docs/screenshots/audit-tr.jpg)<br>**Audit log (Turkish)** |
+| ![Security page: signed-in devices and every sign-in attempt](docs/screenshots/security.jpg)<br>**Security page: signed-in devices and every sign-in attempt** | ![My account with signed-in devices](docs/screenshots/my-account.jpg)<br>**My account with signed-in devices** |
 
 ### Everyday comfort
 
@@ -118,6 +122,7 @@ All screenshots come from a fresh installation with the demo data. Each one link
   <img src="docs/screenshots/mobile.jpg" alt="Overview on a phone" width="250">
   <img src="docs/screenshots/mobile-orders.jpg" alt="Orders on a phone" width="250">
   <img src="docs/screenshots/mobile-menu.jpg" alt="Navigation menu on a phone" width="250">
+  <img src="docs/screenshots/mobile-security.jpg" alt="Security page on a phone" width="250">
 </p>
 
 ## Tech stack
@@ -228,6 +233,8 @@ On the free plan the app sleeps after 15 idle minutes (the next visit wakes it i
 | `UPLOAD_DIR` | `uploads` | Where product photos are stored |
 | `DEMO_DATA` | `true` | Load demo history and the demo team on an empty database |
 | `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role or be deactivated |
+| `RATE_LIMIT_PER_MINUTE` | `300` | API calls allowed per IP address and minute |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | not set | Set to `ecs` or `logstash` for JSON logs |
 
 `GET /api/health` answers `{"status":"UP"}` when the app can reach its database; hosting platforms and the Docker health check use it.
 
@@ -237,7 +244,7 @@ Everything is documented and testable in Swagger UI at `/swagger-ui.html`.
 
 | Area | Endpoints | Permission |
 |---|---|---|
-| Auth | `POST /api/auth/login`, `GET /api/auth/me` | Public / signed in |
+| Auth | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others` | Public / signed in |
 | Catalogue | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | `PRODUCTS_*`, `CATEGORIES_*` |
 | Inventory | `/api/stock`, `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` | `STOCK_*`, `PURCHASES_*` |
 | Sales | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`) | `ORDERS_*`, `CUSTOMERS_*` |
@@ -245,6 +252,7 @@ Everything is documented and testable in Swagger UI at `/swagger-ui.html`.
 | Approvals | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Signed in / `APPROVALS_DECIDE` |
 | Everyone | `GET /api/search?q=`, `GET /api/notifications`, `POST /api/auth/password` | Signed in (results filtered by role) |
 | Owner | `/api/staff`, `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
+| Security | `GET /api/security/overview`, `GET /api/security/sign-ins`, `DELETE /api/security/sessions/{id}`, `POST /api/security/users/{id}/end-sessions` | `AUDIT_VIEW` / `STAFF_MANAGE` |
 
 Actions that may need approval answer with the result *or* the request, for example:
 
@@ -258,14 +266,25 @@ curl -X POST localhost:8080/api/stock/adjustments -H "Authorization: Bearer $TOK
 # → {"movement": null, "approval": {"status": "PENDING", "summary": "Adjust ... by -20", ...}}
 ```
 
+## Logging and monitoring
+
+Every request gets a short id. It is returned in the `X-Request-Id` header, written on every log line of that request together with the signed-in user's id, and included as `reference` in the body of an unexpected error, so a support message can be matched to the exact log lines:
+
+```
+INFO  [3f9c1a2b7e4d] [user 5] depotly.access : POST /api/stock/adjustments 200 18ms user=5 ip=203.0.113.7
+WARN  [91be0c44d210] [user -] depotly.access : POST /api/auth/login 401 212ms user=- ip=198.51.100.23
+```
+
+Set `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` to write the same information as JSON for a log platform. `GET /api/health` reports whether the database is reachable, and the owner's Security page shows sign-in activity in the app itself.
+
 ## Tests
 
 ```bash
 ./mvnw test
 ```
 
-- **Unit tests** for the stock rules (no negative stock, every change logged), user creation (password hashing, email normalisation, duplicate checks), the sign-in throttle and the demo-account guard
-- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, the public health check, the sign-in throttle, and validation errors (24 tests in total)
+- **Unit tests** for the stock rules (no negative stock, every change logged), user creation (password hashing, email normalisation, duplicate checks), the sign-in throttle, the password policy, the rate limiter, device detection and the demo-account guard
+- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, the public health check, the sign-in throttle, ending sessions on one or every device, the sign-in history, the password policy, security headers, and validation errors (32 tests in total)
 
 The tests use an in-memory H2 database, so they run anywhere, including GitHub Actions on every push.
 

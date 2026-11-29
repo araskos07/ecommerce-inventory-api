@@ -31,6 +31,7 @@ public class StaffService {
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final com.araskos.ecommerce.config.DemoGuard demoGuard;
+    private final com.araskos.ecommerce.session.SessionService sessionService;
 
     @Transactional(readOnly = true)
     public List<UserResponse> getAll() {
@@ -40,6 +41,7 @@ public class StaffService {
 
     @Transactional
     public UserResponse create(StaffRequest request) {
+        com.araskos.ecommerce.auth.PasswordPolicy.check(request.password(), request.email());
         ensureStaffRole(request.role());
         UserResponse created = userService.create(new CreateUserRequest(request.firstName(), request.lastName(),
                 request.email(), request.phone(), request.password(), request.role()));
@@ -80,6 +82,7 @@ public class StaffService {
             ensureAnotherOwner();
         }
         user.markDeleted();
+        sessionService.endAll(user.getId(), "ACCOUNT_DEACTIVATED");
         auditService.record("staff.deactivate", "User", id, "Deactivated " + user.getFullName());
     }
 
@@ -87,7 +90,10 @@ public class StaffService {
     public void resetPassword(Long id, String password) {
         User user = findStaff(id);
         demoGuard.protect(user);
+        com.araskos.ecommerce.auth.PasswordPolicy.check(password, user.getEmail());
         user.setPasswordHash(passwordEncoder.encode(password));
+        // A reset password means the old one may be known to someone else: sign out every device
+        sessionService.endAll(user.getId(), "PASSWORD_RESET");
         auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
     }
 

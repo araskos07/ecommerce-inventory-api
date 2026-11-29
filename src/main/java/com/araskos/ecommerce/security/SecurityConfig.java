@@ -39,10 +39,30 @@ import java.util.List;
 @EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
 
-    private final com.araskos.ecommerce.user.UserRepository userRepository;
+    /**
+     * Content Security Policy: scripts only from this site, no inline scripts, no framing. Inline styles
+     * stay allowed because the interface sets widths and colours on elements (meters, charts).
+     */
+    static final String CONTENT_SECURITY_POLICY = String.join("; ",
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' https://fonts.gstatic.com",
+            "img-src 'self' data: blob:",
+            "connect-src 'self'",
+            "manifest-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'");
 
-    public SecurityConfig(com.araskos.ecommerce.user.UserRepository userRepository) {
+    private final com.araskos.ecommerce.user.UserRepository userRepository;
+    private final com.araskos.ecommerce.session.SessionService sessionService;
+
+    public SecurityConfig(com.araskos.ecommerce.user.UserRepository userRepository,
+                          com.araskos.ecommerce.session.SessionService sessionService) {
         this.userRepository = userRepository;
+        this.sessionService = sessionService;
     }
 
     @Bean
@@ -50,9 +70,20 @@ public class SecurityConfig {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(h -> h
+                        .contentSecurityPolicy(c -> c.policyDirectives(CONTENT_SECURITY_POLICY))
+                        .frameOptions(f -> f.deny())
+                        .referrerPolicy(r -> r.policy(
+                                org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        // Sent only over HTTPS; tells browsers to never use plain HTTP for this site again
+                        .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000))
+                        .addHeaderWriter(new org.springframework.security.web.header.writers.StaticHeadersWriter(
+                                "Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
+                        .addHeaderWriter(new org.springframework.security.web.header.writers.StaticHeadersWriter(
+                                "Cross-Origin-Opener-Policy", "same-origin")))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/", "/index.html", "/css/**", "/js/**", "/img/**",
-                                "/uploads/**", "/favicon.ico", "/error",
+                                "/uploads/**", "/favicon.ico", "/error", "/manifest.webmanifest", "/icons/**",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
@@ -76,12 +107,19 @@ public class SecurityConfig {
 
     /**
      * Looks the caller up and grants ROLE_X plus every permission of their current role.
-     * Deactivated accounts and customers are refused with 401 even if their token has not expired.
+     * Deactivated accounts, customers and ended sessions are refused with 401 even if the token has not expired.
      */
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            Role role = userRepository.findByIdAndDeletedAtIsNull(Long.valueOf(jwt.getSubject()))
+            Long userId = Long.valueOf(jwt.getSubject());
+            if (!sessionService.isActive(jwt.getId(), userId)) {
+                throw new org.springframework.security.authentication.DisabledException("This session has ended");
+            }
+            sessionService.touch(jwt.getId());
+            // Every log line of this request shows who made it (see RequestLoggingFilter)
+            org.slf4j.MDC.put("userId", String.valueOf(userId));
+            Role role = userRepository.findByIdAndDeletedAtIsNull(userId)
                     .map(com.araskos.ecommerce.user.User::getRole)
                     .filter(Role::isStaff)
                     .orElseThrow(() -> new org.springframework.security.authentication.DisabledException(

@@ -20,6 +20,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -97,6 +98,76 @@ class ApiIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(wrong))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.detail").value("Too many failed sign-ins. Try again in 15 minutes."));
+    }
+
+    @Test
+    void endedSessionsStopWorkingAtOnce() throws Exception {
+        String email = "devices-" + UUID.randomUUID() + "@test.local";
+        userService.create(new CreateUserRequest("Two", "Devices", email, null, "Secret123!", Role.SALES));
+        String laptop = login(email, "Secret123!");
+        String phone = login(email, "Secret123!");
+
+        String sessions = body(call(laptop, get("/api/auth/sessions")).andExpect(status().isOk()));
+        assertThat((java.util.List<?>) JsonPath.read(sessions, "$")).hasSize(2);
+        assertThat((java.util.List<?>) JsonPath.read(sessions, "$[?(@.current == true)]")).hasSize(1);
+
+        // "Sign out other devices" from the laptop: the phone's token is refused, the laptop keeps working
+        call(laptop, post("/api/auth/sessions/end-others", "{}")).andExpect(jsonPath("$.ended").value(1));
+        call(phone, get("/api/auth/me")).andExpect(status().isUnauthorized());
+        call(laptop, get("/api/auth/me")).andExpect(status().isOk());
+
+        // Signing out ends the token immediately, long before it would expire
+        call(laptop, post("/api/auth/logout", "{}")).andExpect(status().isNoContent());
+        call(laptop, get("/api/auth/me")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void ownerSeesSignInAttemptsAndCanSignSomeoneOutEverywhere() throws Exception {
+        String email = "watched-" + UUID.randomUUID() + "@test.local";
+        long userId = userService.create(new CreateUserRequest("Watched", "Person", email, null, "Secret123!", Role.WAREHOUSE)).id();
+        mvc.perform(post("/api/auth/login", "{\"email\":\"%s\",\"password\":\"Wrong1234\"}".formatted(email))
+                .header("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1"))
+                .andExpect(status().isUnauthorized());
+        String token = login(email, "Secret123!");
+
+        call(owner, get("/api/security/sign-ins?failedOnly=true&size=100")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.email == '%s')].result".formatted(email)).value("WRONG_PASSWORD"))
+                .andExpect(jsonPath("$.content[?(@.email == '%s')].device".formatted(email)).value("Safari on iPhone"));
+        String overview = body(call(owner, get("/api/security/overview")).andExpect(status().isOk()));
+        assertThat((java.util.List<?>) JsonPath.read(overview, "$.sessions[?(@.userId == %d)]".formatted(userId))).hasSize(1);
+        call(manager, get("/api/security/overview")).andExpect(status().isForbidden());
+
+        call(owner, post("/api/security/users/" + userId + "/end-sessions", "{}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ended").value(1));
+        call(token, get("/api/auth/me")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void weakPasswordsAreRefusedAndAResetSignsTheAccountOut() throws Exception {
+        call(sales, post("/api/auth/password", "{\"currentPassword\":\"Secret123!\",\"newPassword\":\"password123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("This password is too common. Choose another one"));
+        call(sales, post("/api/auth/password", "{\"currentPassword\":\"Secret123!\",\"newPassword\":\"onlyletters\"}"))
+                .andExpect(status().isBadRequest());
+
+        String email = "reset-" + UUID.randomUUID() + "@test.local";
+        long userId = userService.create(new CreateUserRequest("Reset", "Me", email, null, "Secret123!", Role.SALES)).id();
+        String token = login(email, "Secret123!");
+        call(owner, put("/api/staff/" + userId + "/password", "{\"password\":\"Fresh-Start-42\"}")).andExpect(status().isNoContent());
+        call(token, get("/api/auth/me")).andExpect(status().isUnauthorized());
+        login(email, "Fresh-Start-42");
+    }
+
+    @Test
+    void responsesCarrySecurityHeadersAndUnknownRoutesAreNotErrors() throws Exception {
+        mvc.perform(get("/api/health"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", org.hamcrest.Matchers.containsString("script-src 'self'")))
+                .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"));
+        call(owner, get("/api/does-not-exist")).andExpect(status().isNotFound());
+        call(owner, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/orders"))
+                .andExpect(status().isMethodNotAllowed());
     }
 
     @Test
@@ -312,6 +383,12 @@ class ApiIntegrationTests {
         String response = body(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"%s\",\"password\":\"Secret123!\"}".formatted(email)))
                 .andExpect(status().isOk()));
+        return JsonPath.read(response, "$.token");
+    }
+
+    private String login(String email, String password) throws Exception {
+        String response = body(mvc.perform(post("/api/auth/login",
+                "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password))).andExpect(status().isOk()));
         return JsonPath.read(response, "$.token");
     }
 

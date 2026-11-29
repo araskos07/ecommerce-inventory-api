@@ -1,5 +1,7 @@
 package com.araskos.ecommerce.user;
 
+import com.araskos.ecommerce.order.OrderRepository;
+import com.araskos.ecommerce.order.OrderStatus;
 import com.araskos.ecommerce.user.dto.CreateUserRequest;
 import com.araskos.ecommerce.user.dto.UpdateUserRequest;
 import com.araskos.ecommerce.user.dto.UserResponse;
@@ -9,6 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /** The shop's customers. Staff accounts are managed separately under /api/staff by the owner. */
@@ -19,10 +23,23 @@ import java.util.List;
 public class CustomerController {
 
     private final UserService userService;
+    private final OrderRepository orderRepository;
+
+    public record CustomerStats(Long customerId, long orders, BigDecimal spent, LocalDateTime lastOrderAt) {
+    }
 
     @GetMapping
     public List<UserResponse> getAll() {
         return userService.getAll(Role.CUSTOMER);
+    }
+
+    /** Order count, lifetime value and last order per customer, for the customer list. One grouped query. */
+    @GetMapping("/stats")
+    public List<CustomerStats> stats() {
+        return orderRepository.customerStats(OrderStatus.CANCELLED).stream()
+                .map(s -> new CustomerStats(s.getCustomerId(), s.getOrders(),
+                        s.getSpent() == null ? BigDecimal.ZERO : s.getSpent(), s.getLastOrderAt()))
+                .toList();
     }
 
     @GetMapping("/{id}")

@@ -44,7 +44,8 @@ On the first start the app simulates **five months of shop history** through its
 - Products with photo upload and full price history; category tree
 - Stock levels with reorder meters, adjustments and a complete movement history
 - Supplier purchases with status (received, awaiting approval, rejected)
-- Customers with multiple addresses
+- CSV export of orders, products, customers, purchases, reports and the audit log
+- Customers with multiple addresses; the list shows each customer's orders, lifetime value and last order
 - Reports for any period: revenue by month and category, units sold, top customers; CSV export
 - **Global search** in the top bar (<kbd>/</kbd> or <kbd>⌘K</kbd>): orders, products and customers from the server, plus pages and actions, filtered by role
 - **Notifications**: deciders hear about new requests, requesters hear about decisions
@@ -54,7 +55,7 @@ On the first start the app simulates **five months of shop history** through its
 - Customer history (lifetime value, average order, all orders), product stock and price history, printable packing slips
 - Unsaved changes are never lost silently; <kbd>⌘ Enter</kbd> saves, <kbd>?</kbd> lists all keyboard shortcuts
 - My account page with own password change; light and dark theme; works on a phone
-- **Five languages**: English, Polish, Turkish, German and Spanish. Picked on the sign-in page or from the user menu, remembered in the browser, and defaulting to the browser language. Dates, money and numbers follow the locale, plural forms are correct per language (Polish has three), and server messages such as errors and approval summaries are translated too
+- **Five languages**: English, Polish, Turkish, German and Spanish. Picked from the globe button in the top bar or on the sign-in page, remembered in the browser, and defaulting to the browser language. Dates, money and numbers follow the locale, plural forms are correct per language (Polish has three), and server messages such as errors and approval summaries are translated too
 
 **Under the hood**
 - **JWT authentication** (HS256). The token only identifies the person; their current role is loaded from the database on every request, so a role change or a deactivation takes effect immediately instead of when the token expires
@@ -199,7 +200,7 @@ curl -X POST localhost:8080/api/stock/adjustments -H "Authorization: Bearer $TOK
 ```
 
 - **Unit tests** for the stock rules (no negative stock, every change logged) and user creation (password hashing, email normalisation, duplicate checks)
-- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, and validation errors (19 tests in total)
+- **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, and validation errors (19 tests in total)
 
 The tests use an in-memory H2 database, so they run anywhere, including GitHub Actions on every push.
 

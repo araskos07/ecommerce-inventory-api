@@ -493,6 +493,15 @@ window.I18N = (() => {
     'Catalogue': ['Katalog', 'Katalog', 'Katalog', 'Catálogo'],
     'Sign-ins': ['Logowania', 'Girişler', 'Anmeldungen', 'Accesos'],
     'Nothing recorded': ['Brak wpisów', 'Kayıt yok', 'Nichts protokolliert', 'Nada registrado'],
+    'Edit {name}': ['Edytuj: {name}', 'Düzenle: {name}', '{name} bearbeiten', 'Editar {name}'],
+    'Remove {name}': ['Usuń: {name}', 'Kaldır: {name}', '{name} entfernen', 'Quitar {name}'],
+    'Add a sub-category to {name}': ['Dodaj podkategorię do {name}', '{name} altına kategori ekle', 'Unterkategorie zu {name} hinzufügen', 'Añadir subcategoría a {name}'],
+    '{n} directly in this category': ['{n} bezpośrednio w tej kategorii', 'Doğrudan bu kategoride: {n}', '{n} direkt in dieser Kategorie', '{n} directamente en esta categoría'],
+    'Joined {date}, last signed in {ago}': ['Dołączył(a) {date}, ostatnio zalogowany(a) {ago}', 'Katılım {date}, son giriş {ago}', 'Dabei seit {date}, zuletzt angemeldet {ago}', 'Alta el {date}, último acceso {ago}'],
+    'Joined {date}, never signed in': ['Dołączył(a) {date}, jeszcze się nie logował(a)', 'Katılım {date}, henüz giriş yapmadı', 'Dabei seit {date}, noch nie angemeldet', 'Alta el {date}, aún no ha accedido'],
+    'need approval': ['wymagają akceptacji', 'onay gerekir', 'brauchen Freigabe', 'requieren aprobación'],
+    'free': ['bez akceptacji', 'serbest', 'frei', 'libres'],
+    'pcs': ['szt.', 'adet', 'Stk.', 'uds.'],
     'Signed in': ['Zalogował(a) się', 'Giriş yaptı', 'Angemeldet', 'Inició sesión'],
     'Changed own password': ['Zmienił(a) swoje hasło', 'Kendi şifresini değiştirdi', 'Eigenes Passwort geändert', 'Cambió su contraseña'],
     'Created an order': ['Utworzył(a) zamówienie', 'Sipariş oluşturdu', 'Bestellung angelegt', 'Creó un pedido'],
@@ -631,6 +640,34 @@ window.I18N = (() => {
     [/^Adjust (.+) by ([+-]?\d+)$/, '', ['Korekta {0} o {1}', '{0} stoğunu {1} düzelt', '{0} um {1} korrigieren', 'Ajustar {0} en {1}']],
     [/^Purchase #(\d+) from (.+), (\d+) line\(s\)$/, '', ['Zakup nr {0} od {1}, pozycje: {2}', '{1} firmasından {0} numaralı alım, {2} kalem', 'Einkauf Nr. {0} von {1}, {2} Position(en)', 'Compra n.º {0} a {1}, {2} línea(s)']],
     [/^Cancel (\S+) for (.+)$/, '', ['Anulowanie {0} dla {1}', '{1} için {0} iptali', '{0} für {1} stornieren', 'Cancelar {0} de {1}']],
+    // Audit log details written by the server (newest first in the log)
+    [/^(ORD-\d+) marked as completed$/, '', ['{0} oznaczono jako wysłane', '{0} gönderildi olarak işaretlendi', '{0} als versendet markiert', '{0} marcado como enviado']],
+    [/^(ORD-\d+) cancelled, stock returned$/, '', ['{0} anulowano, towar wrócił na stan', '{0} iptal edildi, stok geri alındı', '{0} storniert, Bestand zurückgebucht', '{0} cancelado, stock devuelto']],
+    [/^(ORD-\d+) for (.+), €([\d.]+)$/, '', ['{0} dla {1}, €{2}', '{1} için {0}, €{2}', '{0} für {1}, €{2}', '{0} para {1}, €{2}']],
+    [/^Added category (.+)$/, '', ['Dodano kategorię {0}', '{0} kategorisi eklendi', 'Kategorie {0} hinzugefügt', 'Categoría {0} añadida']],
+    [/^Updated category (.+)$/, '', ['Zaktualizowano kategorię {0}', '{0} kategorisi güncellendi', 'Kategorie {0} aktualisiert', 'Categoría {0} actualizada']],
+    [/^Removed category (.+)$/, '', ['Usunięto kategorię {0}', '{0} kategorisi kaldırıldı', 'Kategorie {0} entfernt', 'Categoría {0} eliminada']],
+    [/^Added customer (.+)$/, '', ['Dodano klienta {0}', 'Müşteri eklendi: {0}', 'Kunde {0} hinzugefügt', 'Cliente {0} añadido']],
+    [/^Updated customer (.+)$/, '', ['Zaktualizowano klienta {0}', 'Müşteri güncellendi: {0}', 'Kunde {0} aktualisiert', 'Cliente {0} actualizado']],
+    [/^Removed customer (.+)$/, '', ['Usunięto klienta {0}', 'Müşteri kaldırıldı: {0}', 'Kunde {0} entfernt', 'Cliente {0} eliminado']],
+    [/^Added (.+) as (Owner|Manager|Warehouse|Sales)$/, '', ['Dodano {0} jako {1}', '{0}, {1} olarak eklendi', '{0} als {1} hinzugefügt', '{0} añadido como {1}'], [1]],
+    [/^(.+): (Owner|Manager|Warehouse|Sales) to (Owner|Manager|Warehouse|Sales)$/, '', ['{0}: {1} → {2}', '{0}: {1} → {2}', '{0}: {1} → {2}', '{0}: {1} → {2}'], [1, 2]],
+    [/^Deactivated (.+)$/, '', ['Dezaktywowano {0}', '{0} devre dışı bırakıldı', '{0} deaktiviert', '{0} desactivado']],
+    [/^Password reset for (.+)$/, '', ['Reset hasła dla {0}', '{0} için şifre sıfırlandı', 'Passwort für {0} zurückgesetzt', 'Contraseña restablecida para {0}']],
+    [/^Purchase from (.+) for €([\d.]+) sent for approval$/, '', ['Zakup od {0} za €{1} wysłany do akceptacji', '{0} firmasından €{1} tutarlı alım onaya gönderildi', 'Einkauf bei {0} über €{1} zur Freigabe gesendet', 'Compra a {0} por €{1} enviada para aprobación']],
+    [/^Received goods from (.+) for €([\d.]+)$/, '', ['Przyjęto towar od {0} za €{1}', '{0} firmasından €{1} tutarında mal kabul edildi', 'Ware von {0} über €{1} angenommen', 'Mercancía recibida de {0} por €{1}']],
+    [/^(.+) \(([A-Z0-9-]+)\) at €([\d.]+)$/, '', ['Nowy produkt {0} ({1}) za €{2}', 'Yeni ürün {0} ({1}), fiyat €{2}', 'Neues Produkt {0} ({1}) zu €{2}', 'Nuevo producto {0} ({1}) a €{2}']],
+    [/^(.+): €([\d.]+) to €([\d.]+)$/, '', ['{0}: €{1} → €{2}', '{0}: €{1} → €{2}', '{0}: €{1} → €{2}', '{0}: €{1} → €{2}']],
+    [/^Removed (.+) \(([A-Z0-9-]+)\)$/, '', ['Usunięto {0} ({1})', '{0} ({1}) kaldırıldı', '{0} ({1}) entfernt', '{0} ({1}) eliminado']],
+    [/^(.+) ([+-]\d+) \(now (\d+)\): (.+)$/, '', ['{0} {1} (teraz {2}): {3}', '{0} {1} (şimdi {2}): {3}', '{0} {1} (jetzt {2}): {3}', '{0} {1} (ahora {2}): {3}'], [3]],
+    [/^(.+) \(approved request #(\d+)\)$/, '', ['{0} (zatwierdzony wniosek nr {1})', '{0} (onaylanan talep #{1})', '{0} (genehmigter Antrag Nr. {1})', '{0} (solicitud aprobada n.º {1})']],
+    [/^Approval rules changed from \[purchases > €([\d.]+), adjustments > (\d+) units, cancellations (need approval|free)\] to \[purchases > €([\d.]+), adjustments > (\d+) units, cancellations (need approval|free)\]$/, '', [
+      'Zmieniono reguły: zakupy > €{0}, korekty > {1} szt., anulowania: {2} → zakupy > €{3}, korekty > {4} szt., anulowania: {5}',
+      'Onay kuralları değişti: alımlar > €{0}, düzeltmeler > {1} adet, iptaller: {2} → alımlar > €{3}, düzeltmeler > {4} adet, iptaller: {5}',
+      'Freigaberegeln geändert: Einkäufe > €{0}, Korrekturen > {1} Stk., Stornos: {2} → Einkäufe > €{3}, Korrekturen > {4} Stk., Stornos: {5}',
+      'Reglas cambiadas: compras > €{0}, ajustes > {1} uds., cancelaciones: {2} → compras > €{3}, ajustes > {4} uds., cancelaciones: {5}'], [2, 5]],
+    // A rejection is logged as "summary - note": translate the summary, keep the note
+    [/^(.+) - (.+)$/, '', ['{0} – {1}', '{0} – {1}', '{0} – {1}', '{0} – {1}'], [0]],
   ];
 
   const KEY = 'stockroom.lang';
@@ -673,9 +710,12 @@ window.I18N = (() => {
     // "Summary: "note"" (notification bodies): translate the summary, keep the note as written
     const quote = message.indexOf(': "');
     if (quote > 0 && message.endsWith('"')) return server(message.slice(0, quote)) + message.slice(quote);
-    for (const [re, , tr] of PATTERNS) {
+    for (const [re, , tr, deep] of PATTERNS) {
       const m = re.exec(message);
-      if (m) return fill(tr[COL[lang]], Object.fromEntries(m.slice(1).map((v, i) => [i, v])));
+      if (!m) continue;
+      // Parts listed in "deep" are themselves English (a role, a summary): translate them too
+      const part = (v, i) => { if (!deep?.includes(i)) return v; const word = t(v); return word !== v ? word : server(v); };
+      return fill(tr[COL[lang]], Object.fromEntries(m.slice(1).map((v, i) => [i, part(v, i)])));
     }
     return message;
   }

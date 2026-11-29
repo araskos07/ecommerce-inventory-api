@@ -147,7 +147,8 @@ class ApiIntegrationTests {
         String orderJson = "{\"customerId\":%d,\"addressId\":%d,\"items\":[{\"productId\":%d,\"quantity\":3}]}"
                 .formatted(customerId, id(address, "$.id"), productId);
 
-        long first = id(body(call(sales, post("/api/orders", orderJson)).andExpect(status().isCreated())), "$.id");
+        String firstOrder = body(call(sales, post("/api/orders", orderJson)).andExpect(status().isCreated()));
+        long first = id(firstOrder, "$.id");
         assertStock(productId, 7);
         call(sales, post("/api/orders/" + first + "/cancel", "{\"reason\":\"Changed mind\"}"))
                 .andExpect(status().isOk())
@@ -164,6 +165,14 @@ class ApiIntegrationTests {
 
         // Every step is in the audit trail
         call(owner, get("/api/audit?action=order")).andExpect(jsonPath("$.totalElements").isNumber());
+
+        // The customer list counts both orders but only the one still alive in the lifetime value
+        double firstTotal = ((Number) com.jayway.jsonpath.JsonPath.read(firstOrder, "$.totalAmount")).doubleValue();
+        call(sales, get("/api/customers/stats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.customerId == %d)].orders".formatted(customerId)).value(2))
+                .andExpect(jsonPath("$[?(@.customerId == %d)].spent".formatted(customerId)).value(firstTotal));
+        call(warehouse, get("/api/customers/stats")).andExpect(status().isForbidden());
     }
 
     @Test

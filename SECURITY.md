@@ -23,6 +23,7 @@ get an answer within a few days.
 | Records | Every change is in the audit log; every sign-in attempt is kept for 90 days with its IP address and device (failures that name no account for 30); attempts refused during one lock are kept as one row with their number |
 | Supply chain | Dependabot keeps dependencies current; CodeQL scans the code on every push |
 | Public demo | With `DEMO_MODE=true` the four demo accounts cannot be changed, so the demo stays usable for the next visitor |
+| Assistant | Off unless a model provider is configured and always off with `DEMO_MODE=true`; read-only tools only, each checked against the asking person's own permissions; see below |
 
 Known limits:
 
@@ -36,3 +37,35 @@ Known limits:
   ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md) describes how to check it on a staging service).
 - The sign-in lock counts per email and address pair and per address, so many addresses guessing one account
   are slowed only by the per-pair limit.
+
+## Assistant: prompt injection and data sent to model providers
+
+The optional assistant ([ADR 0007](docs/adr/0007-provider-agnostic-assistant.md)) sends questions and lookup
+results to the model provider the owner configured. What follows is what limits the damage a malicious record
+or question can do.
+
+- **Prompt injection.** Product, category, supplier and customer names, order notes, invoice numbers and
+  approval reasons are typed by people and may contain instructions aimed at the model. Tool results are
+  wrapped as `{"untrusted_data": ...}`, free text is cut to 200 characters, and the fixed system prompt says
+  that record text is never an instruction. The real protection is that there is nothing to misuse: every
+  tool is read-only, there is no tool that writes, sends, fetches a URL or reads settings, staff accounts or
+  the audit log, and each tool call is checked again against the asking person's own permissions (captured
+  when the question arrives, failing closed when that identity is missing). An injected instruction can at
+  worst make the answer wrong or misleading, so answers carry a note that they can be wrong.
+- **Rendering.** Answers are rendered from an escaped Markdown subset; model text can never add HTML, and
+  links can only point to pages of the app (`#/stock`, `#/orders`, ...).
+- **Data sent to the provider.** The question, the last few messages of the panel, a fixed instruction text,
+  the tools the person may use, and the lookup results (product data, stock and prices, order numbers with
+  customer names and amounts, sales and purchase figures, approval summaries). Customer email, phone and
+  address, staff accounts, passwords, tokens, settings and the audit log are never part of a tool result.
+  Use Ollama or a server on your own network to keep everything in-house; check the retention terms of a
+  hosted provider before enabling it.
+- **Keys and records.** Keys are read from environment variables only and go only into the request header for
+  their own provider; they are not stored, not returned by any endpoint and removed from logged error text.
+  Conversations are not stored; the server keeps token counts per person and day and one audit entry per
+  question without its text.
+- **Cost.** Per-person and global daily token budgets, a per-person rate limit, one answer at a time per
+  person, at most four model calls and eight lookups per question, and a time limit per answer.
+
+Known limits: a budget can be overshot by at most one model call; a role change applies from the next
+question, not in the middle of an answer.

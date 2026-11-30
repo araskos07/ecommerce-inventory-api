@@ -242,6 +242,7 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `MANAGEMENT_PORT` | `-1` (closed) | Separate internal port for health, info and Prometheus; must differ from `PORT` |
 | `BACKUP_CRON` | `0 17 3 * * *` | Backup cron in UTC (daily 03:17) |
 | `BACKUP_RETENTION_DAYS` | `30` | Delete older backup dumps after successful upload |
+| `BACKUP_PG_DUMP_PATH` | `/usr/bin/pg_dump` | Absolute path of the pg_dump executable |
 | `BACKUP_S3_BUCKET` / `BACKUP_S3_ENDPOINT` | empty | Backup bucket and optional S3-compatible endpoint; unconfigured backups are skipped |
 | `BACKUP_S3_REGION` | `us-east-1` | Backup signing region |
 | `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` | empty | Backup storage credentials |

@@ -9,9 +9,14 @@ import java.util.concurrent.TimeUnit;
 /** Credentials travel through the child environment, never command arguments or logs. */
 public class PgDumpRunner implements DumpRunner {
     private final String url, username, password;
+    private final Path executable;
 
-    public PgDumpRunner(String url, String username, String password) {
-        this.url = url; this.username = username; this.password = password;
+    public PgDumpRunner(String url, String username, String password, String executable) {
+        Path path = Path.of(executable);
+        if (!path.isAbsolute()) {
+            throw new IllegalStateException("The pg_dump path must be absolute");
+        }
+        this.url = url; this.username = username; this.password = password; this.executable = path;
     }
 
     @Override public void dump(Path destination) throws Exception {
@@ -19,7 +24,7 @@ public class PgDumpRunner implements DumpRunner {
             throw new IllegalStateException("Backups require a PostgreSQL JDBC URL with a host");
         }
         URI database = URI.create(url.substring("jdbc:".length()));
-        ProcessBuilder builder = new ProcessBuilder("pg_dump", "--format=custom", "--no-password",
+        ProcessBuilder builder = new ProcessBuilder(executable.toString(), "--format=custom", "--no-password",
                 "--file=" + destination.toAbsolutePath());
         var env = builder.environment();
         env.put("PGHOST", database.getHost());

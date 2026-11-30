@@ -22,7 +22,8 @@ public class BackupConfig {
         }
         client = settings.client();
         return new BackupJob(new PgDumpRunner(env.getRequiredProperty("spring.datasource.url"),
-                env.getProperty("spring.datasource.username", ""), env.getProperty("spring.datasource.password", "")),
+                env.getProperty("spring.datasource.username", ""), env.getProperty("spring.datasource.password", ""),
+                env.getProperty("app.backup.pg-dump-path", "/usr/bin/pg_dump")),
                 client, settings.bucket, env.getProperty("app.backup.retention-days", Integer.class, 30), Clock.systemUTC());
     }
 

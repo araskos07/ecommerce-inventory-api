@@ -13,6 +13,7 @@ Operational defaults live in `src/main/resources/operability.properties`, loaded
 | `MANAGEMENT_PORT` | `-1` | Disable management HTTP; set a distinct port to enable it |
 | `BACKUP_CRON` | `0 17 3 * * *` | Six-field Spring cron, UTC; daily 03:17 |
 | `BACKUP_RETENTION_DAYS` | `30` | Positive number of days; prune only older dumps after a successful upload |
+| `BACKUP_PG_DUMP_PATH` | `/usr/bin/pg_dump` | Absolute path of the pg_dump executable in the image |
 | `BACKUP_S3_BUCKET` | empty | Backup destination bucket |
 | `BACKUP_S3_ENDPOINT` | empty | Optional S3-compatible endpoint; empty uses AWS |
 | `BACKUP_S3_REGION` | `us-east-1` | Signing region; use the provider's required value, e.g. `auto` for R2 |

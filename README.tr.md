@@ -242,6 +242,7 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `MANAGEMENT_PORT` | `-1` (kapalı) | Sağlık, info ve Prometheus için ayrı dahili port; `PORT` ile aynı olamaz |
 | `BACKUP_CRON` | `0 17 3 * * *` | UTC yedekleme zamanlaması (her gün 03:17) |
 | `BACKUP_RETENTION_DAYS` | `30` | Başarılı yüklemeden sonra eski yedekleri silme süresi (gün) |
+| `BACKUP_PG_DUMP_PATH` | `/usr/bin/pg_dump` | pg_dump programının mutlak yolu |
 | `BACKUP_S3_BUCKET` / `BACKUP_S3_ENDPOINT` | boş | Yedek kovası ve isteğe bağlı S3 uyumlu uç nokta; yapılandırılmamış yedekleme atlanır |
 | `BACKUP_S3_REGION` | `us-east-1` | Yedek depolama imzalama bölgesi |
 | `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` | boş | Yedek depolama kimlik bilgileri |

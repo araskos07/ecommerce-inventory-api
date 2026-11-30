@@ -4,6 +4,7 @@ import com.araskos.ecommerce.assistant.provider.CallGuard;
 import com.araskos.ecommerce.assistant.provider.ChatProvider;
 import com.araskos.ecommerce.assistant.provider.ChatRequest;
 import com.araskos.ecommerce.assistant.provider.ChatResponse;
+import com.araskos.ecommerce.assistant.provider.ProviderException;
 import com.araskos.ecommerce.assistant.provider.ToolCall;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -56,11 +57,28 @@ public class ScriptedProvider implements ChatProvider {
             requests.add(request);
             step = steps.isEmpty() ? r -> text("No more script.") : steps.removeFirst();
         }
-        ChatResponse response = step.apply(request);
+        ChatResponse response;
+        try {
+            response = step.apply(request);
+        } catch (PartialFailure failure) {
+            // Part of the answer streamed, then the connection broke (or the person pressed Stop)
+            onText.accept(failure.streamed);
+            throw new ProviderException(0, "The model provider could not be reached", true);
+        }
         if (!response.text().isEmpty()) {
             onText.accept(response.text());
         }
         return response;
+    }
+
+    /** Thrown by a step: streams {@code streamed} and then fails like a broken connection. */
+    public static final class PartialFailure extends RuntimeException {
+        private final String streamed;
+
+        public PartialFailure(String streamed) {
+            super("partial", null, false, false);
+            this.streamed = streamed;
+        }
     }
 
     public static ChatResponse text(String text) {

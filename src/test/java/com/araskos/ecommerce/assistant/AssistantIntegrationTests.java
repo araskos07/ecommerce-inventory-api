@@ -378,6 +378,23 @@ class AssistantIntegrationTests {
     }
 
     @Test
+    void anAnswerThatBreaksOffStillCountsAgainstTheBudget() throws Exception {
+        Staff sales = staff(Role.SALES);
+        model.plan(
+                r -> calls(call("c1", "low_stock", "{}")),
+                r -> {
+                    throw new ScriptedProvider.PartialFailure("x".repeat(3000));
+                });
+        List<Event> events = ask(sales.token, "Stop me halfway");
+        assertThat(events).last().extracting(Event::name).isEqualTo("error");
+        // The first call reported 120 tokens; the broken second call is estimated from what was sent and streamed
+        long used = usage.usedToday(sales.id);
+        assertThat(used).isGreaterThan(120 + AssistantPrompt.SYSTEM.length() / 4 + 3000 / 4);
+        assertThat(jdbc.queryForObject("select failures from assistant_usage where user_id = ?", Integer.class, sales.id))
+                .isEqualTo(1);
+    }
+
+    @Test
     void badQuestionsAndUnknownModelsAreRefusedUpFront() throws Exception {
         Staff sales = staff(Role.SALES);
         assertThat(send(sales.token, body("  ", SCRIPTED)).getResponse().getContentAsString()).contains("\"code\":\"empty\"");

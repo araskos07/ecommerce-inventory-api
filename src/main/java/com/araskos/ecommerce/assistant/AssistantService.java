@@ -217,10 +217,25 @@ public class AssistantService {
                     outcome = "budget";
                     break;
                 }
-                ChatResponse response = ticket.selected().provider().chat(
-                        new ChatRequest(ticket.selected().model(), AssistantPrompt.SYSTEM, specs, messages,
-                                properties.maxOutputTokens()),
-                        text -> sink.event("delta", Map.of("text", text)), guard);
+                ChatRequest request = new ChatRequest(ticket.selected().model(), AssistantPrompt.SYSTEM, specs, messages,
+                        properties.maxOutputTokens());
+                long[] streamed = {0};
+                ChatResponse response;
+                try {
+                    response = ticket.selected().provider().chat(request, text -> {
+                        streamed[0] += text.length();
+                        sink.event("delta", Map.of("text", text));
+                    }, guard);
+                } catch (RuntimeException e) {
+                    // The provider bills a call that breaks off or is stopped too, but reports no usage for it:
+                    // count a generous estimate, so stopping answers cannot be used to get around the budgets
+                    long in = estimateTokens(request);
+                    long out = estimateTokens(streamed[0]);
+                    inputTokens += in;
+                    outputTokens += out;
+                    usage.countTokens(userId, modelId, in, out);
+                    throw e;
+                }
                 inputTokens += response.inputTokens();
                 outputTokens += response.outputTokens();
                 usage.countTokens(userId, modelId, response.inputTokens(), response.outputTokens());
@@ -279,6 +294,27 @@ public class AssistantService {
             answering.remove(userId);
             record(modelId, used, inputTokens + outputTokens, outcome);
         }
+    }
+
+    /** About one token per three characters: more than real tokenizers use for this kind of text. */
+    static long estimateTokens(long chars) {
+        return chars <= 0 ? 0 : chars / 3 + 1;
+    }
+
+    static long estimateTokens(ChatRequest request) {
+        long chars = request.system().length();
+        for (ToolSpec spec : request.tools()) {
+            chars += spec.name().length() + spec.description().length() + spec.schema().toString().length();
+        }
+        for (ChatMessage message : request.messages()) {
+            chars += switch (message) {
+                case ChatMessage.User user -> user.text().length();
+                case ChatMessage.Assistant assistant -> assistant.raw() != null
+                        ? assistant.raw().toString().length() : assistant.text().length();
+                case ChatMessage.ToolResults results -> results.results().stream().mapToLong(r -> r.content().length()).sum();
+            };
+        }
+        return estimateTokens(chars);
     }
 
     private void record(String modelId, Set<String> used, long tokens, String outcome) {

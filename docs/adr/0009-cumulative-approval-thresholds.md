@@ -22,7 +22,7 @@ page.
   - purchases by the same person from the same supplier: the money total, and the units per product (the
     existing per-product rule, now across invoices). Supplier names are grouped after NFKC normalisation,
     with Cyrillic and Greek look-alikes replaced by their Latin twins, lower case (`Locale.ROOT`, Greek final
-    sigma folded to σ) and only letters and digits kept, so "Acme Ltd", "ACME  ltd.", full-width "Ａcme Ltd"
+    sigma folded to σ; upper then lower case, so "Straße" is "STRASSE") and only letters and digits kept, so "Acme Ltd", "ACME  ltd.", full-width "Ａcme Ltd"
     and "ΟΣ"/"οσ" each are one supplier. The stored key is the SHA-256 of that text in hex, 64 characters for
     any valid name
     ([`ApprovalWindow.supplierKey`](../../src/main/java/com/araskos/ecommerce/approval/ApprovalWindow.java)).
@@ -74,6 +74,9 @@ page.
   total has produced a waiting request, their next adjustment of that product is refused until a manager
   decides.
 - The lock rows stay in the table (one per person and product or supplier); they hold no data.
+- The grouping errs toward approval: names that differ only in punctuation, spacing, case or look-alike
+  letters are one supplier even when they are really two ("A.B. Ltd" and "AB Ltd"). Such a merge can only
+  add approval requests, never remove one, and is accepted.
 - Different words for one supplier ("Acme" against "Acme Trading") and one person using two accounts are
   still not added up; managers see the supplier names in the requests and in the audit log.
 - [`CumulativeApprovalTests`](../../src/test/java/com/araskos/ecommerce/CumulativeApprovalTests.java) cover

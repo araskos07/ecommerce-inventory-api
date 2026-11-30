@@ -29,6 +29,7 @@ public class SessionMaintenance {
 
     private final UserSessionRepository sessions;
     private final RefreshTokenRepository refreshTokens;
+    private final com.araskos.ecommerce.auth.reset.PasswordResetLinkRepository resetLinks;
     private final SignInAttemptRepository attempts;
     private final CounterStore counters;
     private final TransactionTemplate transactions;
@@ -45,6 +46,8 @@ public class SessionMaintenance {
         int[] removed = transactions.execute(status -> {
             // The refresh tokens of a session go first (the foreign key also cascades; this keeps it explicit)
             refreshTokens.deleteForSessionsOlderThan(now.minus(SESSIONS_KEPT));
+            // Expired password reset links are of no use; keep them as long as ended sessions
+            resetLinks.deleteExpiredBefore(now.minus(SESSIONS_KEPT));
             return new int[]{
                     sessions.deleteOlderThan(now.minus(SESSIONS_KEPT)),
                     attempts.deleteAnonymousFailuresOlderThan(now.minus(ANONYMOUS_FAILURES_KEPT)),

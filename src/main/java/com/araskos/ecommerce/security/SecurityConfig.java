@@ -84,7 +84,8 @@ public class SecurityConfig {
                                 "/fonts/**", "/uploads/**", "/favicon.ico", "/error", "/manifest.webmanifest", "/icons/**",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/login/two-factor",
-                                "/api/auth/login/two-factor/setup").permitAll()
+                                "/api/auth/login/two-factor/setup", "/api/auth/password-reset",
+                                "/api/auth/password-reset/check").permitAll()
                         // Read the refresh cookie instead of an access token; guarded against cross-site requests
                         .requestMatchers(HttpMethod.POST, "/api/auth/session/refresh", "/api/auth/session/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()

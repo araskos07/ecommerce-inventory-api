@@ -57,6 +57,7 @@ class GoldenFiguresTests {
     @Autowired private DashboardService dashboard;
     @Autowired private ReportService reports;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.araskos.ecommerce.user.CustomerController customers;
     @Autowired private jakarta.persistence.EntityManagerFactory entityManagerFactory;
 
     private LocalDate today;
@@ -157,6 +158,22 @@ class GoldenFiguresTests {
         dashboard.getSummary();
         assertThat(statistics.getEntityStatistics(com.araskos.ecommerce.order.Order.class.getName()).getLoadCount()).isEqualTo(6);
         assertThat(statistics.getEntityStatistics(com.araskos.ecommerce.stock.Stock.class.getName()).getLoadCount()).isEqualTo(1);
+    }
+
+    @Test
+    void topCustomersAreRankedByTheDatabase() {
+        signInAs(Role.OWNER);
+        var statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.clear();
+        java.util.function.Function<String, String> top = sortBy -> customers.top(sortBy, 10).top().stream()
+                .map(c -> "%s %d/%d %s".formatted(c.name(), c.countedOrders(), c.orders(), plain(c.spent())))
+                .collect(Collectors.joining(", "));
+        assertThat(top.apply("spent")).isEqualTo("Ben Beta 6/6 534.89, Ann Alpha 5/7 393.88, Cem Gamma 5/6 318.15");
+        assertThat(top.apply("orders")).isEqualTo("Ben Beta 6/6 534.89, Ann Alpha 5/7 393.88, Cem Gamma 5/6 318.15");
+        assertThat(top.apply("recent")).isEqualTo("Ann Alpha 5/7 393.88, Ben Beta 6/6 534.89, Cem Gamma 5/6 318.15");
+        assertThat(customers.top("spent", 1).top()).hasSize(1);
+        assertThat(customers.top("spent", 1)).extracting(c -> c.customers(), c -> c.withOrders()).containsExactly(3L, 3L);
+        assertThat(statistics.getEntityLoadCount()).isZero();
     }
 
     @Test

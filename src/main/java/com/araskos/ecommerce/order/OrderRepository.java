@@ -206,6 +206,57 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             """)
     List<CustomerOrderStats> customerStats(@Param("excluded") OrderStatus excluded);
 
+    /** Active customers with at least one order. */
+    @Query("""
+            select count(distinct c.id) from Order o join o.customer c
+            where o.deletedAt is null and c.deletedAt is null and c.role = com.araskos.ecommerce.user.Role.CUSTOMER
+            """)
+    long countCustomersWithOrders();
+
+    /** The biggest spenders among active customers (cancelled orders do not count towards spent). */
+    @Query("""
+            select c.id as customerId, c.firstName as firstName, c.lastName as lastName, count(o) as orders,
+                   sum(case when o.status <> :excluded then o.totalAmount else null end) as spent,
+                   sum(case when o.status <> :excluded then 1 else 0 end) as countedOrders,
+                   max(o.createdAt) as lastOrderAt
+            from Order o join o.customer c
+            where o.deletedAt is null and c.deletedAt is null and c.role = com.araskos.ecommerce.user.Role.CUSTOMER
+            group by c.id, c.firstName, c.lastName
+            order by coalesce(sum(case when o.status <> :excluded then o.totalAmount else null end), 0) desc, c.id
+            """)
+    List<NamedCustomerStats> topCustomersBySpent(@Param("excluded") OrderStatus excluded, Pageable pageable);
+
+    /** Active customers with the most orders that count (not cancelled). */
+    @Query("""
+            select c.id as customerId, c.firstName as firstName, c.lastName as lastName, count(o) as orders,
+                   sum(case when o.status <> :excluded then o.totalAmount else null end) as spent,
+                   sum(case when o.status <> :excluded then 1 else 0 end) as countedOrders,
+                   max(o.createdAt) as lastOrderAt
+            from Order o join o.customer c
+            where o.deletedAt is null and c.deletedAt is null and c.role = com.araskos.ecommerce.user.Role.CUSTOMER
+            group by c.id, c.firstName, c.lastName
+            order by sum(case when o.status <> :excluded then 1 else 0 end) desc, c.id
+            """)
+    List<NamedCustomerStats> topCustomersByOrders(@Param("excluded") OrderStatus excluded, Pageable pageable);
+
+    /** Active customers who ordered most recently. */
+    @Query("""
+            select c.id as customerId, c.firstName as firstName, c.lastName as lastName, count(o) as orders,
+                   sum(case when o.status <> :excluded then o.totalAmount else null end) as spent,
+                   sum(case when o.status <> :excluded then 1 else 0 end) as countedOrders,
+                   max(o.createdAt) as lastOrderAt
+            from Order o join o.customer c
+            where o.deletedAt is null and c.deletedAt is null and c.role = com.araskos.ecommerce.user.Role.CUSTOMER
+            group by c.id, c.firstName, c.lastName
+            order by max(o.createdAt) desc, c.id
+            """)
+    List<NamedCustomerStats> topCustomersByRecent(@Param("excluded") OrderStatus excluded, Pageable pageable);
+
+    interface NamedCustomerStats extends CustomerOrderStats {
+        String getFirstName();
+        String getLastName();
+    }
+
     interface CustomerOrderStats {
         Long getCustomerId();
         Long getOrders();

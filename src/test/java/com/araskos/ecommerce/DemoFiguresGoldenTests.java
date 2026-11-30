@@ -52,6 +52,7 @@ class DemoFiguresGoldenTests {
 
     @Autowired private DashboardService dashboard;
     @Autowired private ReportService reports;
+    @Autowired private com.araskos.ecommerce.user.CustomerController customerController;
     @Autowired private EntityManager entityManager;
     @Autowired private PlatformTransactionManager transactionManager;
 
@@ -79,6 +80,25 @@ class DemoFiguresGoldenTests {
             SalesReport expected = readOnly(() -> referenceReport(range[0], range[1]));
             assertThat(actual).as(range[0] + ".." + range[1]).isEqualTo(expected);
         }
+    }
+
+    @Test
+    void topCustomersMatchTheFullCustomerStatistics() {
+        signInAs(Role.OWNER);
+        java.util.Set<Long> active = customerController.getAll().stream().map(u -> u.id()).collect(java.util.stream.Collectors.toSet());
+        List<com.araskos.ecommerce.user.CustomerController.CustomerStats> stats = customerController.stats().stream()
+                .filter(s -> active.contains(s.customerId())).toList();
+        Map<String, Comparator<com.araskos.ecommerce.user.CustomerController.CustomerStats>> orders = Map.of(
+                "spent", Comparator.comparing(com.araskos.ecommerce.user.CustomerController.CustomerStats::spent),
+                "recent", Comparator.comparing(com.araskos.ecommerce.user.CustomerController.CustomerStats::lastOrderAt));
+        orders.forEach((sortBy, order) -> {
+            var top = customerController.top(sortBy, 20);
+            assertThat(top.customers()).isEqualTo(active.size());
+            assertThat(top.withOrders()).isEqualTo(stats.size());
+            assertThat(top.top()).as(sortBy).extracting(t -> t.customerId() + " " + t.spent() + " " + t.orders() + "/" + t.countedOrders() + " " + t.lastOrderAt())
+                    .containsExactlyElementsOf(stats.stream().sorted(order.reversed()).limit(20)
+                            .map(s -> s.customerId() + " " + s.spent() + " " + s.orders() + "/" + s.countedOrders() + " " + s.lastOrderAt()).toList());
+        });
     }
 
     // ---- reference calculation: every order loaded and summed in memory ------------------------------------

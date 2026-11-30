@@ -41,11 +41,13 @@ export function meter(qty, threshold) {
  * columns: [{ key, label, cls, value: row => sortable value, render: row => html, sort: 'server_key' }]
  */
 export function grid(container, opts) {
+  if (!container?.isConnected) return { redraw() {} };
   const st = opts.state || (opts.state = {});
   st.page ??= 0;
   const size = opts.pageSize || 25;
   const selected = opts.selected || null;
   const draw = () => {
+    if (!container.isConnected) return;
     let rows = opts.rows;
     let total = rows.length;
     let pageRows = rows;

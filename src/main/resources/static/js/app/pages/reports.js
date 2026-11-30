@@ -25,12 +25,14 @@ export async function renderReports(live = claimView('reports')) {
   const { from, to } = rangeOf(reportRange.preset);
   view.innerHTML = pageHead('Sales report', t('{a} to {b}. Cancelled orders are excluded.', { a: date(from), b: date(to) }), `<button class="btn" data-export>${I.download}${t('Download CSV')}</button>`, 'Analysis') + `
     <div class="toolbar"><div class="seg" role="group" aria-label="${t('Period')}">${presets.map(([v, l]) => `<button data-preset="${v}" class="${v === reportRange.preset ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
-      ${reportRange.preset === 'custom' ? `<span class="sep"></span><input type="date" data-from value="${from}" max="${today()}" style="width:150px" aria-label="${t('From')}"><span class="muted">–</span><input type="date" data-to value="${to}" max="${today()}" style="width:150px" aria-label="${t('To')}"><button class="btn btn-sm" data-apply>${t('Apply')}</button>` : ''}
+      ${reportRange.preset === 'custom' ? `<span class="sep"></span><input type="date" data-from value="${esc(from)}" max="${today()}" style="width:150px" aria-label="${t('From')}"><span class="muted">–</span><input type="date" data-to value="${esc(to)}" max="${today()}" style="width:150px" aria-label="${t('To')}"><button class="btn btn-sm" data-apply>${t('Apply')}</button>` : ''}
     </div><div id="report" style="margin-top:10px">${loading()}</div>`;
   $$('[data-preset]', view).forEach((b) => b.onclick = () => { reportRange.preset = b.dataset.preset; if (b.dataset.preset === 'custom') { reportRange.from = from; reportRange.to = to; } renderReports(); });
-  view.querySelector('[data-apply]')?.addEventListener('click', () => { reportRange.from = view.querySelector('[data-from]').value; reportRange.to = view.querySelector('[data-to]').value; renderReports(); });
-  view.querySelector('[data-export]').onclick = () => download(`/api/reports/sales.csv?from=${from}&to=${to}`, 'sales.csv');
-  const r = await get(`/api/reports/sales?from=${from}&to=${to}`);
+  // Only calendar dates are taken from the two inputs; anything else keeps the previous range
+  const day = (sel, fallback) => { const v = view.querySelector(sel).value; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : fallback; };
+  view.querySelector('[data-apply]')?.addEventListener('click', () => { reportRange.from = day('[data-from]', from); reportRange.to = day('[data-to]', to); renderReports(); });
+  view.querySelector('[data-export]').onclick = () => download(`/api/reports/sales.csv?${new URLSearchParams({ from, to })}`, 'sales.csv');
+  const r = await get(`/api/reports/sales?${new URLSearchParams({ from, to })}`);
   if (!live()) return;
   const fig = (label, value) => `<div class="figure"><div class="label">${t(label)}</div><div class="value">${value}</div></div>`;
   const months = r.byMonth.map((m) => ({ total: m.revenue, label: new Date(m.label + '-01').toLocaleDateString(I18N.locale, { month: 'short', year: '2-digit' }) }));

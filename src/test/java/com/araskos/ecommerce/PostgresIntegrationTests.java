@@ -104,7 +104,7 @@ class PostgresIntegrationTests {
     void migrationsMatchTheEntitiesAndTheDemoShopLoads() {
         // Versioned migrations only; Flyway also lists the creation of the schema itself
         var migrations = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null).toList();
-        assertThat(migrations).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+        assertThat(migrations).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "12.1");
         assertThat(migrations).allMatch(m -> m.getState().isApplied() && !m.getState().isFailed());
 
         assertThat(jdbc.queryForObject("select count(*) from depotly.orders", Long.class)).isGreaterThan(300);
@@ -348,6 +348,159 @@ class PostgresIntegrationTests {
         assertThat(productService.search("_", null, page).content()).allMatch(p -> p.name().contains("_") || p.sku().contains("_"));
         assertThat(purchaseService.search(null, null, "\\", page).content()).allMatch(p -> p.supplierName().contains("\\")
                 || (p.invoiceNumber() != null && p.invoiceNumber().contains("\\")));
+    }
+
+    @Test
+    void dayTotalsOfOnePersonAreCheckedUnderALockOnPostgres() throws Exception {
+        Long warehouse = userService.create(new CreateUserRequest("Split", "Worker", unique(), null, "Secret123x", Role.WAREHOUSE)).id();
+        String sku = "PG-" + UUID.randomUUID().toString().substring(0, 8);
+        long product = productService.create(new com.araskos.ecommerce.product.dto.ProductRequest("Item " + sku, sku, null, null,
+                new java.math.BigDecimal("10.00"), null)).id();
+        stockService.applyAdjustment(product, 100, "Opening stock");
+        var removal = new com.araskos.ecommerce.stock.dto.StockAdjustmentRequest(product, -10, "Recount");
+        assertThat(as(warehouse, () -> stockService.adjust(removal)).movement()).isNotNull();
+        assertThat(as(warehouse, () -> stockService.adjust(removal)).approval().summary()).endsWith("(24-hour total: 20 units)");
+
+        String supplier = "Parallel " + sku;
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newCachedThreadPool();
+        try {
+            CountDownLatch booked = new CountDownLatch(1);
+            CountDownLatch go = new CountDownLatch(1);
+            Future<String> first = pool.submit(() -> as(warehouse, () -> tx.execute(status -> {
+                String result = purchase(supplier, product).status().name();
+                booked.countDown();
+                try {
+                    go.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return result;
+            })));
+            assertThat(booked.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<String> second = pool.submit(() -> as(warehouse, () -> purchase(supplier.toUpperCase(java.util.Locale.ROOT), product).status().name()));
+            try {
+                second.get(1, TimeUnit.SECONDS);
+            } catch (TimeoutException | ExecutionException waiting) {
+                // waiting for the first purchase's lock is what should happen
+            }
+            go.countDown();
+
+            assertThat(first.get(60, TimeUnit.SECONDS)).isEqualTo("RECEIVED");
+            assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo("PENDING_APPROVAL");
+        } finally {
+            pool.shutdownNow();
+        }
+        String plans = new TransactionTemplate(transactionManager).execute(status -> {
+            jdbc.execute("set local enable_seqscan = off");
+            return explain("select 1 from depotly.stock_movements where product_id = 1 and created_by = 1 and created_datetime >= now()")
+                    + explain("select 1 from depotly.buying where created_by = 1 and supplier_key = 'a' and created_datetime >= now()");
+        });
+        assertThat(plans).contains("ix_stock_movements_product_author").contains("ix_buying_author_supplier");
+    }
+
+    @Test
+    void rowsWrittenBeforeV12GetTheirAuthorAndSupplierKey() {
+        // A second schema migrated up to V11, filled the way the old code wrote rows, then migrated further
+        Flyway.configure().dataSource(jdbc.getDataSource()).schemas("backfill").target("11").load().migrate();
+        String s = "backfill.";
+        Long staff = jdbc.queryForObject("insert into " + s + "users (first_name, last_name, email, password_hash, role,"
+                + " created_datetime, updated_datetime) values ('Old', 'Staff', 'old@test.local', 'x', 'WAREHOUSE', now(), now())"
+                + " returning id", Long.class);
+        Long manager = jdbc.queryForObject("insert into " + s + "users (first_name, last_name, email, password_hash, role,"
+                + " created_datetime, updated_datetime) values ('Old', 'Manager', 'boss@test.local', 'x', 'MANAGER', now(), now())"
+                + " returning id", Long.class);
+        Long product = jdbc.queryForObject("insert into " + s + "products (name, sku, current_price, created_datetime, updated_datetime)"
+                + " values ('Kettle', 'K-1', 10, now(), now()) returning id", Long.class);
+        // A purchase received at once (known from the audit log) and one still waiting (known from its request)
+        Long received = purchase(s, "Acme Ltd", "RECEIVED");
+        jdbc.update("insert into " + s + "audit_logs (actor_id, actor_name, action, entity_type, entity_id, details, created_datetime)"
+                + " values (?, 'Old Staff', 'purchase.create', 'Purchase', ?, 'Received goods', now())", staff, received);
+        Long waiting = purchase(s, "ACME ltd.", "PENDING_APPROVAL");
+        jdbc.update("insert into " + s + "approval_requests (type, status, target_id, summary, requested_by_id, requested_by_name,"
+                + " created_datetime) values ('PURCHASE', 'PENDING', ?, 'Purchase', ?, 'Old Staff', now())", waiting, staff);
+        // An adjustment made directly and one applied by the manager's approval of the staff member's request
+        Long direct = movement(s, product, -4, 96, "now()");
+        jdbc.update("insert into " + s + "audit_logs (actor_id, actor_name, action, entity_type, entity_id, details, created_datetime)"
+                + " values (?, 'Old Staff', 'stock.adjust', 'Product', ?, 'Kettle -4 (now 96): Broken', now())", staff, product);
+        Long approved = movement(s, product, -20, 76, "now() + interval '1 minute'");
+        jdbc.update("insert into " + s + "approval_requests (type, status, target_id, quantity, summary, requested_by_id, requested_by_name,"
+                + " decided_by_id, decided_by_name, decided_datetime, created_datetime) values ('STOCK_ADJUSTMENT', 'APPROVED', ?, -20,"
+                + " 'Adjust Kettle by -20', ?, 'Old Staff', ?, 'Old Manager', now() + interval '1 minute', now())", product, staff, manager);
+        jdbc.update("insert into " + s + "audit_logs (actor_id, actor_name, action, entity_type, entity_id, details, created_datetime)"
+                + " values (?, 'Old Manager', 'stock.adjust', 'Product', ?, 'Kettle -20 (now 76): Count (approved request #1)',"
+                + " now() + interval '1 minute')", manager, product);
+        // Another product: a direct adjustment by someone else, same change, two seconds after an approved one
+        Long other = jdbc.queryForObject("insert into " + s + "users (first_name, last_name, email, password_hash, role,"
+                + " created_datetime, updated_datetime) values ('Other', 'Staff', 'other@test.local', 'x', 'WAREHOUSE', now(), now())"
+                + " returning id", Long.class);
+        Long toaster = jdbc.queryForObject("insert into " + s + "products (name, sku, current_price, created_datetime, updated_datetime)"
+                + " values ('Toaster', 'T-1', 10, now(), now()) returning id", Long.class);
+        Long approvedTwin = movement(s, toaster, -20, 80, "now() + interval '3 minutes'");
+        jdbc.update("insert into " + s + "approval_requests (type, status, target_id, quantity, summary, requested_by_id, requested_by_name,"
+                + " decided_by_id, decided_by_name, decided_datetime, created_datetime) values ('STOCK_ADJUSTMENT', 'APPROVED', ?, -20,"
+                + " 'Adjust Toaster by -20', ?, 'Old Staff', ?, 'Old Manager', now() + interval '3 minutes', now())", toaster, staff, manager);
+        Long directTwin = movement(s, toaster, -20, 60, "now() + interval '3 minutes 2 seconds'");
+        jdbc.update("insert into " + s + "audit_logs (actor_id, actor_name, action, entity_type, entity_id, details, created_datetime)"
+                + " values (?, 'Other Staff', 'stock.adjust', 'Product', ?, 'Toaster -20 (now 60): Dropped',"
+                + " now() + interval '3 minutes 2 seconds')", other, toaster);
+        // Enough old purchases for several pages of the supplier key backfill
+        jdbc.update("insert into " + s + "buying (supplier_name, purchase_date, total_amount, status, created_datetime, updated_datetime)"
+                + " select 'Bulk ' || g, current_date, 1, 'RECEIVED', now(), now() from generate_series(1, 1234) g");
+        // An adjustment the system made leaves no trace and keeps no author
+        Long untraced = movement(s, product, -1, 75, "now() + interval '2 minutes'");
+        try {
+            Flyway.configure().dataSource(jdbc.getDataSource()).schemas("backfill").load().migrate();
+
+            assertThat(column(s + "buying", "created_by", received)).isEqualTo(String.valueOf(staff));
+            assertThat(column(s + "buying", "created_by", waiting)).isEqualTo(String.valueOf(staff));
+            String key = com.araskos.ecommerce.approval.ApprovalWindow.supplierKey("Acme Ltd");
+            assertThat(column(s + "buying", "supplier_key", received)).isEqualTo(key);
+            assertThat(column(s + "buying", "supplier_key", waiting)).isEqualTo(key);
+            assertThat(jdbc.queryForObject("select count(*) from " + s + "buying where supplier_key is null", Long.class)).isZero();
+            assertThat(column(s + "buying", "supplier_key", jdbc.queryForObject("select max(id) from " + s + "buying", Long.class)))
+                    .isEqualTo(com.araskos.ecommerce.approval.ApprovalWindow.supplierKey("Bulk 1234"));
+            assertThat(column(s + "stock_movements", "created_by", direct)).isEqualTo(String.valueOf(staff));
+            assertThat(column(s + "stock_movements", "created_by", approved)).isEqualTo(String.valueOf(staff));
+            assertThat(column(s + "stock_movements", "created_by", untraced)).isNull();
+            // Two movements fit the approved request: it is not used, each falls back to its own audit entry
+            assertThat(column(s + "stock_movements", "created_by", directTwin)).isEqualTo(String.valueOf(other));
+            assertThat(column(s + "stock_movements", "created_by", approvedTwin)).isNull();
+        } finally {
+            jdbc.execute("drop schema backfill cascade");
+        }
+    }
+
+    private Long purchase(String schema, String supplier, String status) {
+        return jdbc.queryForObject("insert into " + schema + "buying (supplier_name, purchase_date, total_amount, status,"
+                + " created_datetime, updated_datetime) values (?, current_date, 2000, ?, now(), now()) returning id", Long.class, supplier, status);
+    }
+
+    private Long movement(String schema, Long product, int change, int after, String at) {
+        return jdbc.queryForObject("insert into " + schema + "stock_movements (product_id, type, quantity_change, quantity_after,"
+                + " created_datetime) values (?, 'ADJUSTMENT', ?, ?, " + at + ") returning id", Long.class, product, change, after);
+    }
+
+    private String column(String table, String column, Long id) {
+        return jdbc.queryForObject("select " + column + "::text from " + table + " where id = ?", String.class, id);
+    }
+
+    private com.araskos.ecommerce.purchase.dto.PurchaseResponse purchase(String supplier, long product) {
+        return purchaseService.create(new com.araskos.ecommerce.purchase.dto.PurchaseRequest(supplier, null, null, null,
+                List.of(new com.araskos.ecommerce.purchase.dto.PurchaseRequest.Item(product, 5, new java.math.BigDecimal("300.00")))));
+    }
+
+    private static <T> T as(Long userId, java.util.function.Supplier<T> work) {
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test").header("alg", "none")
+                .subject(String.valueOf(userId)).claim("name", "Warehouse").build();
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt,
+                        Role.WAREHOUSE.permissions().stream().map(p -> new org.springframework.security.core.authority.SimpleGrantedAuthority(p.name())).toList()));
+        try {
+            return work.get();
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
     }
 
     private String explain(String sql) {

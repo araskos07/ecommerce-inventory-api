@@ -14,5 +14,6 @@ replaces the old one and says so.
 | [0006](0006-client-address-and-proxy-trust.md) | Client address and proxy trust | accepted |
 | [0007](0007-provider-agnostic-assistant.md) | Provider-agnostic, read-only assistant | accepted |
 | [0008](0008-bounded-retry-for-stock-conflicts.md) | Bounded retry for stock conflicts in create and adjust commands | accepted |
+| [0009](0009-cumulative-approval-thresholds.md) | Cumulative approval thresholds over a rolling 24 hours | accepted |
 
 The [threat model](../threat-model.md) lists the risks these decisions address and the ones that remain.

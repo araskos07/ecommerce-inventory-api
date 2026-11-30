@@ -23,4 +23,13 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                                or p.sku ilike concat('%', :search, '%') escape '\\')
             """)
     Page<StockMovement> search(@Param("productId") Long productId, @Param("search") String search, Pageable pageable);
+
+    /** Units one person added or removed by manual adjustment of one product since a moment, up and down added up. */
+    @Query("""
+            select coalesce(sum(abs(m.quantityChange)), 0) from StockMovement m
+            where m.product.id = :productId and m.createdById = :userId
+              and m.type = com.araskos.ecommerce.stock.MovementType.ADJUSTMENT and m.createdAt >= :since
+            """)
+    long adjustedUnits(@Param("productId") Long productId, @Param("userId") Long userId,
+                       @Param("since") java.time.LocalDateTime since);
 }

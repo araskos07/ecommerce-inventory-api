@@ -46,7 +46,7 @@ public class ApprovalDecisionService {
         switch (request.getType()) {
             case PURCHASE -> purchaseService.receive(request.getTargetId());
             case STOCK_ADJUSTMENT -> stockService.applyAdjustment(request.getTargetId(), request.getQuantity(),
-                    "%s (approved request #%d)".formatted(request.getReason(), request.getId()));
+                    "%s (approved request #%d)".formatted(request.getReason(), request.getId()), request.getRequestedById());
             case ORDER_CANCEL -> orderService.cancel(request.getTargetId());
         }
         decide(request, ApprovalStatus.APPROVED, note);

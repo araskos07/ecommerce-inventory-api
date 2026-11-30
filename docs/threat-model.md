@@ -125,7 +125,7 @@ service, E elevation of privilege), the controls in place and what remains.
 |---|---|---|---|
 | E | Lower role reaching owner functions | Fixed role-permission table ([`user/Role.java`](../src/main/java/com/araskos/ecommerce/user/Role.java)); `@PreAuthorize` on every endpoint; role re-read from the database on each request; only the owner manages staff ([`staff/StaffController.java`](../src/main/java/com/araskos/ecommerce/staff/StaffController.java)); customer endpoints force the `CUSTOMER` role ([`user/UserService.java`](../src/main/java/com/araskos/ecommerce/user/UserService.java)) | — |
 | E | Approving one's own request | Four-eyes check by user id at decision time; one decision per request through the row version ([`approval/ApprovalDecisionService.java`](../src/main/java/com/araskos/ecommerce/approval/ApprovalDecisionService.java)) | An owner creating a second account for the same person is outside what the system can see |
-| T | Staying under the approval thresholds | Thresholds on purchase value, purchase quantity per product (lines for one product are added up) and stock adjustment size; cancellations by non-managers need approval ([`settings/ApprovalRules.java`](../src/main/java/com/araskos/ecommerce/settings/ApprovalRules.java), [`purchase/PurchaseService.java`](../src/main/java/com/araskos/ecommerce/purchase/PurchaseService.java), [`stock/StockService.java`](../src/main/java/com/araskos/ecommerce/stock/StockService.java)) | Thresholds apply per action, not cumulatively: many actions just below the limit are each allowed (open item) |
+| T | Staying under the approval thresholds | Thresholds on purchase value, purchase quantity per product (lines for one product are added up) and stock adjustment size; cancellations by non-managers need approval ([`settings/ApprovalRules.java`](../src/main/java/com/araskos/ecommerce/settings/ApprovalRules.java), [`purchase/PurchaseService.java`](../src/main/java/com/araskos/ecommerce/purchase/PurchaseService.java), [`stock/StockService.java`](../src/main/java/com/araskos/ecommerce/stock/StockService.java)); by default each person's adjustments of one product and purchases from one supplier in the last 24 hours, waiting requests included, are added to the new action, under a per-person lock ([ADR 0009](adr/0009-cumulative-approval-thresholds.md)) | Supplier names that differ in words, not only in case, spacing, punctuation or look-alike letters, are separate suppliers; the owner can switch the 24-hour totals off |
 | T | Approved action differing from the request | Purchases and orders have no update endpoint; the adjustment quantity is stored on the request and applied from it | Thresholds are read at request time; changing the rules later does not re-evaluate pending requests |
 | T | Owner and manager actions | Audited; managers and owners act without approval by design | No second pair of eyes for manager or owner actions above a higher limit |
 | R | Denying an action | Audit row for every business change, with actor id, name and current role; sign-in attempts with address and device | See boundary 2 for database-level tampering |
@@ -137,9 +137,10 @@ service, E elevation of privilege), the controls in place and what remains.
 
 ## Residual risks and open items
 
-1. **Cumulative approval thresholds.** Limits apply per action. Repeated actions just below a threshold
-   are each allowed and only visible in the audit log. A rolling limit per user and product (or per
-   supplier and day) needs a business decision on the window and grouping.
+1. **Cumulative approval thresholds (resolved).** Limits now also apply to one person's rolling 24-hour
+   totals per product (adjustments) and per supplier (purchases), with waiting requests counted and a lock
+   against parallel splits ([ADR 0009](adr/0009-cumulative-approval-thresholds.md)). Kept here so the
+   numbering of the other items stays stable.
 2. **Proxy range verification on the host.** The trusted proxy list defaults to all private networks.
    The platform's real proxy range must be verified on a staging service and `INTERNAL_PROXIES` narrowed to
    it, following [ADR 0006](adr/0006-client-address-and-proxy-trust.md).

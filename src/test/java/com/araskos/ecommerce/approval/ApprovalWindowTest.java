@@ -35,4 +35,10 @@ class ApprovalWindowTest {
         assertThat(ApprovalWindow.supplierKey("Straße Logistik")).isEqualTo(ApprovalWindow.supplierKey("STRASSE LOGISTIK"));
         assertThat(ApprovalWindow.supplierKey("ΟΔΟΣ")).isEqualTo(ApprovalWindow.supplierKey("οδοσ"));
     }
+
+    @Test
+    void punctuationOnlyNamesAreNormalisedToo() {
+        assertThat(ApprovalWindow.supplierKey("...")).isEqualTo(ApprovalWindow.supplierKey("．．．"))
+                .isEqualTo(ApprovalWindow.supplierKey(" .	. . ")).isNotEqualTo(ApprovalWindow.supplierKey("!!!"));
+    }
 }

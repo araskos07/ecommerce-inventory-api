@@ -81,8 +81,10 @@ public class ApprovalWindow {
      */
     public static String supplierKey(String supplierName) {
         String grouped = groupedName(supplierName);
-        // A name of only punctuation still gets a key of its own
-        String text = grouped.isEmpty() ? supplierName.strip().toLowerCase(Locale.ROOT) : grouped;
+        // A name of only punctuation still gets a key of its own, normalised and folded the same way
+        String text = grouped.isEmpty()
+                ? fold(Normalizer.normalize(supplierName, Normalizer.Form.NFKC)).replaceAll("(?U)\\s+", "")
+                : grouped;
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {

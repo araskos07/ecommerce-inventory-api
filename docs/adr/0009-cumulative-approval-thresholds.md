@@ -20,8 +20,11 @@ page.
   - stock adjustments by the same person on the same product: units up and down are added as absolute
     values, so +15 and -15 are 30 units, not 0;
   - purchases by the same person from the same supplier: the money total, and the units per product (the
-    existing per-product rule, now across invoices). Supplier names are grouped without whitespace and in
-    lower case (`Locale.ROOT`), so "Acme Ltd" and " ACME  ltd" are one supplier
+    existing per-product rule, now across invoices). Supplier names are grouped after NFKC normalisation,
+    with Cyrillic and Greek look-alikes replaced by their Latin twins, lower case (`Locale.ROOT`, Greek final
+    sigma folded to σ) and only letters and digits kept, so "Acme Ltd", "ACME  ltd.", full-width "Ａcme Ltd"
+    and "ΟΣ"/"οσ" each are one supplier. The stored key is the SHA-256 of that text in hex, 64 characters for
+    any valid name
     ([`ApprovalWindow.supplierKey`](../../src/main/java/com/araskos/ecommerce/approval/ApprovalWindow.java)).
 - **The window** is the last 24 hours before the new action, measured on the creation time of the rows.
   The 24 hours are subtracted on the instant time line and only then expressed in the server's zone, in
@@ -67,8 +70,8 @@ page.
   total has produced a waiting request, their next adjustment of that product is refused until a manager
   decides.
 - The lock rows stay in the table (one per person and product or supplier); they hold no data.
-- Supplier spellings beyond case and whitespace ("Acme Ltd." against "Acme Ltd") are still different
-  suppliers; managers see the supplier names in the requests and in the audit log.
+- Different words for one supplier ("Acme" against "Acme Trading") and one person using two accounts are
+  still not added up; managers see the supplier names in the requests and in the audit log.
 - [`CumulativeApprovalTests`](../../src/test/java/com/araskos/ecommerce/CumulativeApprovalTests.java) cover
   the splitting attempts, the window edge, the grouping and the switch;
   [`ConcurrencyRegressionTests`](../../src/test/java/com/araskos/ecommerce/ConcurrencyRegressionTests.java)

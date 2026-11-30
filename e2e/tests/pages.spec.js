@@ -2,13 +2,8 @@
 import { test, expect } from '@playwright/test';
 import { OWNER } from '../support/accounts.js';
 import { signIn, trackRequests } from '../support/app.js';
+import { PAGES } from '../support/pages.js';
 
-export const PAGES = [
-  ['dashboard', 'Overview'], ['approvals', 'Approvals'], ['orders', 'Orders'], ['customers', 'Customers'],
-  ['stock', 'Stock'], ['purchases', 'Purchases'], ['products', 'Products'], ['categories', 'Categories'],
-  ['reports', 'Sales report'], ['console', 'Console overview'], ['team', 'Team & roles'], ['rules', 'Approval rules'],
-  ['audit', 'Audit log'], ['security', 'Security'],
-];
 
 test('the owner opens every page without a script error', async ({ page }) => {
   // Signing in starts with a refresh that has no cookie yet; its 401 is expected, so errors count from here on

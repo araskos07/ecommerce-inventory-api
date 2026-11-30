@@ -154,6 +154,8 @@ Controllers → Services (rules, transactions, audit) → Repositories → Postg
                                      ApprovalDecisionService.approve() runs the action later
 ```
 
+Tasarım kararları [docs/adr](docs/adr/README.md) altında, ele aldıkları riskler ise [tehdit modelinde](docs/threat-model.md) kayıtlıdır.
+
 Kod, özelliklere göre düzenlenmiştir:
 
 ```
@@ -316,6 +318,8 @@ WARN  [91be0c44d210] [user -] depotly.access : POST /api/auth/login 401 212ms us
 Aynı bilgileri bir log platformu için JSON olarak yazmak için `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` ayarlayın. `GET /api/health` veritabanına ulaşılıp ulaşılamadığını bildirir; sahibin Güvenlik sayfası da giriş etkinliğini doğrudan uygulamanın içinde gösterir.
 
 ## Testler
+
+CI, `./mvnw verify` çalıştırır, JaCoCo HTML kapsam raporunu ve CycloneDX SBOM dosyasını (`target/bom.json`) yayımlar; OSV ile bağımlılıkları, Trivy ile Docker imajını yüksek/kritik güvenlik açıklarına karşı denetler (Trivy henüz düzeltilmemiş açıkları yok sayar). Satır kapsamı alt sınırı, başlangıç ölçümü yapılana kadar geçici olarak `-Dcoverage.minimum=0.0` değerindedir. Kaynak kodu değiştiren pull requestlerde bilgilendirme amaçlı ZAP taraması; her gece stok, onay, kimlik doğrulama ve sipariş paketleri için CI sürecini engellemeyen mutasyon testleri çalışır (`./mvnw -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage`). `v` ile başlayan etiketler, GHCR imajı ve SBOM ekli GitHub Release yayımlar.
 
 ```bash
 ./mvnw test

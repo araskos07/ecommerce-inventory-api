@@ -154,6 +154,8 @@ Controllers → Services (rules, transactions, audit) → Repositories → Postg
                                      ApprovalDecisionService.approve() runs the action later
 ```
 
+Design decisions are recorded in [docs/adr](docs/adr/README.md), and the risks they address in the [threat model](docs/threat-model.md).
+
 The code is organised by feature:
 
 ```
@@ -316,6 +318,8 @@ WARN  [91be0c44d210] [user -] depotly.access : POST /api/auth/login 401 212ms us
 Set `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` to write the same information as JSON for a log platform. `GET /api/health` reports whether the database is reachable, and the owner's Security page shows sign-in activity in the app itself.
 
 ## Tests
+
+CI runs `./mvnw verify`, publishes the JaCoCo HTML coverage report and CycloneDX SBOM (`target/bom.json`), and checks dependencies with OSV and the Docker image with Trivy for high/critical vulnerabilities (Trivy ignores unfixed issues). The line coverage minimum is a placeholder (`-Dcoverage.minimum=0.0`) until a baseline is measured. Source pull requests also receive an advisory ZAP baseline scan; nightly mutation testing covers stock, approval, auth and order (`./mvnw -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage`) without blocking CI. Tags beginning with `v` publish a GHCR image and a GitHub Release with the SBOM.
 
 ```bash
 ./mvnw test

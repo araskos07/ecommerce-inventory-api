@@ -55,6 +55,10 @@ class DemoTeamSeeder {
     private final TransactionTemplate transactionTemplate;
 
     void ensureTeam() {
+        com.araskos.ecommerce.security.Actor.runAsSystem(this::seedTeam);
+    }
+
+    private void seedTeam() {
         User owner = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull("admin@ecommerce.local").orElse(null);
         User manager = staff("Karolina", "Wrona", MANAGER_EMAIL, "Manager123!", Role.MANAGER);
         User warehouse = staff("Bartek", "Lis", "warehouse@ecommerce.local", "Warehouse123!", Role.WAREHOUSE);
@@ -155,13 +159,16 @@ class DemoTeamSeeder {
         Jwt jwt = Jwt.withTokenValue("demo-seed").header("alg", "none").subject(String.valueOf(user.getId()))
                 .claim("name", user.getFullName()).claim("roles", List.of(user.getRole().name()))
                 .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
-        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt, authorities));
+        var previous = SecurityContextHolder.getContext();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new JwtAuthenticationToken(jwt, authorities));
+        SecurityContextHolder.setContext(context);
         try {
             work.run();
         } catch (RuntimeException ex) {
             log.debug("Skipped demo team step: {}", ex.getMessage());
         } finally {
-            SecurityContextHolder.clearContext();
+            SecurityContextHolder.setContext(previous);
         }
     }
 

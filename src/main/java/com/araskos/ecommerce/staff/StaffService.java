@@ -11,7 +11,6 @@ import com.araskos.ecommerce.user.dto.CreateUserRequest;
 import com.araskos.ecommerce.user.dto.UserResponse;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,11 +27,11 @@ public class StaffService {
 
     private final UserRepository userRepository;
     private final UserService userService;
-    private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final com.araskos.ecommerce.config.DemoGuard demoGuard;
     private final com.araskos.ecommerce.session.SessionService sessionService;
     private final com.araskos.ecommerce.auth.twofactor.TwoFactorService twoFactorService;
+    private final com.araskos.ecommerce.auth.reset.PasswordResetService passwordResets;
 
     @Transactional(readOnly = true)
     public List<UserResponse> getAll() {
@@ -89,20 +88,20 @@ public class StaffService {
         auditService.record("staff.deactivate", "User", id, "Deactivated " + user.getFullName());
     }
 
+    /**
+     * A single-use link, valid for an hour, with which the staff member sets a new password themselves. The owner
+     * hands it over; nobody but that person ever knows the new password. Using it ends all their sessions.
+     */
     @Transactional
-    public void resetPassword(Long id, String password) {
+    public com.araskos.ecommerce.auth.reset.PasswordResetService.Link createResetLink(Long id) {
         User user = findStaff(id);
         if (Objects.equals(user.getId(), Actor.id())) {
             throw new BusinessException("Use the change my password flow (/api/auth/password) with your current password to change your own password");
         }
         demoGuard.protect(user);
-        com.araskos.ecommerce.auth.PasswordPolicy.check(password, user.getEmail());
-        user.setPasswordHash(passwordEncoder.encode(password));
-        // Write the account before ending the sessions, so no sign-in with the old password outlives the reset.
-        // A reset password means the old one may be known to someone else: sign out every device
-        userRepository.saveAndFlush(user);
-        sessionService.endAll(user.getId(), "PASSWORD_RESET");
-        auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
+        var link = passwordResets.issue(user, Actor.id());
+        auditService.record("staff.password-link", "User", id, "Created a password reset link for " + user.getFullName());
+        return link;
     }
 
     /**
@@ -162,8 +161,5 @@ public class StaffService {
     }
 
     public record RoleRequest(@NotNull Role role) {
-    }
-
-    public record PasswordRequest(@NotBlank @Size(min = 8, max = 72, message = "Password must be 8-72 characters") String password) {
     }
 }

@@ -153,7 +153,10 @@ class ApiIntegrationTests {
         String email = "reset-" + UUID.randomUUID() + "@test.local";
         long userId = userService.create(new CreateUserRequest("Reset", "Me", email, null, "Secret123!", Role.SALES)).id();
         String token = login(email, "Secret123!");
-        call(owner, put("/api/staff/" + userId + "/password", "{\"password\":\"Fresh-Start-42\"}")).andExpect(status().isNoContent());
+        String link = JsonPath.read(call(owner, post("/api/staff/" + userId + "/password-reset-link", "{}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.token");
+        mvc.perform(post("/api/auth/password-reset", "{\"token\":\"" + link + "\",\"password\":\"Fresh-Start-42\"}"))
+                .andExpect(status().isNoContent());
         call(token, get("/api/auth/me")).andExpect(status().isUnauthorized());
         login(email, "Fresh-Start-42");
     }

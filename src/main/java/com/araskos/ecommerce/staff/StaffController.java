@@ -49,11 +49,13 @@ public class StaffController {
         return staffService.changeRole(id, request.role());
     }
 
-    @io.swagger.v3.oas.annotations.Operation(summary = "Reset a staff password")
-    @PutMapping("/{id}/password")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resetPassword(@PathVariable Long id, @Valid @RequestBody StaffService.PasswordRequest request) {
-        staffService.resetPassword(id, request.password());
+    @io.swagger.v3.oas.annotations.Operation(summary = "Create a password reset link for a staff member",
+            description = "Single use, valid for one hour. The token is shown only in this answer; the link is "
+                    + "<site>/#/reset/<token>. Using it sets a new password and ends all their sessions.")
+    @PostMapping("/{id}/password-reset-link")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.araskos.ecommerce.auth.reset.PasswordResetService.Link createResetLink(@PathVariable Long id) {
+        return staffService.createResetLink(id);
     }
 
     @io.swagger.v3.oas.annotations.Operation(summary = "List staff with two-step sign-in")

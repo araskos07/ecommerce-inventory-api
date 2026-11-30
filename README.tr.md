@@ -138,7 +138,7 @@ Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alın
 | Veritabanı | PostgreSQL, Flyway migration'ları, Hibernate |
 | Güvenlik | Spring Security OAuth2 Resource Server (JWT), metot güvenliği, BCrypt |
 | API belgeleri | springdoc-openapi (Swagger UI) |
-| Ön yüz | Spring Boot tarafından sunulan, bağımlılıksız HTML, CSS ve JavaScript (derleme adımı yok) |
+| Ön yüz | Spring Boot tarafından sunulan, bağımlılıksız HTML, CSS ve yerel ES modülleri (derleme adımı yok) |
 | Test | JUnit 5, Mockito, AssertJ, H2 üzerinde MockMvc entegrasyon testleri |
 | Teslimat | Docker çok aşamalı derleme, Docker Compose, GitHub Actions CI |
 
@@ -369,6 +369,31 @@ CI, `./mvnw verify` çalıştırır, JaCoCo HTML kapsam raporunu ve CycloneDX SB
 - Gerçek HTTP katmanı, güvenlik filtreleri ve veritabanı üzerinden **entegrasyon testleri**: her rolün nelere erişebildiği, müşterilerin giriş yapamaması, büyük bir düzeltmenin onay beklemesi ve onaylanınca uygulanması, pahalı bir satın almanın bekletilmesi, reddedilmesi ve onaylanması, satış personelinin iptallerinin onay gerektirmesi ama müdürlerin doğrudan iptal edebilmesi, bildirimlerin talep edene ulaşması, aramanın rollere uyması, kendi şifreni değiştirme, son sahip koruması, rol değişikliklerinin ve devre dışı bırakmanın bir sonraki istekte etkili olması, bir iptal beklerken gönderimin engellenmesi, müşteri sipariş istatistikleri, herkese açık sağlık denetimi, giriş kısıtlayıcısı, tek bir cihazda ya da tüm cihazlarda oturumları sonlandırma, giriş geçmişi, şifre politikası, güvenlik başlıkları ve doğrulama hataları (aşağıdaki PostgreSQL testi dahil toplam 33 test)
 
 Testlerin çoğu bellek içi bir H2 veritabanı kullanır, bu yüzden her yerde saniyeler içinde çalışır. `PostgresIntegrationTests`, **Testcontainers** ile Docker'da gerçek bir PostgreSQL 17 başlatır, tüm Flyway migration'larını çalıştırır, Hibernate'in her entity'yi ortaya çıkan şemaya karşı doğrulamasını sağlar ve tüm demo mağazayı servisler üzerinden yükler; böylece üretim veritabanı yolu da test edilmiş olur. Her push'ta GitHub Actions üzerinde çalışır, Docker olmayan makinelerde atlanır.
+
+Tarayıcı yardımcılarının (CSV hücreleri, asistanın akış ayrıştırıcısı ve Markdown'ı, bellekteki erişim anahtarı ve yenilenmesi) kendi kontrolleri vardır; `./mvnw test` bunları da çalıştırır:
+
+```bash
+node --test src/test/js
+```
+
+Tarayıcı uygulaması `src/main/resources/static` altındadır: `js/app.js` uygulamayı başlatır ve `js/app/` altından her alan için bir modül (API istemcisi ve oturum, yönlendirici, gezinme ve üst çubuk, arama, kısayollar, asistan, ortak bileşenler ve grafikler, giriş), `js/app/pages/` altından da her sayfa için bir modül yükler.
+
+### Tarayıcı testleri
+
+`e2e/` klasöründeki [Playwright](https://playwright.dev) testleri gerçek uygulamayı başsız (headless) bir Chromium'da kullanır: her demo rolü için giriş ve yeni bir sahibin iki adımlı girişi (test, kodları kayıt anahtarından kendisi hesaplar), gönderilen bir sipariş ve onayla iptal edilen bir başkası, onay sınırını aşan bir satın alma, şifre sıfırlama bağlantısıyla sahip konsolu, gizli kalan asistan, betik hatası olmadan açılan her sayfa ve kişi başka sayfaya geçtikten sonra verisi gelen bir sayfa. Her sayfa, yan panel ve iletişim kutusu [axe-core](https://github.com/dequelabs/axe-core) ile denetlenir (ciddi ve kritik bulgular testi düşürür); iletişim kutularının odak davranışı klavyeyle test edilir.
+
+Testler demo yığınına karşı çalışır; ek dosya yalnızca adres başına istek sınırını yükseltir, çünkü bir test koşusu bir insandan dakikada daha fazla istek yapar:
+
+```bash
+docker compose -f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml up --build -d
+cd e2e
+npm ci
+npx playwright install chromium
+npx playwright test            # E2E_BASE_URL, http://localhost:8080 adresinin yerine geçer
+npx playwright show-report     # HTML raporu ve başarısız testlerin izleri (trace)
+```
+
+Testler demo veritabanına sipariş, satın alma ve ekip üyesi ekler; bu yüzden benzersiz adlar kullanır ve aynı yığında tekrar çalıştırılabilir. Yenileme çerezi `__Host-` önekli ve `Secure`'dur; tarayıcılar `http://localhost` adresini güvenli bağlam saydığı için Chromium çerezi kabul eder, demo için TLS gerekmez. CI aynı paketi `e2e` işinde çalıştırır ve başarısız bir koşunun raporunu ve izlerini saklar.
 
 ## Yol haritası
 

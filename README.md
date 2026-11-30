@@ -138,8 +138,8 @@ All screenshots come from a fresh installation with the demo data. Each one link
 | Database | PostgreSQL, Flyway migrations, Hibernate |
 | Security | Spring Security OAuth2 Resource Server (JWT), method security, BCrypt |
 | API docs | springdoc-openapi (Swagger UI) |
-| Front end | Dependency-free HTML, CSS and JavaScript served by Spring Boot (no build step) |
-| Testing | JUnit 5, Mockito, AssertJ, MockMvc integration tests on H2 |
+| Front end | Dependency-free HTML, CSS and native ES modules served by Spring Boot (no build step) |
+| Testing | JUnit 5, Mockito, AssertJ, MockMvc integration tests on H2; Playwright and axe-core in the browser |
 | Delivery | Docker multi-stage build, Docker Compose, GitHub Actions CI |
 
 ## Architecture
@@ -188,6 +188,11 @@ src/main/java/com/araskos/ecommerce
 ├── common      # base entity (timestamps, soft delete), paging, errors
 └── config      # OpenAPI, web config, demo data
 ```
+
+The browser app lives in `src/main/resources/static`: `js/app.js` starts it and imports one module per area from
+`js/app/` (API client and session, router, navigation and header, search, shortcuts, assistant, shared widgets and
+charts, sign-in) and one per page from `js/app/pages/`. Pure helpers sit in `js/app/helpers.js`, so they can be
+tested with Node.js outside a browser.
 
 ### Data model
 
@@ -369,6 +374,29 @@ CI runs `./mvnw verify`, publishes the JaCoCo HTML coverage report and CycloneDX
 - **Integration tests** through the real HTTP layer, security filters and database: what each role can reach, customers being unable to sign in, a large correction waiting for approval and being applied on approval, an expensive purchase being held, rejected and approved, sales cancellations needing approval while managers cancel directly, notifications reaching the requester, search respecting roles, changing your own password, the last-owner guard, role changes and deactivation taking effect on the next request, shipping being blocked while a cancellation waits, customer order statistics, the public health check, the sign-in throttle, ending sessions on one or every device, the sign-in history, the password policy, security headers, and validation errors (33 tests in total, including the PostgreSQL test below)
 
 Most tests use an in-memory H2 database, so they run anywhere in seconds. `PostgresIntegrationTests` starts a real PostgreSQL 17 in Docker with **Testcontainers**, runs every Flyway migration, lets Hibernate validate each entity against the resulting schema and loads the full demo shop through the services, so the production database path is tested too. It runs on GitHub Actions on every push and is skipped on machines without Docker.
+
+The browser helpers (CSV cells, the assistant's stream parser and Markdown, the in-memory token and its renewal) have their own checks, which `./mvnw test` runs too:
+
+```bash
+node --test src/test/js
+```
+
+### Browser tests
+
+`e2e/` holds [Playwright](https://playwright.dev) tests that drive the real app in a headless Chromium: sign-in for every demo role and the two-step sign-in of a new owner (the test computes the codes from the enrolment key), an order shipped and another one cancelled through an approval, a purchase above the approval limit, the owner console with a password reset link, the hidden assistant, every page without script errors, and a page whose data arrives after the person has moved on. Each page, side panel and dialog is checked with [axe-core](https://github.com/dequelabs/axe-core) (serious and critical findings fail), and the focus handling of dialogs is tested with the keyboard.
+
+They run against the demo stack; the extra file only raises the per-address request limit, because a test run makes more calls a minute than a person:
+
+```bash
+docker compose -f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml up --build -d
+cd e2e
+npm ci
+npx playwright install chromium
+npx playwright test            # E2E_BASE_URL overrides http://localhost:8080
+npx playwright show-report     # the HTML report, with traces of failed tests
+```
+
+The tests add orders, purchases and team members to the demo database, so they create unique names and can run again on the same stack. The refresh cookie is `__Host-` and `Secure`; Chromium accepts it on `http://localhost`, which browsers treat as a secure context, so the demo needs no TLS. CI runs the same suite in the `e2e` job and keeps the report and traces of a failed run.
 
 ## Roadmap
 

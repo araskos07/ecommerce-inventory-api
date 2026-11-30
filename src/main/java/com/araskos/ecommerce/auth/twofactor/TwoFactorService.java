@@ -41,6 +41,9 @@ public class TwoFactorService {
     private final AuditService auditService;
     private Clock clock = Clock.systemUTC();
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     public TwoFactorService(TwoFactorSecretRepository secrets, RecoveryCodeRepository codes, SecretCipher cipher,
                             TwoFactorProperties properties, DemoGuard demoGuard, AuditService auditService) {
         this.secrets = secrets;
@@ -122,8 +125,14 @@ public class TwoFactorService {
             row.setUserId(user.getId());
             row.setSecretCipher(sealed);
             row.setCreatedAt(now);
-            // A parallel first setup makes this insert fail on the primary key instead of overwriting anything
-            secrets.saveAndFlush(row);
+            // Always an INSERT, never a merge: if another setup created the row meanwhile (and perhaps confirmed it),
+            // the primary key refuses this one instead of it being written over that row
+            try {
+                entityManager.persist(row);
+                entityManager.flush();
+            } catch (jakarta.persistence.PersistenceException | org.springframework.dao.DataIntegrityViolationException e) {
+                throw new BusinessException("Two-step sign-in was set up at the same time. Reload and try again.");
+            }
         }
         String uri = Totp.uri(properties.issuer(), user.getEmail(), secret);
         return new Pending(new Setup(Totp.base32(secret), uri, QrCodes.svgDataUri(uri)), fingerprint(sealed));

@@ -13,6 +13,7 @@ import java.util.Map;
  * Health check for the hosting platform and uptime monitors: "UP" when the app can reach its database.
  * Public on purpose and reveals nothing but the status.
  */
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Health")
 @RestController
 public class HealthController {
 
@@ -22,6 +23,7 @@ public class HealthController {
         this.dataSource = dataSource;
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Check service and database health")
     @GetMapping("/api/health")
     public ResponseEntity<Map<String, String>> health() {
         try (Connection connection = dataSource.getConnection()) {

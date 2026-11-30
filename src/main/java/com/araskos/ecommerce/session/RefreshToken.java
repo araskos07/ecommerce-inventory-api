@@ -30,4 +30,12 @@ public class RefreshToken {
 
     @Column(name = "used_datetime")
     private LocalDateTime usedAt;
+
+    /** The token that replaced this one. */
+    @Column(name = "successor_hash", length = 64)
+    private String successorHash;
+
+    /** When this replaced token was accepted once more for a tab that refreshed at the same moment. */
+    @Column(name = "grace_used_datetime")
+    private LocalDateTime graceUsedAt;
 }

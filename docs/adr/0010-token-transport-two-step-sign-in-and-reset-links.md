@@ -34,8 +34,14 @@ description was public everywhere.
 - **Transparent renewal**: every API call, file download and the assistant's streamed answer go through one
   wrapper (`authorizedFetch`). A 401 triggers one refresh, shared by all requests waiting at that moment, and the
   request is sent again; only a failed refresh shows the sign-in page.
-- **Several tabs** share one cookie. Refreshes are serialised across tabs with the Web Locks API
-  (`navigator.locks`), so no tab presents a token another tab has just used up.
+- **Several tabs** share one cookie. Where the browser has the Web Locks API (`navigator.locks`), refreshes
+  are serialised across tabs. Without it (older browsers, or a page that is not a secure context), two tabs can
+  send the same cookie at the same moment, so the server gives the token that was just replaced one second
+  chance: within 10 seconds of its use, only once, and only while the token that replaced it is still unused.
+  The late tab gets an access token and no new cookie, because the browser already holds the newest one from the
+  answer to the first tab. Any other repeat of a used token is reuse and ends the session. The stored row records
+  the successor of each used token and when its second chance was taken (V13); the race is tested with a fixed
+  interleaving (`SessionRaceTests`).
 - **Sign-out** (`POST /api/auth/session/logout`) ends the cookie's session and clears the cookie; the bearer
   `POST /api/auth/logout` also clears it.
 
@@ -125,8 +131,12 @@ of that person and is audited; used, replaced and expired links and links of dea
   endpoint and changes the API for non-browser clients.
 - **Refresh without rotation, or rotation without remembering used tokens**: a stolen refresh token would stay
   valid for the whole session, or its reuse would go unnoticed.
-- **A grace period for reused refresh tokens** to absorb parallel tabs: weakens detection; serialising refreshes
-  in the browser solves the same problem.
+- **Only serialising refreshes in the browser**: not every browser or deployment has the Web Locks API, and a
+  missing lock would turn two simultaneous tabs into a false theft alarm. A longer or repeatable grace period was
+  rejected too: a copied token that arrives within the 10 seconds gets one access token (15 minutes) but never a
+  refresh token, and only while the real browser has not refreshed again.
+- **A leader tab through BroadcastChannel or a storage flag**: works without Web Locks, but adds election and
+  failover logic in every tab; the server-side second chance covers the same race in one place.
 - **Email-based password reset**: there is no mail delivery, and the owner handing over a link keeps the step
   inside the shop's own process.
 - **WebAuthn passkeys**: stronger against phishing, but more moving parts; TOTP works with any authenticator app

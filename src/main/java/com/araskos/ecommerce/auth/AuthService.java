@@ -198,17 +198,26 @@ public class AuthService {
 
     /**
      * Renews a session with its refresh token: a new access token and the next refresh token, or null when the
-     * token is unknown, already used (the session is then ended) or its session or account has ended.
+     * token is unknown, already used (the session is then ended) or its session or account has ended. A token that
+     * was replaced a moment ago by another tab gives an access token without a new refresh token.
      */
     public SignIn refresh(String refreshToken) {
-        if (refreshTokens.rotate(refreshToken) instanceof com.araskos.ecommerce.session.RefreshTokenService.Rotated rotated) {
-            User user = rotated.user();
-            java.time.Instant sessionEnd = rotated.session().getExpiresAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
-            JwtService.IssuedToken token = jwtService.issue(user, rotated.session().getId(), sessionEnd);
-            return new SignIn(AuthResponse.signedIn(token.value(), token.expiresAt(), UserResponse.from(user),
-                    user.getRole().permissions(), apiDocs), rotated.token(), sessionEnd);
+        var rotation = refreshTokens.rotate(refreshToken);
+        if (rotation instanceof com.araskos.ecommerce.session.RefreshTokenService.Rotated rotated) {
+            return renewed(rotated.session(), rotated.user(), rotated.token());
+        }
+        if (rotation instanceof com.araskos.ecommerce.session.RefreshTokenService.Grace grace) {
+            // A tab that refreshed at the same moment as another: the browser already has the newest cookie
+            return renewed(grace.session(), grace.user(), null);
         }
         return null;
+    }
+
+    private SignIn renewed(UserSession session, User user, String nextRefreshToken) {
+        java.time.Instant sessionEnd = session.getExpiresAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
+        JwtService.IssuedToken token = jwtService.issue(user, session.getId(), sessionEnd);
+        return new SignIn(AuthResponse.signedIn(token.value(), token.expiresAt(), UserResponse.from(user),
+                user.getRole().permissions(), apiDocs), nextRefreshToken, sessionEnd);
     }
 
     /** Signing out with the refresh cookie ends its session, whether the token was the newest one or not. */

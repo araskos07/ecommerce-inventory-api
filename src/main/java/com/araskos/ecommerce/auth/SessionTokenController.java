@@ -42,8 +42,11 @@ public class SessionTokenController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                     .header(HttpHeaders.SET_COOKIE, refreshCookie.cleared()).body(problem);
         }
-        return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, refreshCookie.header(renewed.refreshToken(), renewed.sessionExpiresAt()))
-                .body(renewed.body());
+        var ok = ResponseEntity.ok();
+        if (renewed.refreshToken() != null) {
+            ok.header(HttpHeaders.SET_COOKIE, refreshCookie.header(renewed.refreshToken(), renewed.sessionExpiresAt()));
+        }
+        return ok.body(renewed.body());
     }
 
     @Operation(summary = "Sign out with the refresh cookie",

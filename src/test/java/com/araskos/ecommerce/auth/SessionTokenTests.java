@@ -3,6 +3,7 @@ package com.araskos.ecommerce.auth;
 import com.araskos.ecommerce.audit.AuditLogRepository;
 import com.araskos.ecommerce.security.JwtService;
 import com.araskos.ecommerce.session.SessionService;
+import com.araskos.ecommerce.session.RefreshToken;
 import com.araskos.ecommerce.session.UserSessionRepository;
 import com.araskos.ecommerce.user.Role;
 import com.araskos.ecommerce.user.UserService;
@@ -43,6 +44,7 @@ class SessionTokenTests {
     @Autowired private WebApplicationContext context;
     @Autowired private UserService userService;
     @Autowired private UserSessionRepository sessions;
+    @Autowired private com.araskos.ecommerce.session.RefreshTokenRepository refreshTokens;
     @Autowired private SessionService sessionService;
     @Autowired private AuditLogRepository auditLogs;
     @Autowired private JwtService jwtService;
@@ -110,11 +112,13 @@ class SessionTokenTests {
         String access = JsonPath.read(login.getResponse().getContentAsString(), "$.token");
         String first = refreshCookie(login);
         String second = refreshCookie(mvc.perform(refresh(first)).andExpect(status().isOk()).andReturn());
+        String third = refreshCookie(mvc.perform(refresh(second)).andExpect(status().isOk()).andReturn());
 
+        // The first token was replaced two refreshes ago: it can only be a copy
         MvcResult reused = mvc.perform(refresh(first)).andExpect(status().isUnauthorized()).andReturn();
         assertThat(setCookie(reused)).contains("Max-Age=0");
         // Everything of that session stops: the newest refresh token and the access tokens
-        mvc.perform(refresh(second)).andExpect(status().isUnauthorized());
+        mvc.perform(refresh(third)).andExpect(status().isUnauthorized());
         me(access).andExpect(status().isUnauthorized());
         String sessionId = jwtDecoder.decode(access).getId();
         assertThat(sessions.findById(sessionId).orElseThrow().getRevokedReason()).isEqualTo("REFRESH_TOKEN_REUSED");
@@ -122,6 +126,41 @@ class SessionTokenTests {
             assertThat(log.getAction()).isEqualTo("auth.refresh.reuse");
             assertThat(log.getActorName()).isEqualTo("Token Tester");
         });
+    }
+
+    @Test
+    void aTokenReplacedAMomentAgoIsAcceptedOnceWithoutANewCookie() throws Exception {
+        MvcResult login = login(staff());
+        String access = JsonPath.read(login.getResponse().getContentAsString(), "$.token");
+        String first = refreshCookie(login);
+        refreshCookie(mvc.perform(refresh(first)).andExpect(status().isOk()).andReturn());
+        // A second tab that sent the same cookie at the same moment: an access token, and the browser keeps
+        // the newest cookie from the first answer
+        MvcResult late = mvc.perform(refresh(first)).andExpect(status().isOk()).andExpect(jsonPath("$.token").exists()).andReturn();
+        assertThat(late.getResponse().getHeaders("Set-Cookie")).isEmpty();
+        me(JsonPath.read(late.getResponse().getContentAsString(), "$.token")).andExpect(status().isOk());
+        // Only once
+        mvc.perform(refresh(first)).andExpect(status().isUnauthorized());
+        me(access).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void theSecondChanceEndsAfterTenSecondsOrOnceTheNewTokenIsUsed() throws Exception {
+        MvcResult login = login(staff());
+        String first = refreshCookie(login);
+        String second = refreshCookie(mvc.perform(refresh(first)).andExpect(status().isOk()).andReturn());
+        RefreshToken replaced = refreshTokens.findById(com.araskos.ecommerce.security.OpaqueTokens.hash(first)).orElseThrow();
+        replaced.setUsedAt(java.time.LocalDateTime.now().minusSeconds(11));
+        refreshTokens.save(replaced);
+        mvc.perform(refresh(first)).andExpect(status().isUnauthorized());
+        mvc.perform(refresh(second)).andExpect(status().isUnauthorized());
+
+        MvcResult other = login(staff());
+        String a = refreshCookie(other);
+        String b = refreshCookie(mvc.perform(refresh(a)).andExpect(status().isOk()).andReturn());
+        refreshCookie(mvc.perform(refresh(b)).andExpect(status().isOk()).andReturn());
+        // b is in use already, so a is a copy now even within the ten seconds
+        mvc.perform(refresh(a)).andExpect(status().isUnauthorized());
     }
 
     @Test

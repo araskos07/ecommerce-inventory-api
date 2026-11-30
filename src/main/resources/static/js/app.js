@@ -176,7 +176,8 @@
   const SESSION_HEADERS = { 'X-Requested-By': 'depotly' };
   const tokens = createTokenStore();
   // Tabs share one refresh cookie. The lock lets them renew one after another, so no tab presents a token that
-  // another tab has just used up (the server treats that as a stolen token and ends the session).
+  // another tab has just used up. Browsers without the lock API rely on the server, which accepts a token replaced
+  // a moment ago once more (an access token without a new cookie); any other repeat ends the session as stolen.
   const withRefreshLock = (task) => (navigator.locks?.request ? navigator.locks.request('depotly-refresh', task) : task());
   const renewSession = singleFlight(() => withRefreshLock(async () => {
     const res = await fetch('/api/auth/session/refresh', { method: 'POST', headers: SESSION_HEADERS, credentials: 'same-origin' });

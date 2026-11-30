@@ -92,6 +92,40 @@ class SessionRaceTests {
         }
     }
 
+    @Test
+    void twoTabsRefreshingWithTheSameCookieAtOnceKeepTheSessionOpen() throws Exception {
+        String email = "tabs-" + UUID.randomUUID() + "@shop.test";
+        long userId = userService.create(new CreateUserRequest("Two", "Tabs", email, null, "Secret123!", Role.SALES)).id();
+        SignIn signIn = authService.login(new LoginRequest(email, "Secret123!"), new ClientInfo("10.91.0.2", "test"));
+        String sessionId = jwtDecoder.decode(signIn.body().token()).getId();
+
+        CountDownLatch renewed = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        // The first tab's refresh has used the token and made the next one, but not committed yet...
+        Future<RefreshTokenService.Rotation> first = pool.submit(() -> tx.execute(status -> {
+            RefreshTokenService.Rotation rotation = refreshTokens.rotate(signIn.refreshToken());
+            renewed.countDown();
+            await(go);
+            return rotation;
+        }));
+        assertThat(renewed.await(30, TimeUnit.SECONDS)).isTrue();
+        // ...when the second tab, without a lock between tabs, presents the same cookie
+        Future<RefreshTokenService.Rotation> second = pool.submit(() -> refreshTokens.rotate(signIn.refreshToken()));
+        try {
+            second.get(500, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException waitingForTheFirstTab) {
+            // The second refresh waits for the first one's row lock
+        }
+        go.countDown();
+        assertThat(first.get(30, TimeUnit.SECONDS)).isInstanceOf(RefreshTokenService.Rotated.class);
+        // The just-replaced token is accepted once: an access token, no new refresh token, no reuse alarm
+        assertThat(second.get(30, TimeUnit.SECONDS)).isInstanceOf(RefreshTokenService.Grace.class);
+        assertThat(sessionService.isActive(sessionId, userId)).isTrue();
+        // A third presentation is a copy
+        assertThat(refreshTokens.rotate(signIn.refreshToken())).isInstanceOf(RefreshTokenService.Reused.class);
+        assertThat(sessionService.isActive(sessionId, userId)).isFalse();
+    }
+
     private static void await(CountDownLatch latch) {
         try {
             if (!latch.await(30, TimeUnit.SECONDS)) {

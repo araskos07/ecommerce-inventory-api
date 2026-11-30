@@ -17,6 +17,11 @@ import java.util.Optional;
  * Refresh tokens bound to a session row. Each refresh uses up the presented token and hands out the next one.
  * A token presented a second time can only be a copy (the browser always holds the newest one), so the whole
  * session is ended and the event is audited.
+ * <p>
+ * The one exception is two tabs of one browser refreshing at the same moment: both send the same cookie, one wins,
+ * and the other arrives with the token that was just replaced. That token is accepted once more within
+ * {@link #GRACE} while the token that replaced it is unused; the late tab gets an access token but no new
+ * refresh token, because the browser already holds the newest one from the answer to the first tab.
  */
 @Slf4j
 @Service
@@ -24,6 +29,7 @@ import java.util.Optional;
 public class RefreshTokenService {
 
     static final String REUSED = "REFRESH_TOKEN_REUSED";
+    static final java.time.Duration GRACE = java.time.Duration.ofSeconds(10);
 
     private final RefreshTokenRepository tokens;
     private final UserSessionRepository sessions;
@@ -31,7 +37,7 @@ public class RefreshTokenService {
     private final AuditService auditService;
 
     /** The outcome of a refresh. */
-    public sealed interface Rotation permits Rotated, Reused, Invalid {
+    public sealed interface Rotation permits Rotated, Reused, Invalid, Grace {
     }
 
     /** The session lives on; {@code token} is the next refresh token. */
@@ -42,6 +48,10 @@ public class RefreshTokenService {
     public record Reused(String sessionId) implements Rotation {
     }
 
+    /** The just-replaced token of a tab that refreshed at the same moment: an access token, no new refresh token. */
+    public record Grace(UserSession session, User user) implements Rotation {
+    }
+
     /** Unknown token, or the session or account has ended. */
     public record Invalid() implements Rotation {
     }
@@ -49,7 +59,10 @@ public class RefreshTokenService {
     /** A new token for a session that was just started, in the sign-in transaction. */
     @Transactional(propagation = Propagation.MANDATORY)
     public String issue(String sessionId) {
-        String token = OpaqueTokens.newToken();
+        return issue(sessionId, OpaqueTokens.newToken());
+    }
+
+    private String issue(String sessionId, String token) {
         RefreshToken row = new RefreshToken();
         row.setTokenHash(OpaqueTokens.hash(token));
         row.setSessionId(sessionId);
@@ -74,7 +87,11 @@ public class RefreshTokenService {
         }
         String sessionId = row.getSessionId();
         LocalDateTime now = LocalDateTime.now();
-        if (row.getUsedAt() != null || tokens.markUsed(hash, now) == 0) {
+        String next = OpaqueTokens.newToken();
+        if (row.getUsedAt() != null || tokens.markUsed(hash, now, OpaqueTokens.hash(next)) == 0) {
+            if (tokens.useGrace(hash, now, now.minus(GRACE)) == 1) {
+                return graceFor(sessionId, now);
+            }
             endAfterReuse(sessionId, now);
             return new Reused(sessionId);
         }
@@ -90,7 +107,17 @@ public class RefreshTokenService {
         if (user == null) {
             return new Invalid();
         }
-        return new Rotated(session, user, issue(sessionId));
+        return new Rotated(session, user, issue(sessionId, next));
+    }
+
+    private Rotation graceFor(String sessionId, LocalDateTime now) {
+        if (sessions.touchIfOpen(sessionId, now) == 0) {
+            return new Invalid();
+        }
+        UserSession session = sessions.findById(sessionId).orElse(null);
+        User user = session == null ? null
+                : users.findByIdAndDeletedAtIsNull(session.getUserId()).filter(u -> u.getRole().isStaff()).orElse(null);
+        return user == null ? new Invalid() : new Grace(session, user);
     }
 
     /** The session a token (used or not) belongs to, for signing out with the cookie. */

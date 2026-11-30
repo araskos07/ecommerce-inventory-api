@@ -19,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Product")
 @RestController
 @PreAuthorize("hasAuthority('PRODUCTS_VIEW')")
 @RequestMapping("/api/products")
@@ -29,6 +30,7 @@ public class ProductController {
     private final ImageStorageService imageStorage;
 
     /** Paged search, e.g. /api/products?search=phone&categoryId=2&sort=price_desc&page=0&size=20 */
+    @io.swagger.v3.oas.annotations.Operation(summary = "Search products")
     @GetMapping
     public PageResponse<ProductResponse> search(@RequestParam(required = false) String search,
                                                 @RequestParam(required = false) Long categoryId,
@@ -39,25 +41,30 @@ public class ProductController {
                 Paging.of(page, size, sort, ProductService.SORTABLE, Sort.by(Sort.Direction.DESC, "id")));
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Export products and stock as CSV")
     @GetMapping(value = "/export.csv", produces = "text/csv")
-    public ResponseEntity<String> exportCsv() {
+    public ResponseEntity<String> exportCsv(@RequestParam(required = false) String lang,
+                                             @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"products.csv\"")
-                .contentType(new MediaType("text", "csv"))
-                .body(productService.exportCsv());
+                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(com.araskos.ecommerce.common.CsvTranslations.localize(productService.exportCsv(), lang, acceptLanguage));
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Get a product")
     @GetMapping("/{id}")
     public ProductResponse getById(@PathVariable Long id) {
         return productService.getById(id);
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "List product price history")
     @GetMapping("/{id}/prices")
     public List<PriceHistoryResponse> getPriceHistory(@PathVariable Long id) {
         return productService.getPriceHistory(id);
     }
 
     @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Create a product")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ProductResponse create(@Valid @RequestBody ProductRequest request) {
@@ -65,12 +72,14 @@ public class ProductController {
     }
 
     @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Update a product")
     @PutMapping("/{id}")
     public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
         return productService.update(id, request);
     }
 
     @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Upload a product image")
     @PostMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ProductResponse uploadImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
         String previous = productService.getById(id).imageUrl();
@@ -88,6 +97,7 @@ public class ProductController {
     }
 
     @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Remove a product image")
     @DeleteMapping("/{id}/image")
     public ProductResponse removeImage(@PathVariable Long id) {
         String previous = productService.getById(id).imageUrl();
@@ -97,6 +107,7 @@ public class ProductController {
     }
 
     @PreAuthorize("hasAuthority('PRODUCTS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Delete a product")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {

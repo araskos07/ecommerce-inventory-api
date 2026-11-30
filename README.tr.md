@@ -142,6 +142,8 @@ Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alın
 
 ## Mimari
 
+Dağıtım, izleme, yedekleme ve kurtarma: [İşletim kılavuzu](docs/runbook.md).
+
 ```
 Browser (back office single page app)
         │  JSON, JWT in the Authorization header
@@ -238,10 +240,23 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `DB_USERNAME` / `DB_PASSWORD` | `postgres` / boş | Veritabanı kimlik bilgileri |
 | `JWT_SECRET` | başlangıçta rastgele | Token imzalama anahtarı, en az 32 karakter. Verilmezse rastgele bir anahtar kullanılır; bu güvenlidir ama her yeniden başlatmada herkesin oturumu kapanır |
 | `UPLOAD_DIR` | `uploads` | Ürün fotoğraflarının saklandığı yer |
+| `MANAGEMENT_PORT` | `-1` (kapalı) | Sağlık, info ve Prometheus için ayrı dahili port; `PORT` ile aynı olamaz |
+| `BACKUP_CRON` | `0 17 3 * * *` | UTC yedekleme zamanlaması (her gün 03:17) |
+| `BACKUP_RETENTION_DAYS` | `30` | Başarılı yüklemeden sonra eski yedekleri silme süresi (gün) |
+| `BACKUP_PG_DUMP_PATH` | `/usr/bin/pg_dump` | pg_dump programının mutlak yolu |
+| `BACKUP_S3_BUCKET` / `BACKUP_S3_ENDPOINT` | boş | Yedek kovası ve isteğe bağlı S3 uyumlu uç nokta; yapılandırılmamış yedekleme atlanır |
+| `BACKUP_S3_REGION` | `us-east-1` | Yedek depolama imzalama bölgesi |
+| `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` | boş | Yedek depolama kimlik bilgileri |
+| `BACKUP_S3_PATH_STYLE` | `true` | S3 yol biçimli adresleme (MinIO/R2 uyumlu) |
+| `UPLOAD_S3_BUCKET` / `UPLOAD_S3_ENDPOINT` | boş | Özel fotoğraf kovası ve isteğe bağlı uç nokta; boş kova yerel depolamayı korur |
+| `UPLOAD_S3_REGION` | `us-east-1` | Fotoğraf imzalama bölgesi |
+| `UPLOAD_S3_ACCESS_KEY` / `UPLOAD_S3_SECRET_KEY` | boş | Ayrı fotoğraf depolama kimlik bilgileri |
+| `UPLOAD_S3_PATH_STYLE` | `true` | Fotoğraf depolamada yol biçimli adresleme |
 | `DEMO_DATA` | `true` | Boş bir veritabanında demo geçmişini ve demo ekibini yükler |
 | `DEMO_MODE` | `false` | Herkese açık demo: dört demo hesabına yeni şifre ya da yeni rol verilemez, hesaplar devre dışı bırakılamaz |
 | `RATE_LIMIT_PER_MINUTE` | `300` | IP adresi başına dakikada izin verilen API çağrısı sayısı |
 | `INTERNAL_PROXIES` | özel ve loopback ağlar | `X-Forwarded-For` başlığı istemci adresini bildiren proxy'lerin CIDR aralıkları ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
+| `CLIENT_ADDRESS_DIAGNOSTICS_ENABLED` | `false` | Geçici staging kontrolü: bağlanan eşi ve ham `X-Forwarded-For` başlığını günlüğe yazar; `DEMO_MODE=true` iken asla etkin olmaz ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `FORWARD_HEADERS_STRATEGY` | `native` | Uygulamanın önünde proxy yoksa `none` |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | ayarlı değil | JSON günlükler için `ecs` veya `logstash` olarak ayarlayın |
 | `ASSISTANT_ENABLED` | `true` | Uygulama içi asistanın kapatma anahtarı; asistan yalnızca aşağıdaki sağlayıcılardan biri yapılandırıldığında vardır, `DEMO_MODE=true` iken hiçbir zaman ([Asistan](#asistan)) |

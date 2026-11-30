@@ -142,6 +142,8 @@ All screenshots come from a fresh installation with the demo data. Each one link
 
 ## Architecture
 
+Deployment, monitoring, backups and recovery: [Operations runbook](docs/runbook.md).
+
 ```
 Browser (back office single page app)
         │  JSON, JWT in the Authorization header
@@ -238,10 +240,23 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `DB_USERNAME` / `DB_PASSWORD` | `postgres` / empty | Database credentials |
 | `JWT_SECRET` | random at startup | Token signing key, at least 32 characters. Without it a random key is used, which is safe but signs everyone out on every restart |
 | `UPLOAD_DIR` | `uploads` | Where product photos are stored |
+| `MANAGEMENT_PORT` | `-1` (closed) | Separate internal port for health, info and Prometheus; must differ from `PORT` |
+| `BACKUP_CRON` | `0 17 3 * * *` | Backup cron in UTC (daily 03:17) |
+| `BACKUP_RETENTION_DAYS` | `30` | Delete older backup dumps after successful upload |
+| `BACKUP_PG_DUMP_PATH` | `/usr/bin/pg_dump` | Absolute path of the pg_dump executable |
+| `BACKUP_S3_BUCKET` / `BACKUP_S3_ENDPOINT` | empty | Backup bucket and optional S3-compatible endpoint; unconfigured backups are skipped |
+| `BACKUP_S3_REGION` | `us-east-1` | Backup signing region |
+| `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` | empty | Backup storage credentials |
+| `BACKUP_S3_PATH_STYLE` | `true` | Path-style S3 addressing (MinIO/R2 compatible) |
+| `UPLOAD_S3_BUCKET` / `UPLOAD_S3_ENDPOINT` | empty | Private image bucket and optional endpoint; empty bucket keeps local storage |
+| `UPLOAD_S3_REGION` | `us-east-1` | Image signing region |
+| `UPLOAD_S3_ACCESS_KEY` / `UPLOAD_S3_SECRET_KEY` | empty | Separate image storage credentials |
+| `UPLOAD_S3_PATH_STYLE` | `true` | Path-style addressing for image storage |
 | `DEMO_DATA` | `true` | Load demo history and the demo team on an empty database |
 | `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role or be deactivated |
 | `RATE_LIMIT_PER_MINUTE` | `300` | API calls allowed per IP address and minute |
 | `INTERNAL_PROXIES` | private and loopback networks | CIDR ranges of the proxies whose `X-Forwarded-For` names the client address ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
+| `CLIENT_ADDRESS_DIAGNOSTICS_ENABLED` | `false` | Temporary staging check: logs the connecting peer and the raw `X-Forwarded-For` header; never active when `DEMO_MODE=true` ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `FORWARD_HEADERS_STRATEGY` | `native` | `none` when the application is reached without a proxy in front |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | not set | Set to `ecs` or `logstash` for JSON logs |
 | `ASSISTANT_ENABLED` | `true` | Kill switch for the in-app assistant; it exists only when a provider below is configured, and never with `DEMO_MODE=true` ([Assistant](#assistant)) |

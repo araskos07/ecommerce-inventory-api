@@ -173,6 +173,9 @@
   const get = (url) => api('GET', url);
 
   async function download(url, fallbackName) {
+    const localizedUrl = new URL(url, window.location.origin);
+    localizedUrl.searchParams.set('lang', I18N.lang);
+    url = localizedUrl.toString();
     const res = await fetch(url, { headers: { Authorization: 'Bearer ' + session.token } });
     if (!res.ok) { toast(t('Export failed'), 'error'); return; }
     const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName;

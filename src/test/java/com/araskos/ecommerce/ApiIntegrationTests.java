@@ -398,9 +398,9 @@ class ApiIntegrationTests {
         String csv = body(call(owner, get("/api/purchases/export.csv").param("search", supplier))
                 .andExpect(status().isOk()).andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("purchases.csv"))));
         java.util.List<String> lines = csv.lines().toList();
-        assertThat(lines.getFirst()).isEqualTo("date,supplier,invoice,status,units,total_cost_eur");
+        assertThat(lines.getFirst()).isEqualTo("Date,Supplier,Invoice,Status,Units,Total cost (EUR)");
         assertThat(lines).hasSize(4);
-        assertThat(lines.subList(1, 4)).allSatisfy(line -> assertThat(line).contains(supplier).contains("RECEIVED"));
+        assertThat(lines.subList(1, 4)).allSatisfy(line -> assertThat(line).contains(supplier).contains("Received"));
         assertThat(csv).contains("EXP-2").contains(",3,4.50");
         assertThat(body(call(owner, get("/api/purchases/export.csv").param("search", supplier).param("status", "REJECTED")))
                 .lines()).hasSize(1);

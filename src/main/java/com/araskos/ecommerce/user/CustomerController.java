@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /** The shop's customers. Staff accounts are managed separately under /api/staff by the owner. */
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Customers")
 @RestController
 @RequestMapping("/api/customers")
 @PreAuthorize("hasAuthority('CUSTOMERS_VIEW')")
@@ -29,12 +30,14 @@ public class CustomerController {
     public record CustomerStats(Long customerId, long orders, BigDecimal spent, LocalDateTime lastOrderAt, long countedOrders) {
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "List customers")
     @GetMapping
     public List<UserResponse> getAll() {
         return userService.getAll(Role.CUSTOMER);
     }
 
     /** Order count, lifetime value and last order per customer, for the customer list. One grouped query. */
+    @io.swagger.v3.oas.annotations.Operation(summary = "Get customer order totals")
     @GetMapping("/stats")
     public List<CustomerStats> stats() {
         return orderRepository.customerStats(OrderStatus.CANCELLED).stream()
@@ -55,6 +58,7 @@ public class CustomerController {
      * The first customers by amount spent, number of orders or latest order, e.g. /api/customers/top?sortBy=orders&limit=10.
      * Sorted, counted and cut to size by the database.
      */
+    @io.swagger.v3.oas.annotations.Operation(summary = "List top customers")
     @GetMapping("/top")
     public TopCustomers top(@RequestParam(defaultValue = "spent") String sortBy, @RequestParam(defaultValue = "10") int limit) {
         var page = org.springframework.data.domain.PageRequest.of(0, Math.clamp(limit, 1, com.araskos.ecommerce.common.Paging.MAX_SIZE));
@@ -70,11 +74,13 @@ public class CustomerController {
                         s.getCountedOrders() == null ? 0 : s.getCountedOrders())).toList());
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Get a customer")
     @GetMapping("/{id}")
     public UserResponse getById(@PathVariable Long id) {
         return UserResponse.from(userService.findCustomer(id));
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Create a customer")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
@@ -82,12 +88,14 @@ public class CustomerController {
         return userService.createCustomer(request);
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Update a customer")
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
     public UserResponse update(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
         return userService.updateCustomer(id, request);
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Delete a customer")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")

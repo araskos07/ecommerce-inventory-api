@@ -34,6 +34,74 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("select o from Order o where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :since")
     List<Order> findSince(@Param("since") LocalDateTime since, @Param("excluded") OrderStatus excluded);
 
+    /** Ids of the newest active orders; the page decides how many. */
+    @Query("select o.id from Order o where o.deletedAt is null order by o.createdAt desc, o.id desc")
+    List<Long> findNewestIds(Pageable pageable);
+
+    @Query("""
+            select distinct o from Order o
+            join fetch o.customer
+            left join fetch o.shippingAddress
+            left join fetch o.items i left join fetch i.product
+            where o.id in :ids
+            """)
+    List<Order> findAllWithDetailsByIdIn(@Param("ids") java.util.Collection<Long> ids);
+
+    /**
+     * Revenue and order count of the orders placed since {@code since}, split at {@code cutoff}: the
+     * recent part is [cutoff, now], the earlier part [since, cutoff). Excluded status and removed orders do not count.
+     */
+    @Query("""
+            select sum(case when o.createdAt >= :cutoff then o.totalAmount else null end) as recentRevenue,
+                   sum(case when o.createdAt >= :cutoff then 1 else 0 end) as recentOrders,
+                   sum(case when o.createdAt < :cutoff then o.totalAmount else null end) as earlierRevenue,
+                   sum(case when o.createdAt < :cutoff then 1 else 0 end) as earlierOrders
+            from Order o
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :since
+            """)
+    WindowTotals windowTotals(@Param("since") LocalDateTime since, @Param("cutoff") LocalDateTime cutoff,
+                              @Param("excluded") OrderStatus excluded);
+
+    interface WindowTotals {
+        java.math.BigDecimal getRecentRevenue();
+        Long getRecentOrders();
+        java.math.BigDecimal getEarlierRevenue();
+        Long getEarlierOrders();
+    }
+
+    /** Revenue and order count per calendar day since {@code since}. Days without orders have no row. */
+    @Query("""
+            select cast(o.createdAt as LocalDate) as day, sum(o.totalAmount) as total, count(o) as orders
+            from Order o
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :since
+            group by cast(o.createdAt as LocalDate)
+            """)
+    List<DayTotal> dailyTotals(@Param("since") LocalDateTime since, @Param("excluded") OrderStatus excluded);
+
+    interface DayTotal {
+        java.time.LocalDate getDay();
+        java.math.BigDecimal getTotal();
+        Long getOrders();
+    }
+
+    /** Units and revenue per product over the orders placed since {@code since}, best sellers by revenue first. */
+    @Query("""
+            select p.id as productId, p.name as name, sum(i.quantity) as quantity, sum(i.lineTotal) as revenue
+            from OrderItem i join i.order o join i.product p
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :since
+            group by p.id, p.name
+            order by sum(i.lineTotal) desc, p.id
+            """)
+    List<ProductTotal> productTotals(@Param("since") LocalDateTime since, @Param("excluded") OrderStatus excluded,
+                                     Pageable pageable);
+
+    interface ProductTotal {
+        Long getProductId();
+        String getName();
+        Long getQuantity();
+        java.math.BigDecimal getRevenue();
+    }
+
     @Query(value = """
             select o from Order o join o.customer c
             where o.deletedAt is null and (:status is null or o.status = :status)

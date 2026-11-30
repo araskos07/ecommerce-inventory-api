@@ -42,7 +42,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(properties = {
         "app.demo-data.enabled=false",
-        "spring.datasource.url=jdbc:h2:mem:golden;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
+        "spring.datasource.url=jdbc:h2:mem:golden;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.jpa.properties.hibernate.generate_statistics=true"
 })
 class GoldenFiguresTests {
 
@@ -56,6 +57,7 @@ class GoldenFiguresTests {
     @Autowired private DashboardService dashboard;
     @Autowired private ReportService reports;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private jakarta.persistence.EntityManagerFactory entityManagerFactory;
 
     private LocalDate today;
 
@@ -145,6 +147,16 @@ class GoldenFiguresTests {
                 recent Ben Beta <ben.beta@golden.test> PENDING 16.50 units=3 note=o5 [Golden Nails x3 @5.50 = 16.50]
                 recent Cem Gamma <cem.gamma@golden.test> PENDING 32.67 units=33 note=o6 [Golden Tape x33 @0.99 = 32.67]
                 """);
+    }
+
+    @Test
+    void dashboardLoadsOnlyTheOrdersItShows() {
+        signInAs(Role.OWNER);
+        var statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.clear();
+        dashboard.getSummary();
+        assertThat(statistics.getEntityStatistics(com.araskos.ecommerce.order.Order.class.getName()).getLoadCount()).isEqualTo(6);
+        assertThat(statistics.getEntityStatistics(com.araskos.ecommerce.stock.Stock.class.getName()).getLoadCount()).isEqualTo(1);
     }
 
     @Test

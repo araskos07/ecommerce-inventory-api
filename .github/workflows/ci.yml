@@ -5,14 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Java 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
@@ -20,3 +23,135 @@ jobs:
 
       - name: Build and run tests
         run: ./mvnw -B verify
+
+      - name: Coverage summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path('target/site/jacoco/jacoco.xml')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('## Line coverage\n\n')
+              if report.exists():
+                  counter = ET.parse(report).getroot().find("counter[@type='LINE']")
+                  covered = int(counter.attrib['covered'])
+                  total = covered + int(counter.attrib['missed'])
+                  percentage = 100 * covered / total if total else 0
+                  summary.write(f'{percentage:.2f}% ({covered}/{total} lines).\n')
+              else:
+                  summary.write('Coverage report unavailable; check the build logs.\n')
+          PY
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
+          if-no-files-found: warn
+
+      - name: Upload SBOM
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sbom
+          path: target/bom.json
+          if-no-files-found: warn
+
+  dependency-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Scan dependencies
+        id: osv
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --recursive
+            --format=json
+            --output=osv-results.json
+            .
+
+      - name: Install CVSS score parser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/osv-cvss"
+          "$RUNNER_TEMP/osv-cvss/bin/pip" install cvss==3.6
+
+      - name: Fail on high or critical dependencies
+        env:
+          OSV_OUTCOME: ${{ steps.osv.outcome }}
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/osv-cvss/bin/python" - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from cvss import CVSS2, CVSS3, CVSS4
+
+          report = Path('osv-results.json')
+          if not report.exists():
+              raise SystemExit('OSV did not produce a report')
+          data = json.loads(report.read_text())
+          if not isinstance(data.get('results'), list):
+              raise SystemExit('Unexpected OSV report format')
+          vulnerabilities = {
+              vuln['id']: vuln
+              for result in data['results']
+              for package in result.get('packages', [])
+              for vuln in package.get('vulnerabilities', [])
+          }
+          blocked = []
+          for identifier, vuln in vulnerabilities.items():
+              labels = [vuln.get('database_specific', {}).get('severity', '')]
+              labels += [item.get('database_specific', {}).get('severity', '')
+                         for item in vuln.get('affected', [])]
+              labels = {str(label).upper() for label in labels if label}
+              scores = []
+              for severity in vuln.get('severity', []):
+                  vector = severity.get('score', '')
+                  parser = {'CVSS_V2': CVSS2, 'CVSS_V3': CVSS3,
+                            'CVSS_V4': CVSS4}.get(severity.get('type'))
+                  if parser:
+                      scores.append(float(parser(vector).scores()[0]))
+              if labels & {'HIGH', 'CRITICAL'} or any(score >= 7 for score in scores):
+                  blocked.append(identifier)
+              elif not scores and not labels & {'LOW', 'MODERATE', 'MEDIUM', 'NONE'}:
+                  blocked.append(identifier + ' (unknown severity)')
+          if blocked:
+              raise SystemExit('Blocked dependencies: ' + ', '.join(sorted(blocked)))
+          if os.environ['OSV_OUTCOME'] != 'success' and not vulnerabilities:
+              raise SystemExit('OSV failed without vulnerability results')
+          print(f'Checked {len(vulnerabilities)} vulnerabilities; none high or critical')
+          PY
+
+      - name: Upload dependency scan
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: osv-results
+          path: osv-results.json
+          if-no-files-found: warn
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Build image
+        run: docker build --tag depotly:ci .
+
+      - name: Scan image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: depotly:ci
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          scanners: vuln

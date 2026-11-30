@@ -123,8 +123,8 @@ All screenshots come from a fresh installation with the demo data and are made b
 
 ### The assistant
 
-![The assistant listing the products below their reorder level, answered by a local model from the shop's own data](docs/screenshots/en/assistant.jpg)<br>
-**The assistant listing the products below their reorder level, answered by a local model from the shop's own data**
+![The assistant panel answering from live stock data (the screenshot uses a stand-in model server; connect any supported provider to use it)](docs/screenshots/en/assistant.jpg)<br>
+**The assistant panel answering from live stock data (the screenshot uses a stand-in model server; connect any supported provider to use it)**
 
 ### On a phone
 
@@ -407,7 +407,7 @@ The tests add orders, purchases and team members to the demo database, so they c
 
 ### Regenerating screenshots
 
-The images in `docs/screenshots/en` and `docs/screenshots/tr` come from `e2e/screenshots/capture.spec.js`, a separate Playwright configuration that neither the browser tests nor CI run. It needs a fresh database, because the pictures show the demo data as it is right after the first start. The extra compose file waits until the demo data is in place and starts a second instance of the app outside demo mode on port 8081, whose assistant talks to `e2e/screenshots/model-stub.mjs`: a small stand-in for a local model server that speaks the OpenAI-compatible API and writes its answer from what the app's tools return, so it matches the data on screen.
+The images in `docs/screenshots/en` and `docs/screenshots/tr` come from `e2e/screenshots/capture.spec.js`, a separate Playwright configuration that neither the browser tests nor CI run. It needs a fresh database, because the pictures show the demo data as it is right after the first start. The extra compose file waits until the demo data is in place and starts a second instance of the app outside demo mode on port 8081, whose assistant talks to `e2e/screenshots/model-stub.mjs`: a stand-in model server, not a real model. It speaks the OpenAI-compatible API and fills a fixed reply with the figures the app's tools return, so the answer matches the data on screen; connect any supported provider to use the assistant for real.
 
 ```bash
 F="-f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml -f e2e/docker-compose.screenshots.yml"

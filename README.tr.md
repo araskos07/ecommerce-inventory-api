@@ -123,8 +123,8 @@ Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan bir b
 
 ### Asistan
 
-![Yeniden sipariş seviyesinin altındaki ürünleri listeleyen asistan; yanıtı yerel bir model mağazanın kendi verisinden yazar](docs/screenshots/tr/assistant.jpg)<br>
-**Yeniden sipariş seviyesinin altındaki ürünleri listeleyen asistan; yanıtı yerel bir model mağazanın kendi verisinden yazar**
+![Canlı stok verisinden yanıt veren asistan paneli (görüntüde model yerine geçen bir sunucu kullanıldı; kullanmak için desteklenen herhangi bir sağlayıcıyı bağlayın)](docs/screenshots/tr/assistant.jpg)<br>
+**Canlı stok verisinden yanıt veren asistan paneli (görüntüde model yerine geçen bir sunucu kullanıldı; kullanmak için desteklenen herhangi bir sağlayıcıyı bağlayın)**
 
 ### Telefonda
 
@@ -404,7 +404,7 @@ Testler demo veritabanına sipariş, satın alma ve ekip üyesi ekler; bu yüzde
 
 ### Ekran görüntülerini yeniden oluşturma
 
-`docs/screenshots/en` ve `docs/screenshots/tr` klasörlerindeki görseller `e2e/screenshots/capture.spec.js` ile üretilir; bu, tarayıcı testlerinin ve CI'ın çalıştırmadığı ayrı bir Playwright yapılandırmasıdır. Temiz bir veritabanı gerekir, çünkü görseller demo verisini ilk açılıştan hemen sonraki haliyle gösterir. Ek compose dosyası demo verisi yüklenene kadar bekler ve uygulamanın ikinci bir örneğini demo modu dışında 8081 portunda başlatır; bu örneğin asistanı `e2e/screenshots/model-stub.mjs` ile konuşur: OpenAI uyumlu API'yi konuşan, yanıtını uygulamanın araçlarının döndürdüğü veriden yazan ve böylece ekrandaki veriyle örtüşen küçük bir yerel model sunucusu yerine geçen betik.
+`docs/screenshots/en` ve `docs/screenshots/tr` klasörlerindeki görseller `e2e/screenshots/capture.spec.js` ile üretilir; bu, tarayıcı testlerinin ve CI'ın çalıştırmadığı ayrı bir Playwright yapılandırmasıdır. Temiz bir veritabanı gerekir, çünkü görseller demo verisini ilk açılıştan hemen sonraki haliyle gösterir. Ek compose dosyası demo verisi yüklenene kadar bekler ve uygulamanın ikinci bir örneğini demo modu dışında 8081 portunda başlatır; bu örneğin asistanı `e2e/screenshots/model-stub.mjs` ile konuşur: gerçek bir model değil, onun yerine geçen bir sunucudur. OpenAI uyumlu API'yi konuşur ve sabit bir yanıtı uygulamanın araçlarının döndürdüğü rakamlarla doldurur, böylece yanıt ekrandaki veriyle örtüşür; asistanı gerçekten kullanmak için desteklenen herhangi bir sağlayıcıyı bağlayın.
 
 ```bash
 F="-f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml -f e2e/docker-compose.screenshots.yml"

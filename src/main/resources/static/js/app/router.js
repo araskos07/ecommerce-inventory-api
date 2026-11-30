@@ -1,5 +1,5 @@
 // Hash routes: which page renders for #/name, and whether the person may see it.
-import { newStaff, renderAudit, renderConsole, renderRules, renderSecurity, renderTeam } from '../app.js';
+import { renderSecurity } from '../app.js';
 import { get } from './api.js';
 import { $$, backdrop, drawerEl, view } from './dom.js';
 import { t } from './format.js';
@@ -7,6 +7,7 @@ import { esc } from './helpers.js';
 import { CONSOLE_ROUTES, renderNav } from './nav.js';
 import { renderApprovals } from './pages/approvals.js';
 import { renderCategories } from './pages/categories.js';
+import { newStaff, renderAudit, renderConsole, renderRules, renderTeam } from './pages/console.js';
 import { renderCustomers } from './pages/customers.js';
 import { renderDashboard } from './pages/dashboard.js';
 import { newOrder, renderOrders } from './pages/orders.js';

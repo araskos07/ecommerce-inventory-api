@@ -1,5 +1,5 @@
 // The header around every page: theme, language, notifications and the account menu.
-import { PERM_LABEL, codeInput, deviceLabel, mountRecoveryCodes, paintUser, recoveryCodesBlock, setupBlock, showLogin, signOut } from '../app.js';
+import { codeInput, deviceLabel, mountRecoveryCodes, paintUser, recoveryCodesBlock, setupBlock, showLogin, signOut } from '../app.js';
 import { ApiError, api, get } from './api.js';
 import { $, $$ } from './dom.js';
 import { ago, buildFormats, date, t } from './format.js';
@@ -7,6 +7,7 @@ import { field, input, onSubmit } from './forms.js';
 import { esc } from './helpers.js';
 import { I } from './icons.js';
 import { refreshCounts } from './nav.js';
+import { PERM_LABEL } from './pages/console.js';
 import { repaintNav, route } from './router.js';
 import { session } from './session.js';
 import { showHelp } from './shortcuts.js';

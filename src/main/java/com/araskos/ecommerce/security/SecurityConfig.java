@@ -39,6 +39,8 @@ import java.util.List;
 @EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
 
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
     /**
      * Content Security Policy: scripts only from this site, no inline scripts, no framing. Inline styles
      * stay allowed because the interface sets widths and colours on elements (meters, charts).
@@ -112,7 +114,7 @@ public class SecurityConfig {
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            Long userId = Long.valueOf(jwt.getSubject());
+            Long userId = CurrentUser.id(jwt);
             if (!sessionService.isActive(jwt.getId(), userId)) {
                 throw new org.springframework.security.authentication.DisabledException("This session has ended");
             }
@@ -156,7 +158,7 @@ public class SecurityConfig {
         byte[] bytes;
         if (secret == null || secret.isBlank()) {
             bytes = new byte[48];
-            new java.security.SecureRandom().nextBytes(bytes);
+            RANDOM.nextBytes(bytes);
             org.slf4j.LoggerFactory.getLogger(SecurityConfig.class)
                     .warn("JWT_SECRET is not set: using a random key, so everyone is signed out on restart");
         } else {

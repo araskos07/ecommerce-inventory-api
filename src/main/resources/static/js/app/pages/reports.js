@@ -5,9 +5,10 @@ import { $, $$, view } from '../dom.js';
 import { date, money, t, today } from '../format.js';
 import { esc } from '../helpers.js';
 import { I } from '../icons.js';
-import { editCustomer } from './customers.js';
+import { claimView } from '../router.js';
 import { can } from '../session.js';
 import { cell, loading, pageHead } from '../widgets.js';
+import { editCustomer } from './customers.js';
 
 export const reportRange = { preset: '90', from: '', to: '' };
 export const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -19,7 +20,7 @@ export function rangeOf(preset) {
   return { from: isoDay(from), to: isoDay(to) };
 }
 
-export async function renderReports() {
+export async function renderReports(live = claimView()) {
   const presets = [['30', '30 days'], ['90', '90 days'], ['365', '12 months'], ['year', 'This year'], ['custom', 'Custom']];
   const { from, to } = rangeOf(reportRange.preset);
   view.innerHTML = pageHead('Sales report', t('{a} to {b}. Cancelled orders are excluded.', { a: date(from), b: date(to) }), `<button class="btn" data-export>${I.download}${t('Download CSV')}</button>`, 'Analysis') + `
@@ -30,6 +31,7 @@ export async function renderReports() {
   view.querySelector('[data-apply]')?.addEventListener('click', () => { reportRange.from = view.querySelector('[data-from]').value; reportRange.to = view.querySelector('[data-to]').value; renderReports(); });
   view.querySelector('[data-export]').onclick = () => download(`/api/reports/sales.csv?from=${from}&to=${to}`, 'sales.csv');
   const r = await get(`/api/reports/sales?from=${from}&to=${to}`);
+  if (!live()) return;
   const fig = (label, value) => `<div class="figure"><div class="label">${t(label)}</div><div class="value">${value}</div></div>`;
   const months = r.byMonth.map((m) => ({ total: m.revenue, label: new Date(m.label + '-01').toLocaleDateString(I18N.locale, { month: 'short', year: '2-digit' }) }));
   const totalRev = Number(r.revenue) || 1;

@@ -3,10 +3,11 @@ import { api, get } from '../api.js';
 import { $, $$, view } from '../dom.js';
 import { ago, dateTime, t } from '../format.js';
 import { esc } from '../helpers.js';
-import { consoleNotice } from './console.js';
+import { claimView } from '../router.js';
 import { can } from '../session.js';
 import { confirmInline, toast } from '../ui.js';
 import { avatar, cell, grid, loading, pageHead, pill } from '../widgets.js';
+import { consoleNotice } from './console.js';
 
 /** "Chrome on macOS" in the reader's language. */
 export const deviceLabel = (d) => { const m = /^(.+) on (.+)$/.exec(d || ''); return m ? t('{browser} on {system}', { browser: m[1], system: m[2] }) : t(d || 'Unknown device'); };
@@ -17,9 +18,10 @@ export const SIGN_IN_RESULT = {
 };
 export const signInQuery = { failedOnly: false, page: 0 };
 
-export async function renderSecurity() {
+export async function renderSecurity(live = claimView()) {
   view.innerHTML = pageHead('Security', '', '', 'Owner console') + loading();
   const o = await get('/api/security/overview');
+  if (!live()) return;
   const fig = (label, value, foot = '', cls = '') => `<div class="figure ${cls}"><div class="label">${t(label)}</div><div class="value">${value}</div><div class="foot">${t(foot)}</div></div>`;
   view.innerHTML = pageHead('Security', 'Who is signed in, on which device, and every sign-in attempt.', '', 'Owner console') + consoleNotice() + `
     <section class="figures">
@@ -59,6 +61,7 @@ export async function renderSecurity() {
   $$('[data-failed]', view).forEach((b) => b.onclick = () => { signInQuery.failedOnly = b.dataset.failed === 'true'; signInQuery.page = 0; renderSecurity(); });
   const loadAttempts = async () => {
     const page = await get(`/api/security/sign-ins?failedOnly=${signInQuery.failedOnly}&page=${signInQuery.page}&size=25`);
+    if (!live()) return;
     grid($('#attempts', view), {
       rows: page.content, key: (a) => a.id, pageSize: 25, emptyTitle: 'No sign-in attempts',
       server: { ...page, onPage: (n) => { signInQuery.page = n; loadAttempts(); }, onSort: () => {} },

@@ -35,6 +35,16 @@ export const ROUTES = {
   audit: { render: renderAudit, perm: 'AUDIT_VIEW', title: 'Audit log' },
   security: { render: renderSecurity, perm: 'AUDIT_VIEW', title: 'Security' },
 };
+
+// A page render claims the view; a render that has lost it to a later one (the person moved on, or the same page
+// was drawn again) stops before it touches the page, so late answers never draw over what is on screen now
+let viewClaims = 0;
+/** Takes the view for a new render and returns a check that stays true until another render takes it. */
+export function claimView() {
+  const mine = ++viewClaims;
+  return () => mine === viewClaims;
+}
+
 export let current = '';
 export let space = '';
 /** The next route() draws the navigation again (after a language change). */
@@ -55,17 +65,19 @@ export async function route() {
   document.title = `${t(def.title)} · Depotly`;
   const changed = name !== current;
   current = name;
+  const live = claimView();
   if (!allowed) {
     view.innerHTML = `<div class="denied"><h1>${t('This page is not part of your role')}</h1><p class="muted">${t('You are signed in as {role}. Ask the owner if you need access.', { role: esc(t(session.user.roleLabel)) })}</p><a class="btn" href="#/dashboard">${t('Back to the overview')}</a></div>`;
     return;
   }
   try {
-    await def.render();
+    await def.render(live);
+    if (!live()) return;
     if (changed) { view.focus({ preventScroll: true }); window.scrollTo(0, 0); }
     const act = action && def.actions?.[action];
     if (act) { history.replaceState(null, '', `#/${name}`); if (can(act[1])) act[0](); }
   } catch (err) {
-    if (err.silent) return;
+    if (err.silent || !live()) return;
     console.error(err);
     view.innerHTML = pageHead('Could not load this page', '') + `<div class="grid-wrap">${empty(err.message || 'The server did not respond.', 'Check that the application and PostgreSQL are running, then reload.')}</div>`;
   }

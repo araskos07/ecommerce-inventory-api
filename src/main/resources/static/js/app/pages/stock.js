@@ -10,7 +10,7 @@ import { sentForApproval } from './approvals.js';
 import { reorderLines } from './dashboard.js';
 import { editProduct } from './products.js';
 import { newPurchase } from './purchases.js';
-import { route } from '../router.js';
+import { claimView, route } from '../router.js';
 import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';
 import { cell, empty, grid, loading, meter, movePill, pageHead } from '../widgets.js';
@@ -21,7 +21,7 @@ export const stockSelection = new Set();
 export const stockSeen = new Map();
 export const SHELF_MAP_LIMIT = 500;
 
-export async function renderStock() {
+export async function renderStock(live = claimView()) {
   view.innerHTML = pageHead('Stock', '', [can('STOCK_ADJUST') && `<button class="btn" data-adjust>${I.stock}${t('Adjust stock')}</button>`,
     can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-receive>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
     <div id="stock-figs"></div>
@@ -37,6 +37,7 @@ export async function renderStock() {
   const list = $('#list', view);
   // Figures over every product are summed by the server; the lists below load one page at a time
   const figures = await get('/api/stock/summary');
+  if (!live()) return;
   $('#stock-figs', view).innerHTML = `<section class="figures">
     <div class="figure"><div class="label">${t('Products tracked')}</div><div class="value">${figures.products}</div></div>
     <div class="figure"><div class="label">${t('Units on hand')}</div><div class="value">${figures.units}</div></div>
@@ -52,6 +53,7 @@ export async function renderStock() {
   if (stockState.tab === 'levels') {
     paint = async () => {
       const page = await get('/api/stock?' + query({ page: stockState.page, size: 25, sort: stockState.sort }));
+      if (!live()) return;
       page.content.forEach((s) => stockSeen.set(s.productId, s));
       grid(list, {
         rows: page.content, key: (s) => s.productId, onRow: (s) => editProduct(s.productId), pageSize: 25, emptyTitle: 'No products match',
@@ -78,6 +80,7 @@ export async function renderStock() {
     // A top-down view of the shelves: one aisle per category, one bin per product, filled to its level
     paint = async () => {
       const page = await get('/api/stock?' + query({ size: SHELF_MAP_LIMIT, sort: 'name_asc' }));
+      if (!live()) return;
       const rows = page.content;
       const aisles = shelfAisles(rows);
       list.innerHTML = rows.length ? `<div class="legend" style="margin:8px 2px 10px"><span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>${t('Healthy')}</span><span><i style="background:color-mix(in srgb,var(--warn) 40%,transparent)"></i>${t('At or below reorder level')}</span><span><i style="border:1.5px solid var(--danger)"></i>${t('Empty')}</span><span class="faint">${t('Fill height shows stock against three times the reorder level. Click a bin to open the product.')}</span>${page.totalElements > rows.length ? `<span class="faint">${t('{a}–{b} of {n}', { a: 1, b: rows.length, n: page.totalElements })}</span>` : ''}</div>
@@ -90,6 +93,7 @@ export async function renderStock() {
   } else {
     paint = async () => {
       const page = await get('/api/stock/movements?' + query({ page: stockState.movesPage, size: 50 }, false));
+      if (!live()) return;
       grid(list, {
         rows: page.content, key: (m) => m.id, pageSize: 50, emptyTitle: 'No stock changes yet',
         server: { ...page, onPage: (n) => { stockState.movesPage = n; paint(); }, onSort: () => {} },

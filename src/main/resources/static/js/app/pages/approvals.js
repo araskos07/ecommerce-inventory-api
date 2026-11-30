@@ -6,6 +6,7 @@ import { orNull } from '../forms.js';
 import { esc } from '../helpers.js';
 import { I } from '../icons.js';
 import { refreshCounts } from '../nav.js';
+import { claimView } from '../router.js';
 import { can, rules, session } from '../session.js';
 import { toast } from '../ui.js';
 import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
@@ -18,9 +19,10 @@ export function sentForApproval(approval) {
 export const APPROVAL_TYPES = { PURCHASE: ['Purchase', I.purchases], STOCK_ADJUSTMENT: ['Stock correction', I.stock], ORDER_CANCEL: ['Cancellation', I.orders] };
 export const approvalState = { tab: 'PENDING', grid: {} };
 
-export async function renderApprovals() {
+export async function renderApprovals(live = claimView()) {
   const decider = can('APPROVALS_DECIDE');
   const r = await rules();
+  if (!live()) return;
   view.innerHTML = pageHead(decider ? t('Approvals') : t('My requests'),
     decider ? t('Approving carries the action out immediately. Nobody can decide their own request.') : t('Actions over the limits wait here until a manager decides.')) + `
     <div class="toolbar"><div class="seg" role="group" aria-label="${t('Filter')}">${[['PENDING', 'Waiting'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['', 'All']].map(([v, l]) => `<button data-tab="${v}" class="${v === approvalState.tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
@@ -28,6 +30,7 @@ export async function renderApprovals() {
     <div id="list">${loading()}</div>`;
   $$('[data-tab]', view).forEach((b) => b.onclick = () => { approvalState.tab = b.dataset.tab; renderApprovals(); });
   const items = await get('/api/approvals' + (approvalState.tab ? `?status=${approvalState.tab}` : ''));
+  if (!live()) return;
   const me = session.user.fullName;
   grid($('#list', view), {
     rows: items, key: (a) => a.id, state: approvalState.grid, emptyTitle: approvalState.tab === 'PENDING' ? t('Nothing is waiting') : t('No requests here'),

@@ -5,15 +5,17 @@ import { $, view } from '../dom.js';
 import { dateTime, money, moneyShort, plural, t } from '../format.js';
 import { esc } from '../helpers.js';
 import { I } from '../icons.js';
+import { claimView } from '../router.js';
+import { can } from '../session.js';
+import { cell, grid, loading, meter, pageHead, statusPill } from '../widgets.js';
 import { newOrder, openOrder } from './orders.js';
 import { newPurchase } from './purchases.js';
 import { adjustStock } from './stock.js';
-import { can } from '../session.js';
-import { cell, grid, loading, meter, pageHead, statusPill } from '../widgets.js';
 
-export async function renderDashboard() {
+export async function renderDashboard(live = claimView()) {
   view.innerHTML = pageHead('Overview', '') + loading();
   const [d, pending] = await Promise.all([get('/api/dashboard'), get('/api/approvals?status=PENDING')]);
+  if (!live()) return;
   const quick = [
     can('ORDERS_CREATE') && `<button class="btn btn-primary" data-act="order">${I.plus}${t('New order')}</button>`,
     can('PURCHASES_CREATE') && `<button class="btn" data-act="purchase">${I.truck}${t('Receive goods')}</button>`,

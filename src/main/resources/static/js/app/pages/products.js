@@ -5,15 +5,16 @@ import { date, dateTime, money, t } from '../format.js';
 import { field, input, numOrNull, onSubmit, orNull, saved, select, textarea } from '../forms.js';
 import { debounce, esc } from '../helpers.js';
 import { I } from '../icons.js';
-import { route } from '../router.js';
+import { claimView, route } from '../router.js';
 import { can, lookups } from '../session.js';
 import { confirmInline, drawer, toast } from '../ui.js';
 import { cell, grid, loading, meter, movePill, pageHead, productImage, thumb } from '../widgets.js';
 
 export const productQuery = { search: '', categoryId: '', sort: 'name_asc', page: 0 };
 
-export async function renderProducts() {
+export async function renderProducts(live = claimView()) {
   const categories = await lookups.categories();
+  if (!live()) return;
   view.innerHTML = pageHead('Products', '', [can('PRODUCTS_MANAGE') && `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
     can('PRODUCTS_MANAGE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New product')}</button>`].filter(Boolean).join(''), 'Inventory') + `
     <div class="toolbar">
@@ -27,6 +28,7 @@ export async function renderProducts() {
     if (productQuery.search) qs.set('search', productQuery.search);
     if (productQuery.categoryId) qs.set('categoryId', productQuery.categoryId);
     const page = await get('/api/products?' + qs);
+    if (!live()) return;
     grid($('#list', view), {
       rows: page.content, key: (p) => p.id, onRow: (p) => editProduct(p.id, categories), emptyTitle: 'No products match', pageSize: 25,
       server: { ...page, sortKey: productQuery.sort, onSort: (s) => { productQuery.sort = s; productQuery.page = 0; load(); }, onPage: (n) => { productQuery.page = n; load(); } },

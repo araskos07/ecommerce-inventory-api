@@ -5,6 +5,7 @@ import { ago, date, dateTime, money, plural, t } from '../format.js';
 import { field, input, numOrNull, onSubmit, saved, select } from '../forms.js';
 import { debounce, esc } from '../helpers.js';
 import { I } from '../icons.js';
+import { claimView } from '../router.js';
 import { session } from '../session.js';
 import { confirmInline, copyText, drawer, toast } from '../ui.js';
 import { RANK, avatar, cell, grid, loading, pageHead, roleChip } from '../widgets.js';
@@ -50,9 +51,10 @@ export const auditColumns = [
 ];
 export const consoleNotice = () => `<div class="notice console">${I.shield}<span>${t('Owner console. Changes here affect what everyone else can do, and each one is written to the audit log.')}</span></div>`;
 
-export async function renderConsole() {
+export async function renderConsole(live = claimView()) {
   view.innerHTML = pageHead('Console overview', '', '', 'Owner console') + loading();
   const o = await get('/api/console/overview');
+  if (!live()) return;
   const fig = (label, value, foot = '', cls = '') => `<div class="figure ${cls}"><div class="label">${t(label)}</div><div class="value">${value}</div><div class="foot">${t(foot)}</div></div>`;
   view.innerHTML = pageHead('Console overview', '', `<a class="btn" href="#/rules">${I.rules}${t('Approval rules')}</a><button class="btn btn-primary" data-add>${I.plus}${t('Add team member')}</button>`, 'Owner console') + consoleNotice() + `
     <section class="figures">
@@ -87,9 +89,10 @@ export const TIERS = [
   { roles: ['WAREHOUSE', 'SALES'], step: 1, name: 'Staff', text: 'Warehouse receives and counts goods; sales takes orders.' },
 ];
 
-export async function renderTeam() {
+export async function renderTeam(live = claimView()) {
   view.innerHTML = pageHead('Team & roles', '', '', 'Owner console') + loading();
   const [staff, roles, withTwoFactor] = await Promise.all([get('/api/staff'), get('/api/staff/roles'), get('/api/staff/two-factor')]);
+  if (!live()) return;
   twoFactorOn = new Set(withTwoFactor);
   const roleInfo = Object.fromEntries(roles.map((r) => [r.role, r]));
   view.innerHTML = pageHead('Team & roles', 'Role changes and deactivations take effect immediately.', `<button class="btn btn-primary" data-new>${I.plus}${t('Add team member')}</button>`, 'Owner console') + `
@@ -183,8 +186,9 @@ export function openStaff(u, roles) {
   });
 }
 
-export async function renderRules() {
+export async function renderRules(live = claimView()) {
   const r = await get('/api/settings/approval-rules');
+  if (!live()) return;
   view.innerHTML = pageHead('Approval rules', 'Limits for warehouse and sales staff. Managers and owners act directly.', '', 'Owner console') + consoleNotice() + `
     <form novalidate class="panel" id="rules-form">
       <div class="rule"><div><h3>${t('Large purchases')}</h3><p>${t('A delivery worth more than this is booked, but the goods only count as stock once a manager approves.')}</p></div>
@@ -211,7 +215,7 @@ export async function renderRules() {
 
 export const auditQuery = { action: '', search: '', page: 0 };
 
-export async function renderAudit() {
+export async function renderAudit(live = claimView()) {
   const filters = [['', 'Everything'], ['approval', 'Approvals'], ['stock', 'Stock'], ['purchase', 'Purchases'], ['order', 'Orders'], ['product', 'Catalogue'], ['staff', 'Team'], ['auth', 'Sign-ins'], ['security', 'Security']];
   view.innerHTML = pageHead('Audit log', 'Entries cannot be edited or deleted.', `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`, 'Owner console') + `
     <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Person or detail')}" aria-label="${t('Search the audit log')}" value="${esc(auditQuery.search)}" data-search></label>
@@ -223,6 +227,7 @@ export async function renderAudit() {
     if (auditQuery.action) qs.set('action', auditQuery.action);
     if (auditQuery.search) qs.set('search', auditQuery.search);
     const page = await get('/api/audit?' + qs);
+    if (!live()) return;
     grid($('#list', view), { rows: page.content, key: (e) => e.id, columns: auditColumns, pageSize: 50, emptyTitle: 'Nothing recorded',
       server: { ...page, onPage: (n) => { auditQuery.page = n; load(); }, onSort: () => {} } });
   };

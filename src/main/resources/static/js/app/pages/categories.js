@@ -5,14 +5,16 @@ import { plural, t } from '../format.js';
 import { field, input, numOrNull, onSubmit, orNull, saved, select, textarea } from '../forms.js';
 import { esc } from '../helpers.js';
 import { I } from '../icons.js';
+import { claimView } from '../router.js';
 import { can, lookups } from '../session.js';
 import { confirmInline, drawer } from '../ui.js';
 import { empty, loading, pageHead } from '../widgets.js';
 
-export async function renderCategories() {
+export async function renderCategories(live = claimView()) {
   const edit = can('CATEGORIES_MANAGE');
   view.innerHTML = pageHead('Categories', '', edit ? `<button class="btn btn-primary" data-new>${I.plus}${t('New category')}</button>` : '', 'Inventory') + `<div id="list">${loading()}</div>`;
   const cats = await lookups.categories();
+  if (!live()) return;
   const children = (pid) => cats.filter((c) => (c.parentId ?? null) === pid);
   // A parent shows everything beneath it, so "Electronics" is not reported as empty
   const total = (c) => c.productCount + children(c.id).reduce((sum, ch) => sum + total(ch), 0);

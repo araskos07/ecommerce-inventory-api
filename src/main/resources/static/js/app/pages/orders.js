@@ -8,7 +8,7 @@ import { I } from '../icons.js';
 import { linesEditor } from '../lines.js';
 import { sentForApproval } from './approvals.js';
 import { editCustomer } from './customers.js';
-import { route } from '../router.js';
+import { claimView, route } from '../router.js';
 import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';
 import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
@@ -16,7 +16,7 @@ import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
 export const orderQuery = { status: '', search: '', sort: 'created_desc', page: 0 };
 export const orderSelection = new Set();
 
-export async function renderOrders() {
+export async function renderOrders(live = claimView()) {
   const filters = [['', 'All'], ['PENDING', 'Pending'], ['COMPLETED', 'Shipped'], ['CANCELLED', 'Cancelled']];
   view.innerHTML = pageHead('Orders', '', [can('REPORTS_VIEW') && `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
     can('ORDERS_CREATE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New order')}</button>`].filter(Boolean).join(''), 'Sales') + `
@@ -32,6 +32,7 @@ export async function renderOrders() {
     if (orderQuery.status) qs.set('status', orderQuery.status);
     if (orderQuery.search) qs.set('search', orderQuery.search);
     const page = await get('/api/orders?' + qs);
+    if (!live()) return;
     grid($('#list', view), {
       rows: page.content, key: (o) => o.id, onRow: (o) => openOrder(o.id), emptyTitle: 'No orders found', emptyText: 'Try another filter or search.',
       selected: can('ORDERS_FULFIL') ? orderSelection : null, canSelect: (o) => o.status === 'PENDING',

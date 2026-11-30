@@ -8,14 +8,14 @@ import { I } from '../icons.js';
 import { linesEditor } from '../lines.js';
 import { refreshCounts } from '../nav.js';
 import { stockSelection } from './stock.js';
-import { route } from '../router.js';
+import { claimView, route } from '../router.js';
 import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';
 import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
 
 export const purchaseState = { status: '', search: '', sort: 'date_desc', page: 0 };
 
-export async function renderPurchases() {
+export async function renderPurchases(live = claimView()) {
   view.innerHTML = pageHead('Purchases', '', [`<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
     can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-new>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
     <div class="toolbar">
@@ -34,6 +34,7 @@ export async function renderPurchases() {
   view.querySelector('[data-export]').onclick = () => download('/api/purchases/export.csv?' + query({}), 'purchases.csv');
   const load = async () => {
     const page = await get('/api/purchases?' + query({ page: purchaseState.page, size: 25, sort: purchaseState.sort }));
+    if (!live()) return;
     grid($('#list', view), {
       rows: page.content, key: (p) => p.id, onRow: (p) => openPurchase(p.id), emptyTitle: 'No purchases match', pageSize: 25,
       server: { ...page, sortKey: purchaseState.sort, onSort: (s) => { purchaseState.sort = s; purchaseState.page = 0; load(); }, onPage: (n) => { purchaseState.page = n; load(); } },

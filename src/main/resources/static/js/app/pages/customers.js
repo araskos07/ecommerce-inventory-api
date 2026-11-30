@@ -6,20 +6,21 @@ import { field, input, onSubmit, orNull, saved } from '../forms.js';
 import { customerTotals, debounce, esc } from '../helpers.js';
 import { I } from '../icons.js';
 import { openOrder } from './orders.js';
-import { route } from '../router.js';
+import { claimView, route } from '../router.js';
 import { can, lookups } from '../session.js';
 import { confirmInline, drawer, toast } from '../ui.js';
 import { avatar, grid, loading, pageHead, statusPill } from '../widgets.js';
 
 export const customerState = { search: '', grid: { sort: 'name', dir: 'asc' } };
 
-export async function renderCustomers() {
+export async function renderCustomers(live = claimView()) {
   view.innerHTML = pageHead('Customers', '', [`<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
     can('CUSTOMERS_MANAGE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New customer')}</button>`].filter(Boolean).join(''), 'Sales') + `
     <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Name, email or phone')}" aria-label="${t('Search customers')}" value="${esc(customerState.search)}" data-search></label></div>
     <div id="list">${loading()}</div>`;
   view.querySelector('[data-new]')?.addEventListener('click', () => editCustomer(null));
   const [users, statRows] = await Promise.all([lookups.customers(), get('/api/customers/stats')]);
+  if (!live()) return;
   const stats = new Map(statRows.map((r) => [r.customerId, r]));
   const st = (u) => stats.get(u.id) || { orders: 0, spent: 0, lastOrderAt: null };
   let shown = users;

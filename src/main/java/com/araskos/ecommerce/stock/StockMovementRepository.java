@@ -12,15 +12,15 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     @Query(value = """
             select m from StockMovement m join fetch m.product p
             where (:productId is null or p.id = :productId)
-              and (:search = '' or lower(p.name) like concat('%', :search, '%')
-                               or lower(p.sku) like concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%')
+                               or p.sku ilike concat('%', :search, '%'))
             order by m.createdAt desc, m.id desc
             """,
             countQuery = """
             select count(m) from StockMovement m join m.product p
             where (:productId is null or p.id = :productId)
-              and (:search = '' or lower(p.name) like concat('%', :search, '%')
-                               or lower(p.sku) like concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%')
+                               or p.sku ilike concat('%', :search, '%'))
             """)
     Page<StockMovement> search(@Param("productId") Long productId, @Param("search") String search, Pageable pageable);
 }

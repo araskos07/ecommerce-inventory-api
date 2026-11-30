@@ -20,14 +20,14 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     @Query(value = """
             select s from Stock s join fetch s.product p left join fetch p.category
             where p.deletedAt is null and (:lowOnly = false or s.quantity <= s.lowStockThreshold)
-              and (:search = '' or lower(p.name) like concat('%', :search, '%')
-                               or lower(p.sku) like concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%')
+                               or p.sku ilike concat('%', :search, '%'))
             """,
             countQuery = """
             select count(s) from Stock s join s.product p
             where p.deletedAt is null and (:lowOnly = false or s.quantity <= s.lowStockThreshold)
-              and (:search = '' or lower(p.name) like concat('%', :search, '%')
-                               or lower(p.sku) like concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%')
+                               or p.sku ilike concat('%', :search, '%'))
             """)
     Page<Stock> search(@Param("search") String search, @Param("lowOnly") boolean lowOnly, Pageable pageable);
 
@@ -35,15 +35,15 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     @Query(value = """
             select s from Stock s join fetch s.product p left join fetch p.category
             where p.deletedAt is null and (:lowOnly = false or s.quantity <= s.lowStockThreshold)
-              and (:search = '' or lower(p.name) like concat('%', :search, '%')
-                               or lower(p.sku) like concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%')
+                               or p.sku ilike concat('%', :search, '%'))
             order by s.quantity - s.lowStockThreshold, lower(p.name), s.id
             """,
             countQuery = """
             select count(s) from Stock s join s.product p
             where p.deletedAt is null and (:lowOnly = false or s.quantity <= s.lowStockThreshold)
-              and (:search = '' or lower(p.name) like concat('%', :search, '%')
-                               or lower(p.sku) like concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%')
+                               or p.sku ilike concat('%', :search, '%'))
             """)
     Page<Stock> searchByUrgency(@Param("search") String search, @Param("lowOnly") boolean lowOnly, Pageable pageable);
 

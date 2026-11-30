@@ -6,9 +6,9 @@
 alter table stock_movements add column created_by bigint references users (id);
 create index ix_stock_movements_product_author on stock_movements (product_id, created_by, created_datetime);
 
--- Who booked each purchase, and the supplier name in the form used for grouping: no whitespace, lower case
+-- Who booked each purchase, and the key its supplier is grouped by: SHA-256 (hex) of the normalised name
 alter table buying add column created_by bigint references users (id);
-alter table buying add column supplier_key varchar(120);
+alter table buying add column supplier_key varchar(64);
 create index ix_buying_author_supplier on buying (created_by, supplier_key, created_datetime);
 
 -- One row per person and product or supplier, locked while their 24-hour total is checked, so two parallel

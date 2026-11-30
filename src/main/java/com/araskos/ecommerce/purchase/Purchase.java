@@ -23,7 +23,7 @@ public class Purchase extends BaseEntity {
     private String supplierName;
 
     // The supplier name as purchases are grouped for the 24-hour approval totals (ADR 0009)
-    @Column(name = "supplier_key", length = 120)
+    @Column(name = "supplier_key", length = 64)
     private String supplierKey;
 
     // Who booked the purchase; null for the system and for rows older than V12

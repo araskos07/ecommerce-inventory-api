@@ -261,6 +261,20 @@ class CumulativeApprovalTests {
     }
 
     @Test
+    void aSupplierNameThatExpandsWhenNormalisedCanStillBeBooked() {
+        long product = productWithStock(0);
+        Long warehouse = staff(Role.WAREHOUSE);
+        // 120 characters that NFKC turns into well over a thousand
+        String supplier = "ﷺ".repeat(120);
+
+        assertThat(as(warehouse, Role.WAREHOUSE, () -> purchase(supplier, product, 1, "10.00")).status().name()).isEqualTo("RECEIVED");
+        rules(false);
+        assertThat(as(warehouse, Role.WAREHOUSE, () -> purchase(supplier, product, 1, "10.00")).status().name()).isEqualTo("RECEIVED");
+        assertThat(ApprovalWindow.supplierKey(supplier)).hasSize(64);
+        assertThat(ApprovalWindow.supplierKey("...")).isNotEqualTo(ApprovalWindow.supplierKey("!!!")).hasSize(64);
+    }
+
+    @Test
     void purchasesFromDifferentSuppliersAreNotAddedUp() {
         long product = productWithStock(0);
         Long warehouse = staff(Role.WAREHOUSE);

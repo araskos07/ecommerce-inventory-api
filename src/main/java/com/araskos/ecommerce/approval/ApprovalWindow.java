@@ -7,9 +7,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
@@ -59,9 +63,21 @@ public class ApprovalWindow {
      * A supplier name as it is grouped, the same in every server language: compatibility forms unified (NFKC,
      * so full-width "Ａcme" is "Acme"), look-alike letters replaced by their Latin twins, lower case with the
      * Greek final sigma folded to σ, and everything but letters and digits removed (spaces, punctuation and
-     * combining marks), so "Acme Ltd", "ACME  ltd." and "ΟΣ"/"οσ" each group together.
+     * combining marks), so "Acme Ltd", "ACME  ltd." and "ΟΣ"/"οσ" each group together. Stored as the
+     * SHA-256 of that text in hex: always 64 characters, however much NFKC expands a valid name.
      */
     public static String supplierKey(String supplierName) {
+        String grouped = groupedName(supplierName);
+        // A name of only punctuation still gets a key of its own
+        String text = grouped.isEmpty() ? supplierName.strip().toLowerCase(Locale.ROOT) : grouped;
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
+    }
+
+    static String groupedName(String supplierName) {
         String compatible = Normalizer.normalize(supplierName, Normalizer.Form.NFKC);
         String lower = lookalikes(compatible).toLowerCase(Locale.ROOT);
         StringBuilder key = new StringBuilder(lower.length());

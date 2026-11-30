@@ -129,6 +129,78 @@ const checks = {
     assert.match(src, /ev\.event === 'refusal'\) \{ answer\.text = t\(REFUSAL_LABEL\[data\.code\] \|\| REFUSAL_LABEL\.out_of_scope\); answer\.steps = \[\]; mine\.refused = true;/);
     for (const code of ['out_of_scope', 'blocked']) assert.match(src, new RegExp(`${code}: '`));
   },
+  'token-in-memory': () => {
+    const store = helper('createTokenStore')();
+    assert.equal(store.get(), null);
+    store.set('abc', '2026-11-30T10:15:00Z');
+    assert.equal(store.get(), 'abc');
+    assert.equal(store.expiresAt(), Date.parse('2026-11-30T10:15:00Z'));
+    store.clear();
+    assert.equal(store.get(), null);
+    assert.equal(store.expiresAt(), 0);
+    // Two stores do not share a token: it lives in a closure, not in a global or in storage
+    const other = helper('createTokenStore')();
+    other.set('xyz', null);
+    assert.equal(helper('createTokenStore')().get(), null);
+    // No token in web storage: only the theme and the assistant model are stored, and an old token is removed
+    assert.doesNotMatch(src, /sessionStorage/);
+    assert.deepEqual(src.match(/localStorage\.setItem\([^,]+/g), ["localStorage.setItem('depotly.theme'", 'localStorage.setItem(ASSISTANT_MODEL_KEY']);
+    assert.match(src, /localStorage\.removeItem\('depotly\.token'\)/);
+    assert.doesNotMatch(src, /TOKEN_KEY|localStorage\.getItem\('depotly\.token'\)/);
+    // The Authorization header is set in one place only
+    assert.equal(src.match(/'Authorization'|Authorization:/g)?.length, 1);
+  },
+  'refresh-on-401': async () => {
+    const authorizedFetch = helper('authorizedFetch');
+    const singleFlight = helper('singleFlight');
+    const store = helper('createTokenStore')();
+    store.set('old', null);
+    const seen = [];
+    const fakeFetch = async (url, init) => {
+      const token = init.headers.get('Authorization');
+      seen.push([url, token, init.method, init.body]);
+      return { status: token === 'Bearer new' ? 200 : 401 };
+    };
+    let refreshes = 0;
+    const refresh = singleFlight(async () => { refreshes++; await new Promise((r) => setTimeout(r, 5)); store.set('new', null); return { token: 'new' }; });
+    const call = authorizedFetch(store, refresh, fakeFetch);
+
+    // An expired token: renewed once, the request (with its body) is sent again with the new token
+    const res = await call('/api/assistant/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"q":1}' });
+    assert.equal(res.status, 200);
+    assert.equal(refreshes, 1);
+    assert.deepEqual(seen, [['/api/assistant/ask', 'Bearer old', 'POST', '{"q":1}'], ['/api/assistant/ask', 'Bearer new', 'POST', '{"q":1}']]);
+
+    // Parallel requests that all meet a 401 share one refresh
+    store.set('old', null);
+    refreshes = 0;
+    const results = await Promise.all([call('/api/a'), call('/api/b'), call('/api/c')]);
+    assert.deepEqual(results.map((r) => r.status), [200, 200, 200]);
+    assert.equal(refreshes, 1);
+
+    // A failed refresh hands back the 401 and does not try again
+    const failing = authorizedFetch(store, async () => null, async () => ({ status: 401 }));
+    store.set('old', null);
+    assert.equal((await failing('/api/x')).status, 401);
+    const throwing = authorizedFetch(store, async () => { throw new Error('offline'); }, async () => ({ status: 401 }));
+    assert.equal((await throwing('/api/x')).status, 401);
+    // Other answers pass through without a refresh
+    let asked = 0;
+    const plain = authorizedFetch(store, async () => { asked++; return {}; }, async () => ({ status: 403 }));
+    assert.equal((await plain('/api/x')).status, 403);
+    assert.equal(asked, 0);
+
+    // The app, its downloads and the assistant stream all go through this; the cookie endpoints carry the
+    // anti-forgery header; a reload starts with a refresh, signing out ends the cookie session
+    assert.match(src, /const authFetch = authorizedFetch\(tokens, renewSession,/);
+    assert.match(src, /await authFetch\('\/api\/assistant\/ask', \{/);
+    assert.match(src, /const res = await authFetch\(url\);/);
+    assert.match(src, /fetch\('\/api\/auth\/session\/refresh', \{ method: 'POST', headers: SESSION_HEADERS/);
+    assert.match(src, /fetch\('\/api\/auth\/session\/logout', \{ method: 'POST', headers: SESSION_HEADERS/);
+    assert.match(src, /const SESSION_HEADERS = \{ 'X-Requested-By': 'depotly' \};/);
+    assert.match(src, /const auth = await renewSession\(\)\.catch\(\(\) => null\);/);
+    assert.match(src, /navigator\.locks\.request\('depotly-refresh', task\)/);
+  },
   'markdown-safe': () => {
     const md = helper('mdToHtml');
     // Everything the model writes is escaped: no tags, attributes or entities survive

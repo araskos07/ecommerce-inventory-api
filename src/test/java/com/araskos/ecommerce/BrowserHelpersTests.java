@@ -57,6 +57,16 @@ class BrowserHelpersTests {
         runCheck("assistant-refusal");
     }
 
+    @Test
+    void theAccessTokenIsKeptInMemoryOnlyAndNeverInWebStorage() throws Exception {
+        runCheck("token-in-memory");
+    }
+
+    @Test
+    void anExpiredAccessTokenIsRenewedOnceAndTheRequestRepeated() throws Exception {
+        runCheck("refresh-on-401");
+    }
+
     private static void runCheck(String name) throws Exception {
         Path node = findNode();
         assumeTrue(node != null && nodeAvailable(node), "Node.js is not installed");

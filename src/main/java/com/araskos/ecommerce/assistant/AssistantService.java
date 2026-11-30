@@ -395,7 +395,7 @@ public class AssistantService {
         long[] streamed = {0};
         ChatResponse response;
         try {
-            response = selected.provider().chat(request, text -> streamed[0] += text.length(), guard);
+            response = selected.provider().chat(request, text -> streamed[0] += bytes(text), guard);
         } catch (RuntimeException e) {
             // The provider bills a call that breaks off or is stopped too, but reports no usage for it:
             // count a generous estimate, so stopping answers cannot be used to get around the budgets
@@ -406,9 +406,14 @@ public class AssistantService {
             usage.settle(reserved, userId, modelId, in, out);
             throw e;
         }
-        tokens[0] += response.inputTokens();
-        tokens[1] += response.outputTokens();
-        usage.settle(reserved, userId, modelId, response.inputTokens(), response.outputTokens());
+        // The provider's own counts when it reports them; otherwise the bounds
+        long in = response.inputTokens() > 0 ? response.inputTokens() : estimateTokens(request);
+        long out = response.outputTokens() > 0 ? response.outputTokens()
+                : estimateTokens(Math.max(streamed[0], bytes(response.text())) + response.toolCalls().stream()
+                        .mapToLong(c -> bytes(c.name()) + bytes(c.rawArguments())).sum());
+        tokens[0] += in;
+        tokens[1] += out;
+        usage.settle(reserved, userId, modelId, in, out);
         return response;
     }
 
@@ -420,28 +425,40 @@ public class AssistantService {
         }
     }
 
+    // Message and tool framing the provider adds around what we send (roles, separators, tool wrappers)
+    static final int FRAMING = 256;
+    static final int FRAMING_PER_PART = 16;
+
     /**
-     * An upper bound for the tokens of a text: one per two characters. Real tokenizers need fewer for ordinary
-     * text, but digits, symbols and some scripts come close, and a reservation must not fall short.
+     * An upper bound for the tokens of a text from its UTF-8 size: byte-level tokenizers never need more than one
+     * token per byte, whatever the script or symbols.
      */
-    static long estimateTokens(long chars) {
-        return chars <= 0 ? 0 : chars / 2 + 1;
+    static long estimateTokens(long utf8Bytes) {
+        return Math.max(0, utf8Bytes);
     }
 
+    static long bytes(String text) {
+        return text == null ? 0 : text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+
+    /** An upper bound for the input tokens of a request: everything sent, in UTF-8 bytes, plus framing. */
     static long estimateTokens(ChatRequest request) {
-        long chars = request.system().length();
+        long total = FRAMING + bytes(request.system());
         for (ToolSpec spec : request.tools()) {
-            chars += spec.name().length() + spec.description().length() + spec.schema().toString().length();
+            total += FRAMING_PER_PART + bytes(spec.name()) + bytes(spec.description()) + bytes(spec.schema().toString());
         }
         for (ChatMessage message : request.messages()) {
-            chars += switch (message) {
-                case ChatMessage.User user -> user.text().length();
+            total += FRAMING_PER_PART + switch (message) {
+                case ChatMessage.User user -> bytes(user.text());
                 case ChatMessage.Assistant assistant -> assistant.raw() != null
-                        ? assistant.raw().toString().length() : assistant.text().length();
-                case ChatMessage.ToolResults results -> results.results().stream().mapToLong(r -> r.content().length()).sum();
+                        ? bytes(assistant.raw().toString())
+                        : bytes(assistant.text()) + assistant.toolCalls().stream()
+                                .mapToLong(c -> FRAMING_PER_PART + bytes(c.name()) + bytes(c.rawArguments())).sum();
+                case ChatMessage.ToolResults results -> results.results().stream()
+                        .mapToLong(r -> FRAMING_PER_PART + bytes(r.callId()) + bytes(r.content())).sum();
             };
         }
-        return estimateTokens(chars);
+        return estimateTokens(total);
     }
 
     private void record(String modelId, Set<String> used, long tokens, String outcome) {

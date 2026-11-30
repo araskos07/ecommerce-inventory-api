@@ -390,7 +390,7 @@ class AssistantRedTeamTests {
     void theBudgetIsCheckedBeforeTheFirstAnswerCallToo() throws Exception {
         Staff sales = staff(Role.SALES);
         // Enough left for the small question check, not for an answer call (output limit plus prompt)
-        usage.countTokens(sales.id, SCRIPTED, 50_000 - 2_000, 0);
+        usage.countTokens(sales.id, SCRIPTED, 50_000 - 6_000, 0);
         List<Event> events = ask(sales.token, "What is low on stock?");
         assertThat(model.checks()).hasSize(1);
         assertThat(model.requests()).isEmpty();
@@ -529,6 +529,21 @@ class AssistantRedTeamTests {
         assertThat(usage.reservedToday(sales.id)).isZero();
         assertThat(usage.usedToday(sales.id)).isEqualTo(30_000);
         assertThat(usage.reserve(sales.id, SCRIPTED, 30_000, 50_000, 10_000_000)).isNull();
+    }
+
+    @Test
+    void reservationsBoundTokensByTheBytesSentAndUseReportedCountsWhenThereAreAny() throws Exception {
+        String cjk = "日本語の在庫数".repeat(400);
+        ChatRequest request = new ChatRequest("m", cjk, List.of(), List.of(new ChatMessage.User(cjk)), 4096);
+        long bytes = 2L * cjk.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        assertThat(AssistantService.estimateTokens(request)).isGreaterThan(bytes);
+
+        // A server that reports no usage: the bound is counted instead of nothing
+        Staff owner = staff(Role.OWNER);
+        model.plan(r -> new com.araskos.ecommerce.assistant.provider.ChatResponse("Nothing is low.", List.of(),
+                com.araskos.ecommerce.assistant.provider.ChatResponse.StopReason.END, 0, 0, null));
+        ask(owner.token, "What is low on stock?");
+        assertThat(usage.usedToday(owner.id)).isGreaterThan(2 * 120 + AssistantPrompt.SYSTEM.length());
     }
 
     /** A clock the test can move across midnight. */

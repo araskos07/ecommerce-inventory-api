@@ -58,11 +58,12 @@ public class TwoFactorController {
     }
 
     @Operation(summary = "Set up an authenticator during sign-in",
-            description = "For an owner who must use two-step sign-in and has no authenticator yet: returns the QR code "
-                    + "and secret. The sign-in completes with the first code.")
+            description = "For an owner who must use two-step sign-in and has no authenticator yet: returns the QR code, "
+                    + "the secret and a new challenge bound to this setup. The sign-in completes with that challenge and "
+                    + "the first code.")
     @SecurityRequirements
     @PostMapping("/api/auth/login/two-factor/setup")
-    public TwoFactorService.Setup setUpDuringSignIn(@Valid @RequestBody ChallengeOnly request) {
+    public AuthService.Enrolment setUpDuringSignIn(@Valid @RequestBody ChallengeOnly request) {
         return authService.beginEnrolment(request.challenge());
     }
 

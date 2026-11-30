@@ -76,7 +76,11 @@ or a readable cookie plus a server-side store, for two endpoints that the header
   version, so a password change makes it worthless) and `twoFactor: CODE`. `POST /api/auth/login/two-factor`
   with the challenge and a code or a recovery code opens the session. An owner without an authenticator gets
   `twoFactor: ENROL` instead, sets one up with the challenge (QR code and key) and completes the sign-in with its
-  first code.
+  first code. The setup answer carries a new challenge bound to the fingerprint of the pending secret it stored;
+  only that challenge completes the enrolment, and only while that secret is still the pending one. Replacing a
+  pending secret and turning one on are conditional updates (`enabled_datetime is null`, same secret), so a setup
+  that runs alongside a confirmation can never overwrite a confirmed authenticator; once it is on, a new one
+  needs the owner's reset.
 - **Throttled like passwords**: every code attempt is counted before it is checked; five wrong codes lock code
   entry for that account for 15 minutes, on every instance (the shared counter table of
   [ADR 0005](0005-persistent-throttling.md)). Wrong codes and locks appear in the sign-in history.

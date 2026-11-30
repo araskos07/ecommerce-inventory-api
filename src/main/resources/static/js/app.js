@@ -2492,7 +2492,8 @@
     slot.innerHTML = `${setupBlock(setup)}<form novalidate>${field('code', 'Code from the app', codeInput())}
       <button type="submit" class="btn btn-primary">${t('Turn on and sign in')}</button></form>`;
     const form = slot.querySelector('form');
-    onSubmit(form, async (v) => signedIn(await api('POST', '/api/auth/login/two-factor', { challenge, code: v.code })));
+    // The setup answer carries a challenge bound to this secret; only that one completes the sign-in
+    onSubmit(form, async (v) => signedIn(await api('POST', '/api/auth/login/two-factor', { challenge: setup.challenge, code: v.code })));
     form.querySelector('input').focus();
   }
 

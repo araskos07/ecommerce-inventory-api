@@ -89,8 +89,11 @@ class TwoFactorSignInTests {
         String stored = secrets.findById(id(email)).orElseThrow().getSecretCipher();
         assertThat(stored).startsWith("v1:").doesNotContain((String) JsonPath.read(setup, "$.secret"));
 
-        complete(challenge, "000000".equals(code(secret, 0)) ? "111111" : "000000", null).andExpect(status().isUnauthorized());
-        MvcResult done = complete(challenge, code(secret, 0), null).andExpect(status().isOk())
+        String bound = JsonPath.read(setup, "$.challenge");
+        // The challenge from the password step does not complete an enrolment; the one bound to this setup does
+        complete(challenge, code(secret, 0), null).andExpect(status().isUnauthorized());
+        complete(bound, "000000".equals(code(secret, 0)) ? "111111" : "000000", null).andExpect(status().isUnauthorized());
+        MvcResult done = complete(bound, code(secret, 0), null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").exists())
                 .andExpect(jsonPath("$.recoveryCodes.length()").value(10)).andReturn();
         assertThat(done.getResponse().getHeader("Set-Cookie")).contains("HttpOnly");
@@ -219,6 +222,26 @@ class TwoFactorSignInTests {
     }
 
     @Test
+    void anEnrolmentChallengeOnlyConfirmsTheSetupItStartedAndAConfirmedOneCannotBeReplaced() throws Exception {
+        String email = staff(Role.OWNER);
+        String challenge = JsonPath.read(login(email).andReturn().getResponse().getContentAsString(), "$.challenge");
+        String mine = mvc.perform(json(post("/api/auth/login/two-factor/setup"), "{\"challenge\":\"" + challenge + "\"}"))
+                .andReturn().getResponse().getContentAsString();
+        // Someone else with the same password step starts another setup, which replaces the pending secret
+        String theirs = mvc.perform(json(post("/api/auth/login/two-factor/setup"), "{\"challenge\":\"" + challenge + "\"}"))
+                .andReturn().getResponse().getContentAsString();
+        byte[] mySecret = base32(JsonPath.read(mine, "$.secret"));
+        byte[] theirSecret = base32(JsonPath.read(theirs, "$.secret"));
+        // Neither challenge confirms the other setup's secret
+        complete(JsonPath.read(mine, "$.challenge"), code(mySecret, 0), null).andExpect(status().isUnauthorized());
+        complete(JsonPath.read(mine, "$.challenge"), code(theirSecret, 0), null).andExpect(status().isUnauthorized());
+        complete(JsonPath.read(theirs, "$.challenge"), code(theirSecret, 0), null).andExpect(status().isOk());
+        // Once on, no further setup can overwrite the authenticator
+        mvc.perform(json(post("/api/auth/login/two-factor/setup"), "{\"challenge\":\"" + challenge + "\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void promotionToOwnerEndsSessionsOpenedWithThePasswordAlone() throws Exception {
         String owner = enrolOwner(staff(Role.OWNER));
         String managerEmail = staff(Role.MANAGER);
@@ -344,7 +367,7 @@ class TwoFactorSignInTests {
         String challenge = JsonPath.read(login(email).andReturn().getResponse().getContentAsString(), "$.challenge");
         String setup = mvc.perform(json(post("/api/auth/login/two-factor/setup"), "{\"challenge\":\"" + challenge + "\"}"))
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(complete(challenge, code(base32(JsonPath.read(setup, "$.secret")), 0), null)
+        return JsonPath.read(complete(JsonPath.read(setup, "$.challenge"), code(base32(JsonPath.read(setup, "$.secret")), 0), null)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.token");
     }
 

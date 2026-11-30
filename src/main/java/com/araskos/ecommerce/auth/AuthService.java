@@ -144,7 +144,11 @@ public class AuthService {
         java.util.List<String> newCodes = null;
         boolean accepted;
         if (SignInChallenges.ENROL.equals(challenge.kind())) {
-            newCodes = twoFactor.confirm(user, code);
+            // Only the setup this challenge started can be confirmed with it
+            if (challenge.pending() == null) {
+                return Boolean.FALSE;
+            }
+            newCodes = twoFactor.confirm(user, code, challenge.pending());
             accepted = newCodes != null;
         } else if (recoveryCode != null && !recoveryCode.isBlank()) {
             accepted = twoFactor.checkRecoveryCode(user, recoveryCode);
@@ -160,8 +164,12 @@ public class AuthService {
                 : new SignIn(signIn.body().withRecoveryCodes(newCodes), signIn.refreshToken(), signIn.sessionExpiresAt());
     }
 
-    /** Starts the authenticator setup of an owner who must have one before the sign-in can complete. */
-    public com.araskos.ecommerce.auth.twofactor.TwoFactorService.Setup beginEnrolment(String challengeToken) {
+    /**
+     * Starts the authenticator setup of an owner who must have one before the sign-in can complete. The answer
+     * carries a new challenge bound to this setup: the sign-in completes only with a code of this secret, so a
+     * second setup started with the same password step cannot be confirmed in its place.
+     */
+    public Enrolment beginEnrolment(String challengeToken) {
         SignInChallenges.Challenge challenge = challenges.read(challengeToken);
         if (!SignInChallenges.ENROL.equals(challenge.kind())) {
             throw new AuthenticationFailedException("This sign-in has expired. Please sign in again.");
@@ -170,8 +178,14 @@ public class AuthService {
             User user = userRepository.findByIdAndDeletedAtIsNull(challenge.userId())
                     .filter(u -> u.getVersion() != null && u.getVersion() == challenge.version())
                     .orElseThrow(() -> new AuthenticationFailedException("This sign-in has expired. Please sign in again."));
-            return twoFactor.begin(user);
+            var pending = twoFactor.start(user);
+            return new Enrolment(pending.setup().secret(), pending.setup().otpauthUri(), pending.setup().qrCode(),
+                    challenges.issueBound(user, pending.fingerprint()));
         });
+    }
+
+    /** An authenticator setup during sign-in, with the challenge that completes it. */
+    public record Enrolment(String secret, String otpauthUri, String qrCode, String challenge) {
     }
 
     /**

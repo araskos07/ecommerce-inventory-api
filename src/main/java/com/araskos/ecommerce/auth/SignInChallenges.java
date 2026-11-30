@@ -32,22 +32,33 @@ public class SignInChallenges {
     private final JwtService jwtService;
     private final JwtDecoder jwtDecoder;
 
-    public record Challenge(long userId, String kind, long version) {
+    /** {@code pending} names the authenticator setup an enrolment challenge was bound to, or is null. */
+    public record Challenge(long userId, String kind, long version, String pending) {
     }
 
     public AuthResponse issue(User user, String kind) {
-        Instant now = Instant.now();
-        Instant expiresAt = now.plus(LIFETIME);
-        String token = jwtService.encode(JwtClaimsSet.builder()
+        Instant expiresAt = Instant.now().plus(LIFETIME);
+        return AuthResponse.secondStep(kind, token(user, kind, null, expiresAt), expiresAt);
+    }
+
+    /** An enrolment challenge that only completes with the setup whose pending secret has this fingerprint. */
+    public String issueBound(User user, String pendingFingerprint) {
+        return token(user, ENROL, pendingFingerprint, Instant.now().plus(LIFETIME));
+    }
+
+    private String token(User user, String kind, String pending, Instant expiresAt) {
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
                 .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(user.getId()))
-                .issuedAt(now)
+                .issuedAt(Instant.now())
                 .expiresAt(expiresAt)
                 .claim(JwtService.USE, USE)
                 .claim("kind", kind)
-                .claim("ver", user.getVersion())
-                .build());
-        return AuthResponse.secondStep(kind, token, expiresAt);
+                .claim("ver", user.getVersion());
+        if (pending != null) {
+            claims.claim("pending", pending);
+        }
+        return jwtService.encode(claims.build());
     }
 
     public Challenge read(String token) {
@@ -57,7 +68,8 @@ public class SignInChallenges {
             if (!USE.equals(jwt.getClaimAsString(JwtService.USE)) || !(version instanceof Number number)) {
                 throw expired();
             }
-            return new Challenge(Long.parseLong(jwt.getSubject()), jwt.getClaimAsString("kind"), number.longValue());
+            return new Challenge(Long.parseLong(jwt.getSubject()), jwt.getClaimAsString("kind"), number.longValue(),
+                    jwt.getClaimAsString("pending"));
         } catch (JwtException | IllegalArgumentException e) {
             throw expired();
         }

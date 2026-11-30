@@ -63,6 +63,10 @@ public class TwoFactorService {
     public record Setup(String secret, String otpauthUri, String qrCode) {
     }
 
+    /** A started setup and the fingerprint of the pending secret it stored, to bind a sign-in challenge to it. */
+    public record Pending(Setup setup, String fingerprint) {
+    }
+
     /** Must this person use two-step sign-in before they can sign in? */
     public boolean required(User user) {
         return properties.ownerRequired() && user.getRole() == Role.OWNER && !demoGuard.isDemoAccount(user);
@@ -92,22 +96,37 @@ public class TwoFactorService {
     /** Starts (or restarts) a setup with a new secret. Nothing changes for sign-in until it is confirmed. */
     @Transactional
     public Setup begin(User user) {
+        return start(user).setup();
+    }
+
+    /**
+     * Starts a setup. Refused once two-step sign-in is on: a new authenticator then needs the owner's reset. The
+     * pending secret is replaced with a conditional update, so a setup that read the row before a confirmation
+     * committed cannot overwrite the confirmed secret.
+     */
+    @Transactional
+    public Pending start(User user) {
         demoGuard.protect(user);
         if (!available(user)) {
             throw new BusinessException("Two-step sign-in is available for owners and managers");
         }
-        TwoFactorSecret row = secrets.findById(user.getId()).orElseGet(TwoFactorSecret::new);
-        if (row.isEnabled()) {
-            throw new BusinessException("Two-step sign-in is already on");
-        }
         byte[] secret = Totp.newSecret();
-        row.setUserId(user.getId());
-        row.setSecretCipher(cipher.encrypt(secret, user.getId()));
-        row.setLastUsedStep(0);
-        row.setCreatedAt(LocalDateTime.now());
-        secrets.save(row);
+        String sealed = cipher.encrypt(secret, user.getId());
+        LocalDateTime now = LocalDateTime.now();
+        if (secrets.existsById(user.getId())) {
+            if (secrets.replacePending(user.getId(), sealed, now) == 0) {
+                throw new BusinessException("Two-step sign-in is already on");
+            }
+        } else {
+            TwoFactorSecret row = new TwoFactorSecret();
+            row.setUserId(user.getId());
+            row.setSecretCipher(sealed);
+            row.setCreatedAt(now);
+            // A parallel first setup makes this insert fail on the primary key instead of overwriting anything
+            secrets.saveAndFlush(row);
+        }
         String uri = Totp.uri(properties.issuer(), user.getEmail(), secret);
-        return new Setup(Totp.base32(secret), uri, QrCodes.svgDataUri(uri));
+        return new Pending(new Setup(Totp.base32(secret), uri, QrCodes.svgDataUri(uri)), fingerprint(sealed));
     }
 
     /**
@@ -117,11 +136,22 @@ public class TwoFactorService {
      */
     @Transactional
     public List<String> confirm(User user, String code) {
+        return confirm(user, code, null);
+    }
+
+    /**
+     * Confirms the pending setup whose fingerprint is given (a sign-in challenge is bound to the setup it started);
+     * null accepts whichever setup is pending. Turning it on is conditional on exactly the checked secret still
+     * being the pending one.
+     */
+    @Transactional
+    public List<String> confirm(User user, String code, String expectedFingerprint) {
         TwoFactorSecret row = secrets.findById(user.getId()).filter(s -> !s.isEnabled()).orElse(null);
-        if (row == null || !accept(row, code)) {
+        if (row == null || (expectedFingerprint != null && !expectedFingerprint.equals(fingerprint(row.getSecretCipher())))
+                || !accept(row, code)
+                || secrets.enable(user.getId(), row.getSecretCipher(), LocalDateTime.now()) != 1) {
             return null;
         }
-        row.setEnabledAt(LocalDateTime.now());
         List<String> fresh = newRecoveryCodes(user.getId());
         auditService.recordAs(user, "auth.two-factor.on", "User", user.getId(), "Turned on two-step sign-in");
         return fresh;
@@ -191,11 +221,8 @@ public class TwoFactorService {
             return false;
         }
         long step = Totp.matchingStep(secret, code, Totp.step(clock.instant()), row.getLastUsedStep());
-        if (step < 0 || secrets.useStep(row.getUserId(), step) != 1) {
-            return false;
-        }
-        row.setLastUsedStep(step);
-        return true;
+        // Only the conditional update writes; the row read above is never written back
+        return step >= 0 && secrets.useStep(row.getUserId(), step) == 1;
     }
 
     private List<String> newRecoveryCodes(Long userId) {
@@ -223,6 +250,11 @@ public class TwoFactorService {
             out.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
         }
         return out.toString();
+    }
+
+    /** Identifies a pending secret without revealing it: the hash of its stored, encrypted form. */
+    static String fingerprint(String sealed) {
+        return OpaqueTokens.hash(sealed);
     }
 
     static String normalizeRecoveryCode(String code) {

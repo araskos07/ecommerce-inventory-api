@@ -91,6 +91,16 @@ class TotpTest {
     }
 
     @Test
+    void truncatedSealedValuesAreRefusedBeforeDecryption() {
+        SecretCipher cipher = new SecretCipher(new SecretKeySpec(TwoFactorKeyConfig.keyBytes("k".repeat(32), false), "AES"));
+        for (int length : new int[] {0, 5, 12, 27}) {
+            String stored = "v1:" + Base64.getEncoder().encodeToString(new byte[length]);
+            assertThatThrownBy(() -> cipher.decrypt(stored, 7)).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("too short");
+        }
+    }
+
+    @Test
     void refusesToStartWithoutAnEncryptionKeyOutsideTheDemo() {
         ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(TwoFactorKeyConfig.class);
         runner.withPropertyValues("app.demo-mode=false").run(context -> assertThat(context.getStartupFailure())

@@ -49,6 +49,9 @@ public class SecretCipher {
         }
         try {
             byte[] all = Base64.getDecoder().decode(stored.substring(PREFIX.length()));
+            if (all.length < NONCE_BYTES + TAG_BITS / Byte.SIZE) {
+                throw new IllegalStateException("The authenticator secret is too short to be a sealed value");
+            }
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, all, 0, NONCE_BYTES));
             cipher.updateAAD(aad(userId));

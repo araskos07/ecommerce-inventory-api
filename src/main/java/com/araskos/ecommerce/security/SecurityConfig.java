@@ -27,12 +27,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Stateless security: every API call carries a JWT in the Authorization header.
+ * Stateless security: every API call carries a short-lived JWT access token in the Authorization header. Only
+ * the refresh and cookie sign-out endpoints read a cookie, and they check that the request comes from this site.
  * The token only proves who is calling. Their role is read from the database on every request,
  * so a role change or a deactivated account takes effect immediately, not when the token expires.
  */
 @Configuration
 @EnableMethodSecurity
+@org.springframework.boot.context.properties.EnableConfigurationProperties(com.araskos.ecommerce.session.SessionProperties.class)
 public class SecurityConfig {
 
     /**
@@ -82,6 +84,8 @@ public class SecurityConfig {
                                 "/fonts/**", "/uploads/**", "/favicon.ico", "/error", "/manifest.webmanifest", "/icons/**",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // Read the refresh cookie instead of an access token; guarded against cross-site requests
+                        .requestMatchers(HttpMethod.POST, "/api/auth/session/refresh", "/api/auth/session/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         // Every other API call needs a signed-in staff member; the exact permission
                         // is checked on each endpoint with @PreAuthorize
@@ -108,6 +112,9 @@ public class SecurityConfig {
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            if (!JwtService.ACCESS.equals(jwt.getClaimAsString(JwtService.USE))) {
+                throw new org.springframework.security.authentication.BadCredentialsException("Not an access token");
+            }
             Long userId = CurrentUser.id(jwt);
             if (!sessionService.isActive(jwt.getId(), userId)) {
                 throw new org.springframework.security.authentication.DisabledException("This session has ended");

@@ -104,7 +104,7 @@ class PostgresIntegrationTests {
     void migrationsMatchTheEntitiesAndTheDemoShopLoads() {
         // Versioned migrations only; Flyway also lists the creation of the schema itself
         var migrations = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null).toList();
-        assertThat(migrations).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+        assertThat(migrations).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
         assertThat(migrations).allMatch(m -> m.getState().isApplied() && !m.getState().isFailed());
 
         assertThat(jdbc.queryForObject("select count(*) from depotly.orders", Long.class)).isGreaterThan(300);
@@ -348,6 +348,73 @@ class PostgresIntegrationTests {
         assertThat(productService.search("_", null, page).content()).allMatch(p -> p.name().contains("_") || p.sku().contains("_"));
         assertThat(purchaseService.search(null, null, "\\", page).content()).allMatch(p -> p.supplierName().contains("\\")
                 || (p.invoiceNumber() != null && p.invoiceNumber().contains("\\")));
+    }
+
+    @Test
+    void dayTotalsOfOnePersonAreCheckedUnderALockOnPostgres() throws Exception {
+        Long warehouse = userService.create(new CreateUserRequest("Split", "Worker", unique(), null, "Secret123x", Role.WAREHOUSE)).id();
+        String sku = "PG-" + UUID.randomUUID().toString().substring(0, 8);
+        long product = productService.create(new com.araskos.ecommerce.product.dto.ProductRequest("Item " + sku, sku, null, null,
+                new java.math.BigDecimal("10.00"), null)).id();
+        stockService.applyAdjustment(product, 100, "Opening stock");
+        var removal = new com.araskos.ecommerce.stock.dto.StockAdjustmentRequest(product, -10, "Recount");
+        assertThat(as(warehouse, () -> stockService.adjust(removal)).movement()).isNotNull();
+        assertThat(as(warehouse, () -> stockService.adjust(removal)).approval().summary()).endsWith("(24-hour total: 20 units)");
+
+        String supplier = "Parallel " + sku;
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newCachedThreadPool();
+        try {
+            CountDownLatch booked = new CountDownLatch(1);
+            CountDownLatch go = new CountDownLatch(1);
+            Future<String> first = pool.submit(() -> as(warehouse, () -> tx.execute(status -> {
+                String result = purchase(supplier, product).status().name();
+                booked.countDown();
+                try {
+                    go.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return result;
+            })));
+            assertThat(booked.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<String> second = pool.submit(() -> as(warehouse, () -> purchase(supplier.toUpperCase(java.util.Locale.ROOT), product).status().name()));
+            try {
+                second.get(1, TimeUnit.SECONDS);
+            } catch (TimeoutException | ExecutionException waiting) {
+                // waiting for the first purchase's lock is what should happen
+            }
+            go.countDown();
+
+            assertThat(first.get(60, TimeUnit.SECONDS)).isEqualTo("RECEIVED");
+            assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo("PENDING_APPROVAL");
+        } finally {
+            pool.shutdownNow();
+        }
+        String plans = new TransactionTemplate(transactionManager).execute(status -> {
+            jdbc.execute("set local enable_seqscan = off");
+            return explain("select 1 from depotly.stock_movements where product_id = 1 and created_by = 1 and created_datetime >= now()")
+                    + explain("select 1 from depotly.buying where created_by = 1 and supplier_key = 'a' and created_datetime >= now()");
+        });
+        assertThat(plans).contains("ix_stock_movements_product_author").contains("ix_buying_author_supplier");
+    }
+
+    private com.araskos.ecommerce.purchase.dto.PurchaseResponse purchase(String supplier, long product) {
+        return purchaseService.create(new com.araskos.ecommerce.purchase.dto.PurchaseRequest(supplier, null, null, null,
+                List.of(new com.araskos.ecommerce.purchase.dto.PurchaseRequest.Item(product, 5, new java.math.BigDecimal("300.00")))));
+    }
+
+    private static <T> T as(Long userId, java.util.function.Supplier<T> work) {
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test").header("alg", "none")
+                .subject(String.valueOf(userId)).claim("name", "Warehouse").build();
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt,
+                        Role.WAREHOUSE.permissions().stream().map(p -> new org.springframework.security.core.authority.SimpleGrantedAuthority(p.name())).toList()));
+        try {
+            return work.get();
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
     }
 
     private String explain(String sql) {

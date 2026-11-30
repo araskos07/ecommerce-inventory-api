@@ -1,10 +1,10 @@
 // Keyboard shortcuts and their help.
-import { newOrder } from '../app.js';
 import { assistant } from './assistant.js';
 import { $ } from './dom.js';
 import { MOD, t } from './format.js';
 import { esc } from './helpers.js';
 import { FLOOR_NAV } from './nav.js';
+import { newOrder } from './pages/orders.js';
 import { searchInput } from './search.js';
 import { can, session } from './session.js';
 import { closePop, drawer, openPop } from './ui.js';

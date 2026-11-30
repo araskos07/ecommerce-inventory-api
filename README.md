@@ -154,6 +154,8 @@ Controllers → Services (rules, transactions, audit) → Repositories → Postg
                                      ApprovalDecisionService.approve() runs the action later
 ```
 
+Design decisions are recorded in [docs/adr](docs/adr/README.md), and the risks they address in the [threat model](docs/threat-model.md).
+
 The code is organised by feature:
 
 ```

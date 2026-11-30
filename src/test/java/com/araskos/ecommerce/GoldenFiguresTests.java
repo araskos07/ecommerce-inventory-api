@@ -160,6 +160,14 @@ class GoldenFiguresTests {
     }
 
     @Test
+    void salesReportLoadsNoOrders() {
+        var statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.clear();
+        reports.sales(LocalDate.parse("2025-01-01"), LocalDate.parse("2025-03-31"));
+        assertThat(statistics.getEntityLoadCount()).isZero();
+    }
+
+    @Test
     void dashboardHidesMoneyAndContactsByPermission() {
         signInAs(Role.WAREHOUSE);
         String warehouse = render(dashboard.getSummary());

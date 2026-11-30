@@ -31,9 +31,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             """)
     Optional<Order> findActiveWithDetails(@Param("id") Long id);
 
-    @Query("select o from Order o where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :since")
-    List<Order> findSince(@Param("since") LocalDateTime since, @Param("excluded") OrderStatus excluded);
-
     /** Ids of the newest active orders; the page decides how many. */
     @Query("select o.id from Order o where o.deletedAt is null order by o.createdAt desc, o.id desc")
     List<Long> findNewestIds(Pageable pageable);
@@ -139,6 +136,63 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                               @Param("excluded") OrderStatus excluded);
 
     long countByDeletedAtIsNull();
+
+    // ---- Sales report: every figure is summed by the database over [from, to) ----------------------------
+
+    @Query("""
+            select sum(o.totalAmount), count(o) from Order o
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :from and o.createdAt < :to
+            """)
+    List<Object[]> reportTotals(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                @Param("excluded") OrderStatus excluded);
+
+    @Query("""
+            select count(o) from Order o
+            where o.deletedAt is null and o.status = :status and o.createdAt >= :from and o.createdAt < :to
+            """)
+    long countByStatusBetween(@Param("status") OrderStatus status, @Param("from") LocalDateTime from,
+                              @Param("to") LocalDateTime to);
+
+    /** Rows of [category name or null, revenue, units]. */
+    @Query("""
+            select c.name, sum(i.lineTotal), sum(i.quantity)
+            from OrderItem i join i.order o join i.product p left join p.category c
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :from and o.createdAt < :to
+            group by c.name
+            """)
+    List<Object[]> reportByCategory(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                    @Param("excluded") OrderStatus excluded);
+
+    /** Rows of [year, month, revenue]. */
+    @Query("""
+            select year(o.createdAt), month(o.createdAt), sum(o.totalAmount)
+            from Order o
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :from and o.createdAt < :to
+            group by year(o.createdAt), month(o.createdAt)
+            """)
+    List<Object[]> reportRevenueByMonth(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                        @Param("excluded") OrderStatus excluded);
+
+    /** Rows of [year, month, units]. */
+    @Query("""
+            select year(o.createdAt), month(o.createdAt), sum(i.quantity)
+            from OrderItem i join i.order o
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :from and o.createdAt < :to
+            group by year(o.createdAt), month(o.createdAt)
+            """)
+    List<Object[]> reportUnitsByMonth(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                      @Param("excluded") OrderStatus excluded);
+
+    /** Rows of [customer id, first name, last name, email, orders, revenue], biggest spenders first. */
+    @Query("""
+            select c.id, c.firstName, c.lastName, c.email, count(o), sum(o.totalAmount)
+            from Order o join o.customer c
+            where o.deletedAt is null and o.status <> :excluded and o.createdAt >= :from and o.createdAt < :to
+            group by c.id, c.firstName, c.lastName, c.email
+            order by sum(o.totalAmount) desc, c.id
+            """)
+    List<Object[]> reportTopCustomers(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                      @Param("excluded") OrderStatus excluded, Pageable pageable);
 
     /** One row per customer: how many orders, what they spent (cancelled orders excluded) and when they last ordered. */
     @Query("""

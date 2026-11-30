@@ -174,6 +174,31 @@ class PersistentThrottleTests {
     }
 
     @Test
+    void refusedAttemptsDuringAnAddressLockAreCountedPerAccount() {
+        String email = unique("real");
+        Long userId = userService.create(new CreateUserRequest("Real", "Account", email, null, "Secret123x", Role.SALES)).id();
+        ClientInfo client = new ClientInfo(randomIp(), "test");
+        for (int i = 0; i < 20; i++) {
+            String guess = unique("guess");
+            assertThatThrownBy(() -> authService.login(new LoginRequest(guess, "Wrong123x!"), client))
+                    .isInstanceOf(AuthenticationFailedException.class);
+        }
+        String stranger = unique("stranger");
+        for (String who : List.of(stranger, email, unique("another"), email)) {
+            assertThatThrownBy(() -> authService.login(new LoginRequest(who, "Wrong123x!"), client))
+                    .isInstanceOf(TooManyAttemptsException.class);
+        }
+
+        // The account's refused attempts are its own, under its email and kept as long as its other attempts
+        assertThat(jdbc.queryForList("select attempt_count from sign_in_attempts where reason = 'LOCKED' and user_id = ?",
+                Integer.class, userId)).containsExactly(2);
+        assertThat(jdbc.queryForObject("select email from sign_in_attempts where reason = 'LOCKED' and user_id = ?",
+                String.class, userId)).isEqualTo(email);
+        assertThat(jdbc.queryForList("select attempt_count from sign_in_attempts where reason = 'LOCKED'"
+                + " and user_id is null and ip_address = ?", Integer.class, client.ip())).containsExactly(2);
+    }
+
+    @Test
     void failuresWithoutAnAccountGoAfterThirtyDaysTheRestAfterNinety() {
         String email = unique("kept");
         Long userId = userService.create(new CreateUserRequest("Kept", "Longer", email, null, "Secret123x", Role.SALES)).id();

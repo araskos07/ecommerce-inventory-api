@@ -28,9 +28,10 @@ for 90 days.
   instance adds its local count to the shared row in batches: on a client's first call in a window,
   then every twentieth of the limit or every five seconds. If the database cannot be reached the local
   count decides, so the API keeps working.
-- Attempts refused while a key is locked are kept as one `LOCKED` row per key and lock window
-  (`lock_window`, a hash of both, unique), whose `attempt_count` grows and whose time is the latest
-  attempt. The security page shows the number and counts it in the failed sign-ins of the last day.
+- Attempts refused while a key is locked are kept as one `LOCKED` row per key, lock window and account
+  (`lock_window`, a hash of the three, unique; emails without an account share one row), whose
+  `attempt_count` grows and whose time is the latest attempt. An address lock refusing attempts at real
+  accounts thus files them under those accounts, with their 90-day retention. The security page shows the number and counts it in the failed sign-ins of the last day.
 - Retention: failed attempts that name no account are removed after 30 days, every other attempt after
   90, counters a day after their window. Indexes on `(ip_address, created_datetime)` and
   `(lower(email), created_datetime)` serve lookups by address and by email.

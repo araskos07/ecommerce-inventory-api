@@ -125,14 +125,17 @@ public class SessionService {
     }
 
     /**
-     * A sign-in refused because its key is locked. All attempts refused during one lock share a single row that
-     * counts them, so someone hammering a locked account cannot grow the table by a row per request.
+     * A sign-in refused because its key is locked. The attempts refused during one lock share a row per account
+     * (and one for emails without an account) that counts them, so someone hammering a locked key cannot grow
+     * the table by a row per request.
      *
      * @param window names the locked key and the start of its lock
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordLocked(String email, Long userId, String window, ClientInfo client) {
-        String lockWindow = sha256(window);
+        // One row per lock and account: an address lock refuses attempts at many accounts, and each account's
+        // attempts stay under its own email and retention. Emails without an account share one row per lock.
+        String lockWindow = sha256(window + "|" + (userId == null ? "-" : userId));
         Timestamp now = Timestamp.valueOf(LocalDateTime.now());
         String count = "update " + attemptsTable + " set attempt_count = attempt_count + 1, created_datetime = ?"
                 + " where lock_window = ?";

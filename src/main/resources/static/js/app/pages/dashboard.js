@@ -11,8 +11,6 @@ import { adjustStock } from './stock.js';
 import { can } from '../session.js';
 import { cell, grid, loading, meter, pageHead, statusPill } from '../widgets.js';
 
-// ---------- Overview ----------
-
 export async function renderDashboard() {
   view.innerHTML = pageHead('Overview', '') + loading();
   const [d, pending] = await Promise.all([get('/api/dashboard'), get('/api/approvals?status=PENDING')]);

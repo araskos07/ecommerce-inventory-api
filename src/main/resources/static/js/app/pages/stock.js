@@ -15,8 +15,6 @@ import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';
 import { cell, empty, grid, loading, meter, movePill, pageHead } from '../widgets.js';
 
-// ---------- Stock ----------
-
 export const stockState = { tab: 'levels', search: '', onlyLow: false, sort: 'quantity_asc', page: 0, movesPage: 0 };
 export const stockSelection = new Set();
 // Rows seen on any page, so a purchase can be made for products selected on several pages

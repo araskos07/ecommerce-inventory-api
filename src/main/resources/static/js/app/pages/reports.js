@@ -9,8 +9,6 @@ import { editCustomer } from './customers.js';
 import { can } from '../session.js';
 import { cell, loading, pageHead } from '../widgets.js';
 
-// ---------- Reports ----------
-
 export const reportRange = { preset: '90', from: '', to: '' };
 export const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function rangeOf(preset) {

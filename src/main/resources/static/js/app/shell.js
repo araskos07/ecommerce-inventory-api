@@ -1,10 +1,10 @@
 // The header around every page: theme, language, notifications and the account menu.
-import { paintUser, showLogin, signOut } from '../app.js';
 import { api, get } from './api.js';
 import { $, $$ } from './dom.js';
 import { ago, buildFormats, t } from './format.js';
 import { esc } from './helpers.js';
 import { I } from './icons.js';
+import { paintUser, showLogin, signOut } from './login.js';
 import { refreshCounts } from './nav.js';
 import { openProfile } from './pages/profile.js';
 import { repaintNav, route } from './router.js';
@@ -13,8 +13,6 @@ import { showHelp } from './shortcuts.js';
 import { closePop, openPop, popover, toast } from './ui.js';
 import { roleChip } from './widgets.js';
 
-// ---------- Theme ----------
-
 export function setTheme(next) {
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem('depotly.theme', next); } catch { /* private mode */ }
@@ -22,7 +20,6 @@ export function setTheme(next) {
 export const toggleTheme = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 $('#theme-btn').addEventListener('click', toggleTheme);
 
-// ---------- Language ----------
 // English, Polish, Turkish, German and Spanish. The choice is remembered in the browser.
 
 /** Fills the fixed parts of index.html: data-i18n sets the text, data-i18n-attr="placeholder" etc. an attribute. */

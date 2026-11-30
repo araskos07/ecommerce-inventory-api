@@ -54,7 +54,6 @@ export const csvText = (header, rows) => {
   return '\uFEFF' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
 };
 
-// ---------- Assistant ----------
 // A side panel that answers questions with read-only lookups. It exists only when the server has a model
 // provider configured; the answer streams over a POST (fetch + ReadableStream), because EventSource cannot
 // send the Authorization header. Nothing is kept on the server: the conversation lives in this page only.

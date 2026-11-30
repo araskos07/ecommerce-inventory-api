@@ -1,10 +1,10 @@
 // My account: password, two-step sign-in and signed-in devices.
-import { codeInput, mountRecoveryCodes, recoveryCodesBlock, setupBlock } from '../../app.js';
 import { ApiError, api, get } from '../api.js';
 import { ago, date, t } from '../format.js';
 import { field, input, onSubmit } from '../forms.js';
 import { esc } from '../helpers.js';
 import { I } from '../icons.js';
+import { codeInput, mountRecoveryCodes, recoveryCodesBlock, setupBlock } from '../login.js';
 import { PERM_LABEL } from './console.js';
 import { deviceLabel } from './security.js';
 import { session } from '../session.js';

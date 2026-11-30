@@ -5,8 +5,6 @@ import { t } from './format.js';
 import { I } from './icons.js';
 import { can } from './session.js';
 
-// ---------- Navigation ----------
-
 export const FLOOR_NAV = [
   { group: null, items: [
     { route: 'dashboard', label: 'Overview', perm: 'DASHBOARD_VIEW', key: 'd' },

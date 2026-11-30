@@ -19,8 +19,6 @@ import { can, session } from './session.js';
 import { closePop, drawer } from './ui.js';
 import { empty, pageHead } from './widgets.js';
 
-// ---------- Router ----------
-
 export const ROUTES = {
   dashboard: { render: renderDashboard, perm: 'DASHBOARD_VIEW', title: 'Overview' },
   approvals: { render: renderApprovals, perm: null, title: 'Approvals' },

@@ -13,8 +13,6 @@ import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';
 import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
 
-// ---------- Orders ----------
-
 export const orderQuery = { status: '', search: '', sort: 'created_desc', page: 0 };
 export const orderSelection = new Set();
 

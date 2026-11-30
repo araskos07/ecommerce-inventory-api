@@ -6,8 +6,6 @@ import { esc } from './helpers.js';
 import { route } from './router.js';
 import { drawer, toast } from './ui.js';
 
-// ---------- Forms ----------
-
 export const field = (name, label, control, hint = '') => `
   <div class="field" data-field="${name}"><label for="f-${name}">${esc(t(label))}</label>${control}${hint ? `<span class="hint">${t(hint)}</span>` : ''}</div>`;
 export const input = (name, value = '', attrs = '') => `<input id="f-${name}" name="${name}" value="${esc(value)}" ${attrs}>`;

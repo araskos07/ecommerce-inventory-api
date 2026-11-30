@@ -3,8 +3,6 @@ import { $, $$ } from './dom.js';
 import { t } from './format.js';
 import { esc } from './helpers.js';
 
-// ---------- Building blocks ----------
-
 export const pageHead = (title, sub, actions = '', crumbs = '') => `
   <header class="page-head"><div>${crumbs ? `<div class="crumbs">${esc(t(crumbs))}</div>` : ''}<h1>${esc(t(title))}</h1>${sub ? `<p>${t(sub)}</p>` : ''}</div>
     ${actions ? `<div class="actions">${actions}</div>` : ''}</header>`;

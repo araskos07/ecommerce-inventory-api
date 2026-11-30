@@ -16,8 +16,6 @@ import { can } from './session.js';
 import { setLanguage, toggleTheme } from './shell.js';
 import { closePop } from './ui.js';
 
-// ---------- Global search ----------
-
 export const searchInput = $('#gsearch-input');
 export let searchState = { items: [], at: 0 };
 export function searchPages(q) {

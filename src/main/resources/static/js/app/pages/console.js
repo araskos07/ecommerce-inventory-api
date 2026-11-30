@@ -9,8 +9,6 @@ import { session } from '../session.js';
 import { confirmInline, copyText, drawer, toast } from '../ui.js';
 import { RANK, avatar, cell, grid, loading, pageHead, roleChip } from '../widgets.js';
 
-// ---------- Owner console ----------
-
 export const AUDIT_KIND = (action) => {
   if (action.startsWith('approval')) return ['approval', I.shield];
   if (action.startsWith('stock') || action.startsWith('purchase')) return ['stock', I.stock];

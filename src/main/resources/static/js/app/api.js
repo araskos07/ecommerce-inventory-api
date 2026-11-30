@@ -1,10 +1,8 @@
 // The API client: the access token in memory, its renewal through the refresh cookie, downloads.
-import { showLogin } from '../app.js';
 import { t } from './format.js';
 import { authorizedFetch, createTokenStore, csvText, singleFlight } from './helpers.js';
+import { showLogin } from './login.js';
 import { toast } from './ui.js';
-
-// ---------- API & session ----------
 
 export class ApiError extends Error {
   constructor(message, status, fields) { super(message); this.status = status; this.fields = fields || {}; }

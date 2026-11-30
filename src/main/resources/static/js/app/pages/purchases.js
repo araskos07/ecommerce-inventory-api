@@ -13,8 +13,6 @@ import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';
 import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
 
-// ---------- Purchases ----------
-
 export const purchaseState = { status: '', search: '', sort: 'date_desc', page: 0 };
 
 export async function renderPurchases() {

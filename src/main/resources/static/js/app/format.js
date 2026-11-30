@@ -1,8 +1,6 @@
 // Text, numbers and dates in the chosen language.
 import { modKey } from './helpers.js';
 
-// ---------- Formatting ----------
-
 export const { t } = window.I18N;
 export const MOD = modKey(navigator.userAgentData?.platform || navigator.platform);
 // Formatters follow the chosen language (dates, decimal separators); prices stay in euro

@@ -4,8 +4,6 @@ import { t } from './format.js';
 import { esc } from './helpers.js';
 import { I } from './icons.js';
 
-// ---------- Toasts ----------
-
 export function toast(message, type = 'ok') {
   const el = document.createElement('div');
   el.className = 'toast ' + type;
@@ -14,7 +12,6 @@ export function toast(message, type = 'ok') {
   setTimeout(() => el.remove(), type === 'ok' ? 3500 : 6500);
 }
 
-// ---------- Drawer ----------
 // Remembers unsaved edits: closing a drawer with a changed form asks before throwing the changes away.
 
 export let lastFocus = null;
@@ -87,8 +84,6 @@ export function confirmInline(container, message, actionLabel, onConfirm) {
   };
   container.querySelector('[data-yes]').focus();
 }
-
-// ---------- Dropdowns: notifications, account ----------
 
 export let openPop = null;
 export function closePop() { if (openPop) { openPop.el.remove(); openPop.btn?.setAttribute('aria-expanded', 'false'); openPop = null; } }

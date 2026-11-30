@@ -8,8 +8,6 @@ import { can } from '../session.js';
 import { confirmInline, toast } from '../ui.js';
 import { avatar, cell, grid, loading, pageHead, pill } from '../widgets.js';
 
-// ---------- Security (owner console) ----------
-
 /** "Chrome on macOS" in the reader's language. */
 export const deviceLabel = (d) => { const m = /^(.+) on (.+)$/.exec(d || ''); return m ? t('{browser} on {system}', { browser: m[1], system: m[2] }) : t(d || 'Unknown device'); };
 

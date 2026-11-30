@@ -1,12 +1,12 @@
 // The assistant: a side panel that answers questions with read-only lookups. It exists only when the server has a
 // model provider configured; the answer streams over a POST (fetch + ReadableStream), because EventSource cannot
 // send the Authorization header. Nothing is kept on the server: the conversation lives in this page only.
-import { showLogin } from '../app.js';
 import { authFetch, get, tokens } from './api.js';
 import { $, $$ } from './dom.js';
 import { t } from './format.js';
 import { esc, mdToHtml, sseParser } from './helpers.js';
 import { I } from './icons.js';
+import { showLogin } from './login.js';
 import { can, session } from './session.js';
 import { closePop } from './ui.js';
 

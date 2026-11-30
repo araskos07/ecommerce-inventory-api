@@ -15,8 +15,6 @@ export function sentForApproval(approval) {
   refreshCounts();
 }
 
-// ---------- Approvals ----------
-
 export const APPROVAL_TYPES = { PURCHASE: ['Purchase', I.purchases], STOCK_ADJUSTMENT: ['Stock correction', I.stock], ORDER_CANCEL: ['Cancellation', I.orders] };
 export const approvalState = { tab: 'PENDING', grid: {} };
 

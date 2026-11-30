@@ -10,8 +10,6 @@ import { can, lookups } from '../session.js';
 import { confirmInline, drawer, toast } from '../ui.js';
 import { cell, grid, loading, meter, movePill, pageHead, productImage, thumb } from '../widgets.js';
 
-// ---------- Products ----------
-
 export const productQuery = { search: '', categoryId: '', sort: 'name_asc', page: 0 };
 
 export async function renderProducts() {

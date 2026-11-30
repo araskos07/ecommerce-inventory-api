@@ -11,8 +11,6 @@ import { can, lookups } from '../session.js';
 import { confirmInline, drawer, toast } from '../ui.js';
 import { avatar, grid, loading, pageHead, statusPill } from '../widgets.js';
 
-// ---------- Customers ----------
-
 export const customerState = { search: '', grid: { sort: 'name', dir: 'asc' } };
 
 export async function renderCustomers() {

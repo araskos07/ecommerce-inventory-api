@@ -1,0 +1,8 @@
+# Layered on docker-compose.demo.yml for the browser tests:
+#   docker compose -f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml up --build
+# Every request of the suite comes from one address, and a run makes more API calls per minute than a person
+# would, so the per-address limit is raised for this local stack only.
+services:
+  app:
+    environment:
+      RATE_LIMIT_PER_MINUTE: "5000"

@@ -1,26 +1,27 @@
-// Runs small helpers of the browser app (src/main/resources/static/js/app.js) with sample data.
-// Usage: node app-helpers.test.mjs <path to app.js> [check name]
-// Started by BrowserHelpersTests; prints one line per check and exits with 1 when any check fails.
-import { readFileSync } from 'node:fs';
+// Runs small helpers of the browser app (src/main/resources/static/js) with sample data, and checks that the
+// app uses them where it should. Usage: node --test src/test/js, or node app-helpers.test.mjs [js folder] [check name]
+// (BrowserHelpersTests starts one check at a time). Each passing check also prints "ok <name>".
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
+import test from 'node:test';
 
-const src = readFileSync(process.argv[2], 'utf8');
-const only = process.argv[3];
+const here = dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+const root = args[0] || join(here, '..', '..', 'main', 'resources', 'static', 'js');
+const only = args[1];
 
-// Cuts "const <name> = ...;" out of app.js (up to the first ';' outside brackets) and evaluates it
+// Every module of the app (the entry and the folder beside it) as one text, for checks on how helpers are used
+const modules = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? modules(join(dir, e.name))
+  : e.name.endsWith('.js') ? [join(dir, e.name)] : []));
+const files = [join(root, 'app.js'), ...modules(join(root, 'app'))];
+const src = files.map((file) => readFileSync(file, 'utf8')).join('\n');
+const helpers = await import(pathToFileURL(join(root, 'app', 'helpers.js')).href);
+
 function helper(name) {
-  const start = src.indexOf(`const ${name} = `);
-  assert.ok(start >= 0, `app.js has no helper named ${name}`);
-  let depth = 0;
-  let end = start;
-  for (; end < src.length; end++) {
-    const c = src[end];
-    if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c)) depth--;
-    else if (c === ';' && depth === 0) break;
-  }
-  return new Function(`${src.slice(start, end + 1)}\nreturn ${name};`)();
+  assert.equal(typeof helpers[name], 'function', `helpers.js exports no function named ${name}`);
+  return helpers[name];
 }
 
 const checks = {
@@ -65,29 +66,17 @@ const checks = {
     assert.doesNotMatch(src, /\['⌘ |>⌘ Enter</);
     assert.equal(src.match(/\$\{MOD\} (K|Enter)/g)?.length, 3);
   },
-  'csv-cells': async () => {
-    // Runs the real saveCsv with a fake document and reads back the file it would download
-    const start = src.indexOf('function saveCsv(');
-    const end = src.indexOf('async function rules()', start);
-    assert.ok(start >= 0 && end > start, 'app.js has no saveCsv function');
-    let blob;
-    const sandbox = {
-      Blob,
-      URL: { createObjectURL(value) { blob = value; return 'blob:test'; }, revokeObjectURL() {} },
-      document: { createElement() { return { click() {}, remove() {} }; }, body: { appendChild() {} } },
-      setTimeout() {}, toast() {}, t: (x) => x,
-    };
-    vm.createContext(sandbox);
-    vm.runInContext(`${src.slice(start, end)}\nthis.saveCsv = saveCsv;`, sandbox);
-    sandbox.saveCsv('test.csv', ['value'], [
+  'csv-cells': () => {
+    const text = helper('csvText')(['value'], [
       ['=1+1'], ['+SUM(1)'], ['-formula'], ['@SUM(1)'], ['\tformula'], ['\rformula'],
       [-12], [12], ['plain'], ['a,b'], ['a"b'], ['a;b'], ['a\nb'], [null], [undefined],
     ]);
-    const text = Buffer.from(await blob.arrayBuffer()).toString('utf8');
     assert.equal(text, '﻿' + [
       'value', "'=1+1", "'+SUM(1)", "'-formula", "'@SUM(1)", "'\tformula", "\"'\rformula\"",
       '-12', '12', 'plain', '"a,b"', '"a""b"', '"a;b"', '"a\nb"', '', '',
     ].join('\r\n'));
+    // The download built in the browser writes exactly this text
+    assert.match(src, /const text = csvText\(header, rows\);/);
   },
   'sse-parser': () => {
     const sseParser = helper('sseParser');
@@ -144,7 +133,7 @@ const checks = {
     assert.equal(helper('createTokenStore')().get(), null);
     // No token in web storage: only the theme and the assistant model are stored, and an old token is removed
     assert.doesNotMatch(src, /sessionStorage/);
-    assert.deepEqual(src.match(/localStorage\.setItem\([^,]+/g), ["localStorage.setItem('depotly.theme'", 'localStorage.setItem(ASSISTANT_MODEL_KEY']);
+    assert.deepEqual(src.match(/localStorage\.setItem\([^,]+/g).sort(), ["localStorage.setItem('depotly.theme'", 'localStorage.setItem(ASSISTANT_MODEL_KEY'].sort());
     assert.match(src, /localStorage\.removeItem\('depotly\.token'\)/);
     assert.doesNotMatch(src, /TOKEN_KEY|localStorage\.getItem\('depotly\.token'\)/);
     // The Authorization header is set in one place only
@@ -237,15 +226,10 @@ const checks = {
   },
 };
 
-let failed = 0;
 for (const [name, check] of Object.entries(checks)) {
   if (only && name !== only) continue;
-  try {
+  test(name, async () => {
     await check();
     console.log(`ok ${name}`);
-  } catch (e) {
-    failed++;
-    console.log(`not ok ${name}: ${e.message}`);
-  }
+  });
 }
-process.exit(failed ? 1 : 0);

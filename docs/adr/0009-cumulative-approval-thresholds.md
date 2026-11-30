@@ -39,7 +39,13 @@ page.
 - **Who did it.** [`V12__cumulative_approval_totals.sql`](../../src/main/resources/db/migration/V12__cumulative_approval_totals.sql)
   adds `created_by` to `stock_movements` (index on `product_id, created_by, created_datetime`) and
   `created_by` and `supplier_key` to `buying` (index on `created_by, supplier_key, created_datetime`).
-  Rows written before the migration have no author and are not counted.
+  Existing rows are backfilled in the same migration where the author can be derived: a purchase from the
+  requester of its approval request (so every purchase still waiting counts) or from its `purchase.create`
+  audit entry; an adjustment from the approved request applied within seconds of it with the same change, or
+  from its `stock.adjust` audit entry with the same change and resulting quantity.
+  `V12_1__Backfill_supplier_keys` (a Java migration, because the key uses the application's normalisation)
+  fills the supplier key of every existing purchase. Rows without such a trace (made by the system) keep no
+  author and are not counted; waiting adjustment requests always counted, since they carry their requester.
 - **Concurrency.** Two parallel actions of one person must not both pass on totals that do not contain each
   other. Before reading the total, the action locks one row in `approval_window_locks`, keyed by person and
   product or person and supplier (`INSERT ... ON CONFLICT DO NOTHING`, then `SELECT ... FOR UPDATE`, the

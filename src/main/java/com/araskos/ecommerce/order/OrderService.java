@@ -88,7 +88,7 @@ public class OrderService {
 
         // Merge duplicate lines of the same product into one
         Map<Long, Integer> quantities = new LinkedHashMap<>();
-        request.items().forEach(i -> quantities.merge(i.productId(), i.quantity(), Integer::sum));
+        request.items().forEach(i -> quantities.merge(i.productId(), i.quantity(), OrderService::addQuantities));
         quantities.forEach((productId, quantity) -> {
             Product product = productService.findActive(productId);
             order.addItem(new OrderItem(product, quantity));
@@ -131,6 +131,15 @@ public class OrderService {
                 item.getProduct(), item.getQuantity(), MovementType.SALE_CANCEL, order.getOrderNumber()));
         auditService.record("order.cancel", "Order", id, order.getOrderNumber() + " cancelled, stock returned");
         return OrderResponse.from(order);
+    }
+
+    // Merged lines must not overflow into a small (and wrong) quantity
+    private static int addQuantities(int a, int b) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException tooLarge) {
+            throw new IllegalArgumentException("Quantity is too large");
+        }
     }
 
     private Order findActive(Long id) {

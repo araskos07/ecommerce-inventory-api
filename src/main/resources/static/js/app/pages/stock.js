@@ -1,5 +1,4 @@
 // Stock: levels, the shelf map, the movement history and stock adjustments.
-import { newPurchase } from '../../app.js';
 import { api, get } from '../api.js';
 import { $, $$, view } from '../dom.js';
 import { dateTime, money, moneyShort, plural, t } from '../format.js';
@@ -10,6 +9,7 @@ import { combo } from '../lines.js';
 import { sentForApproval } from './approvals.js';
 import { reorderLines } from './dashboard.js';
 import { editProduct } from './products.js';
+import { newPurchase } from './purchases.js';
 import { route } from '../router.js';
 import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';

@@ -23,4 +23,14 @@ public interface ApprovalRequestRepository extends JpaRepository<ApprovalRequest
     long countByStatusAndDecidedAtAfter(ApprovalStatus status, java.time.LocalDateTime since);
 
     boolean existsByTypeAndTargetIdAndStatus(ApprovalType type, Long targetId, ApprovalStatus status);
+
+    /** Units of the adjustment requests of one person and product that still wait for a decision. */
+    @Query("""
+            select coalesce(sum(abs(a.quantity)), 0) from ApprovalRequest a
+            where a.type = com.araskos.ecommerce.approval.ApprovalType.STOCK_ADJUSTMENT
+              and a.status = com.araskos.ecommerce.approval.ApprovalStatus.PENDING
+              and a.targetId = :productId and a.requestedById = :userId and a.createdAt >= :since
+            """)
+    long pendingAdjustedUnits(@Param("productId") Long productId, @Param("userId") Long userId,
+                              @Param("since") java.time.LocalDateTime since);
 }

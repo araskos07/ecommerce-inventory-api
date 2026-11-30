@@ -1,0 +1,57 @@
+package com.araskos.ecommerce.approval;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The rolling window over which one person's actions are added up before they are compared with the
+ * approval limits (ADR 0009), and the lock that makes that check safe when the same person sends two
+ * actions at once.
+ */
+@Component
+public class ApprovalWindow {
+
+    public static final Duration LENGTH = Duration.ofHours(24);
+
+    private final JdbcTemplate jdbc;
+    private final String table;
+
+    public ApprovalWindow(JdbcTemplate jdbc, @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema) {
+        this.jdbc = jdbc;
+        this.table = schema == null || schema.isBlank() ? "approval_window_locks" : schema.trim() + ".approval_window_locks";
+    }
+
+    /** The oldest moment that still counts. */
+    public LocalDateTime start() {
+        return LocalDateTime.now().minus(LENGTH);
+    }
+
+    /**
+     * Locks the row of one person and product, or person and supplier, until the caller's transaction ends.
+     * A second action with the same key waits here and then sees the first one's movement, purchase or
+     * request. Taken before any stock row is read, always one key per action, so it cannot deadlock.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lock(String scope, Long userId, Object subject) {
+        String key = scope + ":" + userId + ":" + subject;
+        jdbc.update("insert into " + table + " (lock_key) values (?) on conflict do nothing", key);
+        List<String> locked = jdbc.queryForList("select lock_key from " + table + " where lock_key = ? for update", String.class, key);
+        if (locked.isEmpty()) {
+            throw new ConcurrencyFailureException("Approval window lock " + key + " is missing");
+        }
+    }
+
+    /** A supplier name as it is grouped: whitespace removed and lower case, the same in every server language. */
+    public static String supplierKey(String supplierName) {
+        return supplierName.replaceAll("(?U)\\s+", "").toLowerCase(Locale.ROOT);
+    }
+}

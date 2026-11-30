@@ -70,7 +70,7 @@ public class ApprovalDecisionService {
         ApprovalRequest request = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Approval request not found: " + id));
         if (request.getStatus() != ApprovalStatus.PENDING) {
-            throw new BusinessException("This request was already " + request.getStatus().name().toLowerCase());
+            throw new BusinessException("This request was already " + request.getStatus().name().toLowerCase(java.util.Locale.ROOT));
         }
         // Four-eyes rule: nobody signs off on their own request
         if (Objects.equals(request.getRequestedById(), Actor.id()) && !Actor.isSystem()) {

@@ -21,6 +21,7 @@ public class SessionService {
 
     private final UserSessionRepository sessions;
     private final SignInAttemptRepository attempts;
+    private final com.araskos.ecommerce.audit.AuditService auditService;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public UserSession start(User user, ClientInfo client, LocalDateTime expiresAt) {
@@ -60,6 +61,9 @@ public class SessionService {
         if (session.getRevokedAt() == null) {
             session.setRevokedAt(LocalDateTime.now());
             session.setRevokedReason(reason);
+            if ("SIGNED_OUT".equals(reason)) {
+                auditService.record("auth.logout", "User", session.getUserId(), "Signed out");
+            }
         }
     }
 
@@ -76,7 +80,11 @@ public class SessionService {
 
     @Transactional
     public int endOthers(Long userId, String keepSessionId, String reason) {
-        return sessions.revokeOthersForUser(userId, keepSessionId, LocalDateTime.now(), reason);
+        int ended = sessions.revokeOthersForUser(userId, keepSessionId, LocalDateTime.now(), reason);
+        if ("SIGNED_OUT_ELSEWHERE".equals(reason)) {
+            auditService.record("auth.logout.others", "User", userId, "Signed out " + ended + " other devices");
+        }
+        return ended;
     }
 
     @Transactional(readOnly = true)

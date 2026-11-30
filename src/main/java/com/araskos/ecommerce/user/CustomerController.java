@@ -25,7 +25,8 @@ public class CustomerController {
     private final UserService userService;
     private final OrderRepository orderRepository;
 
-    public record CustomerStats(Long customerId, long orders, BigDecimal spent, LocalDateTime lastOrderAt) {
+    // orders counts every order; countedOrders only those that count towards spent (not cancelled)
+    public record CustomerStats(Long customerId, long orders, BigDecimal spent, LocalDateTime lastOrderAt, long countedOrders) {
     }
 
     @GetMapping
@@ -38,7 +39,8 @@ public class CustomerController {
     public List<CustomerStats> stats() {
         return orderRepository.customerStats(OrderStatus.CANCELLED).stream()
                 .map(s -> new CustomerStats(s.getCustomerId(), s.getOrders(),
-                        s.getSpent() == null ? BigDecimal.ZERO : s.getSpent(), s.getLastOrderAt()))
+                        s.getSpent() == null ? BigDecimal.ZERO : s.getSpent(), s.getLastOrderAt(),
+                        s.getCountedOrders() == null ? 0 : s.getCountedOrders()))
                 .toList();
     }
 

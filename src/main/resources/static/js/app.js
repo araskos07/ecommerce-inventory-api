@@ -180,7 +180,11 @@
 
   /** Builds a CSV in the browser from rows already on screen. A BOM makes Excel read the accents correctly. */
   function saveCsv(name, header, rows) {
-    const cell = (v) => { const x = v === null || v === undefined ? '' : String(v); return /[",;\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const cell = (v) => {
+      let x = v === null || v === undefined ? '' : String(v);
+      if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(x)) x = "'" + x;
+      return /[",;\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+    };
     const text = '\uFEFF' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
     const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: name });
     document.body.appendChild(link); link.click(); link.remove();
@@ -1150,6 +1154,9 @@
     paint();
   }
 
+  // One customer's lifetime figures from /api/customers/stats, which covers every order (an order page holds at most 100)
+  const customerTotals = (statRows, id) => statRows.find((r) => String(r.customerId) === String(id)) || { orders: 0, countedOrders: 0, spent: 0, lastOrderAt: null };
+
   async function editCustomer(id) {
     const edit = can('CUSTOMERS_MANAGE');
     if (!id) {
@@ -1160,11 +1167,11 @@
     drawer.open(u.fullName, '', null, { tabs: [
       { id: 'details', label: 'Details', render: async () => customerForm(u, edit) + await addressesHtml(id, edit), mount: (body) => mountCustomerForm(body, u) },
       ...(can('ORDERS_VIEW') ? [{ id: 'orders', label: 'Orders', render: async () => {
-        const page = await get(`/api/orders?customerId=${id}&size=100&sort=created_desc`);
-        const live = page.content.filter((o) => o.status !== 'CANCELLED');
-        const spent = live.reduce((s, o) => s + Number(o.totalAmount), 0);
+        const [page, statRows] = await Promise.all([get(`/api/orders?customerId=${id}&size=100&sort=created_desc`), get('/api/customers/stats')]);
+        const totals = customerTotals(statRows, id);
+        const spent = Number(totals.spent);
         return `<div class="kv-strip"><div><span>${t('Orders')}</span><strong>${page.totalElements}</strong></div><div><span>${t('Lifetime value')}</span><strong>${money(spent)}</strong></div>
-          <div><span>${t('Average order')}</span><strong>${live.length ? money(spent / live.length) : '—'}</strong></div><div><span>${t('Last order')}</span><strong style="font-size:13px">${page.content[0] ? date(page.content[0].createdAt) : '—'}</strong></div></div>
+          <div><span>${t('Average order')}</span><strong>${totals.countedOrders ? money(spent / totals.countedOrders) : '—'}</strong></div><div><span>${t('Last order')}</span><strong style="font-size:13px">${page.content[0] ? date(page.content[0].createdAt) : '—'}</strong></div></div>
           <div class="grid-wrap"><table><thead><tr><th>${t('Order')}</th><th>${t('Placed')}</th><th>${t('Status')}</th><th class="num">${t('Total')}</th></tr></thead><tbody>
           ${page.content.map((o) => `<tr class="clickable" data-order="${o.id}"><td class="strong">${esc(o.orderNumber)}</td><td class="muted">${dateTime(o.createdAt)}</td><td>${statusPill(o.status)}</td><td class="num strong">${money(o.totalAmount)}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${t('No orders yet')}</td></tr>`}
           </tbody></table></div>`;
@@ -1317,6 +1324,18 @@
   const stockState = { tab: 'levels', search: '', onlyLow: false, grid: { sort: 'level', dir: 'asc' } };
   const stockSelection = new Set();
 
+  // Groups stock rows into aisles, one per category, sorted by name. A Map, so any category name works,
+  // including names like "constructor" or "__proto__" that a plain object already has
+  const shelfAisles = (rows) => {
+    const aisles = new Map();
+    rows.forEach((s) => {
+      const name = s.categoryName || 'Uncategorised';
+      if (!aisles.has(name)) aisles.set(name, []);
+      aisles.get(name).push(s);
+    });
+    return [...aisles].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  };
+
   async function renderStock() {
     view.innerHTML = pageHead('Stock', '', [can('STOCK_ADJUST') && `<button class="btn" data-adjust>${I.stock}${t('Adjust stock')}</button>`,
       can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-receive>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
@@ -1367,10 +1386,9 @@
       // A top-down view of the shelves: one aisle per category, one bin per product, filled to its level
       paint = () => {
         const rows = filtered();
-        const aisles = {};
-        rows.forEach((s) => { (aisles[s.categoryName || 'Uncategorised'] ||= []).push(s); });
+        const aisles = shelfAisles(rows);
         list.innerHTML = rows.length ? `<div class="legend" style="margin:8px 2px 10px"><span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>${t('Healthy')}</span><span><i style="background:color-mix(in srgb,var(--warn) 40%,transparent)"></i>${t('At or below reorder level')}</span><span><i style="border:1.5px solid var(--danger)"></i>${t('Empty')}</span><span class="faint">${t('Fill height shows stock against three times the reorder level. Click a bin to open the product.')}</span></div>
-          <div class="map">${Object.entries(aisles).sort().map(([name, items], i) => `<section class="aisle"><div class="aisle-head">${t('Aisle {a}: {name}', { a: String.fromCharCode(65 + i), name: esc(name) })}<small>${plural(items.length, 'bin')}</small></div>
+          <div class="map">${aisles.map(([name, items], i) => `<section class="aisle"><div class="aisle-head">${t('Aisle {a}: {name}', { a: String.fromCharCode(65 + i), name: esc(name) })}<small>${plural(items.length, 'bin')}</small></div>
             <div class="bins">${items.map((s) => { const pct = Math.min(100, (s.quantity / Math.max(s.lowStockThreshold * 3, 1)) * 100);
               return `<button class="bin ${s.quantity === 0 ? 'out' : s.lowStock ? 'low' : ''}" data-bin="${s.productId}" title="${esc(s.productName)}: ${esc(t('{q} on hand, reorder at {r}', { q: s.quantity, r: s.lowStockThreshold }))}"><i class="fill" style="height:${pct}%"></i><span>${esc(s.productName)}</span><b>${s.quantity}</b></button>`; }).join('')}</div></section>`).join('')}</div>`
           : `<div class="grid-wrap">${empty('No products match')}</div>`;

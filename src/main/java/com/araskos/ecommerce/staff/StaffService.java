@@ -82,6 +82,8 @@ public class StaffService {
             ensureAnotherOwner();
         }
         user.markDeleted();
+        // Account row before session rows, the same order as sign-in and password changes, so these never deadlock
+        userRepository.saveAndFlush(user);
         sessionService.endAll(user.getId(), "ACCOUNT_DEACTIVATED");
         auditService.record("staff.deactivate", "User", id, "Deactivated " + user.getFullName());
     }
@@ -92,7 +94,9 @@ public class StaffService {
         demoGuard.protect(user);
         com.araskos.ecommerce.auth.PasswordPolicy.check(password, user.getEmail());
         user.setPasswordHash(passwordEncoder.encode(password));
+        // Write the account before ending the sessions, so no sign-in with the old password outlives the reset.
         // A reset password means the old one may be known to someone else: sign out every device
+        userRepository.saveAndFlush(user);
         sessionService.endAll(user.getId(), "PASSWORD_RESET");
         auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
     }
@@ -112,6 +116,9 @@ public class StaffService {
     }
 
     private void ensureAnotherOwner() {
+        // Lock the owner rows first. Two owners demoting or deactivating each other at the same moment
+        // then run one after the other, and the second one counts after the first has committed.
+        userRepository.lockActiveByRole(Role.OWNER);
         if (userRepository.countByRoleAndDeletedAtIsNull(Role.OWNER) <= 1) {
             throw new BusinessException("The shop needs at least one owner");
         }

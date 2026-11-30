@@ -61,7 +61,8 @@ public class PurchaseService {
         }
         ApprovalRules rules = settingsService.approvalRules();
         boolean needsApproval = !Actor.can(Permission.APPROVALS_DECIDE)
-                && purchase.getTotalAmount().compareTo(rules.purchaseThreshold()) > 0;
+                && (purchase.getTotalAmount().compareTo(rules.purchaseThreshold()) > 0
+                || largestQuantityPerProduct(purchase) > rules.stockAdjustmentThreshold());
         purchase.setStatus(needsApproval ? PurchaseStatus.PENDING_APPROVAL : PurchaseStatus.RECEIVED);
         purchaseRepository.save(purchase);
 
@@ -83,6 +84,11 @@ public class PurchaseService {
     @Transactional
     public void receive(Long purchaseId) {
         Purchase purchase = findPending(purchaseId);
+        // A product may have been removed while the purchase waited; never add stock nobody can see
+        purchase.getItems().stream().map(PurchaseItem::getProduct).filter(Product::isDeleted).findFirst().ifPresent(p -> {
+            throw new com.araskos.ecommerce.common.BusinessException(
+                    "%s was removed after this purchase was made. Reject the request instead.".formatted(p.getName()));
+        });
         purchase.setStatus(PurchaseStatus.RECEIVED);
         addToStock(purchase);
     }
@@ -99,6 +105,14 @@ public class PurchaseService {
             throw new com.araskos.ecommerce.common.BusinessException("This purchase is not waiting for approval");
         }
         return purchase;
+    }
+
+    // Lines for the same product are added up, so splitting a large quantity into lines cannot avoid approval
+    private static long largestQuantityPerProduct(Purchase purchase) {
+        return purchase.getItems().stream()
+                .collect(java.util.stream.Collectors.groupingBy(item -> item.getProduct().getId(),
+                        java.util.stream.Collectors.summingLong(PurchaseItem::getQuantity)))
+                .values().stream().mapToLong(Long::longValue).max().orElse(0);
     }
 
     private void addToStock(Purchase purchase) {

@@ -12,10 +12,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 /**
- * Writes the audit trail. The acting user is read from the current login token;
+ * Writes the audit trail. The acting user's id comes from the token and role from the database;
  * work done without a signed-in user (startup, demo data) is recorded as "System".
  */
 @Service
@@ -23,6 +22,7 @@ import java.util.List;
 public class AuditService {
 
     private final AuditLogRepository repository;
+    private final com.araskos.ecommerce.user.UserRepository userRepository;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(String action, String entityType, Long entityId, String details) {
@@ -31,8 +31,8 @@ public class AuditService {
         if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
             log.setActorId(Long.valueOf(jwt.getSubject()));
             log.setActorName(String.valueOf(jwt.getClaims().getOrDefault("name", "Unknown")));
-            List<String> roles = jwt.getClaimAsStringList("roles");
-            log.setActorRole(roles != null && !roles.isEmpty() ? roles.get(0) : null);
+            log.setActorRole(userRepository.findById(log.getActorId())
+                    .map(user -> user.getRole().name()).orElse(null));
         } else {
             log.setActorName("System");
         }
@@ -51,7 +51,7 @@ public class AuditService {
     @Transactional(readOnly = true)
     public PageResponse<AuditEntry> search(String action, String search, Pageable pageable) {
         return PageResponse.of(repository.search(action == null ? "" : action,
-                search == null ? "" : search.trim().toLowerCase(), pageable), AuditEntry::from);
+                search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT), pageable), AuditEntry::from);
     }
 
     public long countSince(LocalDateTime since) {

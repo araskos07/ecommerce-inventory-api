@@ -36,13 +36,14 @@ public class OrderService {
     private final com.araskos.ecommerce.approval.ApprovalService approvalService;
     private final com.araskos.ecommerce.approval.ApprovalRequestRepository approvalRepository;
     private final com.araskos.ecommerce.audit.AuditService auditService;
+    private final jakarta.persistence.EntityManager entityManager;
 
     public static final Map<String, String> SORTABLE = Map.of(
             "created", "createdAt", "total", "totalAmount", "number", "orderNumber");
 
     @Transactional(readOnly = true)
     public PageResponse<OrderResponse> search(OrderStatus status, Long customerId, String search, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase();
+        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
         return PageResponse.of(orderRepository.search(status, customerId, term, pageable), OrderResponse::from);
     }
 
@@ -57,6 +58,9 @@ public class OrderService {
             throw new BusinessException("Only pending orders can be cancelled");
         }
         if (!Actor.can(Permission.APPROVALS_DECIDE) && settingsService.approvalRules().orderCancelNeedsApproval()) {
+            // Bump the order's version, so a completion running at the same time fails instead of leaving a
+            // completed order with a cancellation request nobody can approve
+            entityManager.lock(order, jakarta.persistence.LockModeType.OPTIMISTIC_FORCE_INCREMENT);
             var approval = approvalService.submit(ApprovalType.ORDER_CANCEL, id, order.getItems().size(), order.getTotalAmount(),
                     "Cancel %s for %s".formatted(order.getOrderNumber(), order.getCustomer().getFullName()),
                     reason == null || reason.isBlank() ? null : reason.trim());
@@ -88,7 +92,7 @@ public class OrderService {
 
         // Merge duplicate lines of the same product into one
         Map<Long, Integer> quantities = new LinkedHashMap<>();
-        request.items().forEach(i -> quantities.merge(i.productId(), i.quantity(), Integer::sum));
+        request.items().forEach(i -> quantities.merge(i.productId(), i.quantity(), OrderService::addQuantities));
         quantities.forEach((productId, quantity) -> {
             Product product = productService.findActive(productId);
             order.addItem(new OrderItem(product, quantity));
@@ -131,6 +135,15 @@ public class OrderService {
                 item.getProduct(), item.getQuantity(), MovementType.SALE_CANCEL, order.getOrderNumber()));
         auditService.record("order.cancel", "Order", id, order.getOrderNumber() + " cancelled, stock returned");
         return OrderResponse.from(order);
+    }
+
+    // Merged lines must not overflow into a small (and wrong) quantity
+    private static int addQuantities(int a, int b) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException tooLarge) {
+            throw new IllegalArgumentException("Quantity is too large");
+        }
     }
 
     private Order findActive(Long id) {

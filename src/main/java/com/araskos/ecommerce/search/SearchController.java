@@ -35,7 +35,7 @@ public class SearchController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<Hit> search(@RequestParam String q) {
-        String term = q == null ? "" : q.trim().toLowerCase();
+        String term = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
         List<Hit> hits = new ArrayList<>();
         if (term.length() < 2) {
             return hits;
@@ -47,7 +47,7 @@ public class SearchController {
         if (Actor.can(Permission.ORDERS_VIEW)) {
             orderRepository.search(null, null, term, PageRequest.of(0, PER_GROUP, Sort.by(Sort.Direction.DESC, "createdAt")))
                     .forEach(o -> hits.add(new Hit("order", o.getId(), o.getOrderNumber(),
-                            o.getCustomer().getFullName() + ", €" + o.getTotalAmount() + ", " + o.getStatus().name().toLowerCase())));
+                            o.getCustomer().getFullName() + ", €" + o.getTotalAmount() + ", " + o.getStatus().name().toLowerCase(java.util.Locale.ROOT))));
         }
         if (Actor.can(Permission.CUSTOMERS_VIEW)) {
             userRepository.searchCustomers(term, PageRequest.of(0, PER_GROUP)).forEach(u ->

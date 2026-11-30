@@ -37,7 +37,8 @@ public class ImageStorageService {
         if (file.getSize() > MAX_BYTES) {
             throw new IllegalArgumentException("Images can be at most 3 MB");
         }
-        String extension = EXTENSIONS.get(detectType(file));
+        String type = detectType(file);
+        String extension = type == null ? null : EXTENSIONS.get(type);
         if (extension == null) {
             throw new IllegalArgumentException("Only JPG, PNG and WebP images are supported");
         }

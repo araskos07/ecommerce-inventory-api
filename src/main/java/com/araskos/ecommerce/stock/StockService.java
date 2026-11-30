@@ -68,6 +68,11 @@ public class StockService {
     @Transactional
     public StockMovementResponse applyAdjustment(Long productId, int quantityChange, String reason) {
         Stock stock = findStock(productId);
+        // An approved request can arrive after the product was removed; never change stock nobody can see
+        if (stock.getProduct().isDeleted()) {
+            throw new BusinessException("%s was removed after this request was made. Reject the request instead."
+                    .formatted(stock.getProduct().getName()));
+        }
         StockMovement movement = change(stock, quantityChange, MovementType.ADJUSTMENT, reason);
         auditService.record("stock.adjust", "Product", productId,
                 "%s %+d (now %d): %s".formatted(stock.getProduct().getName(), quantityChange, movement.getQuantityAfter(), reason));
@@ -112,7 +117,12 @@ public class StockService {
         movement.setType(type);
         movement.setQuantityChange(delta);
         movement.setQuantityAfter(newQuantity);
-        movement.setReference(reference);
+        int end = reference == null ? 0 : Math.min(reference.length(), 120);
+        if (reference != null && end < reference.length() && end > 0
+                && Character.isHighSurrogate(reference.charAt(end - 1)) && Character.isLowSurrogate(reference.charAt(end))) {
+            end--;
+        }
+        movement.setReference(reference == null ? null : reference.substring(0, end));
         return movementRepository.save(movement);
     }
 

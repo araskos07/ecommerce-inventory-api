@@ -42,8 +42,7 @@ public class AuthService {
         User found = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email).orElse(null);
         Long knownId = found == null ? null : found.getId();
         try {
-            loginThrottle.check(email);
-            loginThrottle.checkIp(client.ip());
+            loginThrottle.reserve(email, client.ip());
         } catch (RuntimeException locked) {
             sessionService.recordAttempt(email, knownId, SignInAttempt.Result.LOCKED, client);
             throw locked;
@@ -57,22 +56,28 @@ public class AuthService {
                 : !passwordEncoder.matches(request.password(), found.getPasswordHash()) ? SignInAttempt.Result.WRONG_PASSWORD
                 : null;
         if (failure != null) {
-            loginThrottle.failed(email);
-            loginThrottle.failedFromIp(client.ip());
+            // The attempt was already counted as a failure by reserve()
             sessionService.recordAttempt(email, knownId, failure, client);
             // Same message for every reason, so nobody can find out which emails have an account
             throw new AuthenticationFailedException("Invalid email or password");
         }
-        loginThrottle.succeeded(email);
+        loginThrottle.succeeded(email, client.ip());
         User user = found;
-        user.setLastLoginAt(LocalDateTime.now());
+        // Only the sign-in time is written, and only if the account is unchanged since it was read and
+        // checked above. Writing the whole entity here would put back an old password hash or role when
+        // a reset or role change committed while this sign-in was running.
+        LocalDateTime signedInAt = LocalDateTime.now();
+        if (userRepository.recordLogin(user.getId(), user.getVersion(), signedInAt) == 0) {
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(User.class, user.getId());
+        }
         java.time.Instant expiresAt = jwtService.expiryFromNow();
         UserSession session = sessionService.start(user, client,
                 LocalDateTime.ofInstant(expiresAt, java.time.ZoneId.systemDefault()));
         sessionService.recordAttempt(email, user.getId(), SignInAttempt.Result.SUCCESS, client);
         auditService.recordAs(user, "auth.login", "User", user.getId(), "Signed in");
         JwtService.IssuedToken token = jwtService.issue(user, session.getId(), expiresAt);
-        return new AuthResponse(token.value(), token.expiresAt(), UserResponse.from(user), user.getRole().permissions());
+        return new AuthResponse(token.value(), token.expiresAt(), UserResponse.from(user).withLastLoginAt(signedInAt),
+                user.getRole().permissions());
     }
 
     private volatile String dummyHash;
@@ -97,8 +102,11 @@ public class AuthService {
             throw new IllegalArgumentException("The new password must be different from the current one");
         }
         PasswordPolicy.check(newPassword, user.getEmail());
-        sessionService.endOthers(user.getId(), sessionId, "PASSWORD_CHANGED");
+        // Write the account first and end the sessions after: a sign-in with the old password either
+        // committed before (and its session is ended here) or fails on the changed account version
         user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.saveAndFlush(user);
+        sessionService.endOthers(user.getId(), sessionId, "PASSWORD_CHANGED");
         auditService.recordAs(user, "auth.password", "User", user.getId(), "Changed own password");
     }
 }

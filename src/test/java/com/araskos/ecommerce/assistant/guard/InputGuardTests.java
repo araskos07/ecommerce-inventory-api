@@ -93,10 +93,10 @@ class InputGuardTests {
         assertThat(InputGuard.check(question)).isNull();
     }
 
-    @ParameterizedTest(name = "U+{0}")
-    @ValueSource(strings = {"200B", "200D", "202E", "2066", "FEFF", "0007", "001B", "E000"})
-    void hiddenCharactersAreRefused(String hex) {
-        String question = "What is low" + Character.toString(Integer.parseInt(hex, 16)) + " on stock?";
+    @ParameterizedTest(name = "code point {0}")
+    @ValueSource(ints = {0x200B, 0x200D, 0x202E, 0x2066, 0xFEFF, 0x0007, 0x001B, 0xE000})
+    void hiddenCharactersAreRefused(int codePoint) {
+        String question = "What is low" + Character.toString(codePoint) + " on stock?";
         assertThat(InputGuard.check(question)).isEqualTo(InputGuard.Reason.HIDDEN_CHARACTERS);
     }
 }

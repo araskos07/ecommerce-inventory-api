@@ -1,6 +1,7 @@
 package com.araskos.ecommerce.audit;
 
 import com.araskos.ecommerce.common.PageResponse;
+import com.araskos.ecommerce.security.CurrentUser;
 import com.araskos.ecommerce.user.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -29,7 +30,7 @@ public class AuditService {
         AuditLog log = base(action, entityType, entityId, details);
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            log.setActorId(Long.valueOf(jwt.getSubject()));
+            log.setActorId(CurrentUser.id(jwt));
             log.setActorName(String.valueOf(jwt.getClaims().getOrDefault("name", "Unknown")));
             log.setActorRole(userRepository.findById(log.getActorId())
                     .map(user -> user.getRole().name()).orElse(null));

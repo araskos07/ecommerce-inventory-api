@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.web;
 
+import com.araskos.ecommerce.common.LogSanitizer;
 import com.araskos.ecommerce.throttle.CounterStore;
 import com.araskos.ecommerce.throttle.InMemoryCounterStore;
 import lombok.extern.slf4j.Slf4j;
@@ -87,7 +88,7 @@ public class RateLimiter {
     }
 
     /** Seconds until the client's window starts again. */
-    public long retryAfterSeconds(String client) {
+    public long retryAfterSeconds() {
         return Math.max(1, 60 - clock.instant().getEpochSecond() % 60);
     }
 
@@ -149,7 +150,7 @@ public class RateLimiter {
     private void warn(Instant now, RuntimeException e) {
         if (lastStoreWarning.plus(Duration.ofMinutes(1)).isBefore(now)) {
             lastStoreWarning = now;
-            log.warn("Request limit counters are not reachable, counting on this instance only: {}", e.getMessage());
+            log.warn("Request limit counters are not reachable, counting on this instance only: {}", LogSanitizer.sanitize(e.getMessage()));
         }
     }
 }

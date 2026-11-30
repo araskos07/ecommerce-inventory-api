@@ -1,0 +1,57 @@
+# Layered on docker-compose.demo.yml and e2e/docker-compose.e2e.yml, only to capture the README screenshots:
+#   docker compose -f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml -f e2e/docker-compose.screenshots.yml up --build -d
+# Demo mode always turns the assistant off, so a second instance of the app runs on the same database outside demo
+# mode, on http://localhost:8081, with its assistant pointed at a stand-in for a local model server
+# (e2e/screenshots/model-stub.mjs). Paths are relative to the first file, the repository root.
+# The keys below are throwaway values for this local stack; never use them anywhere else.
+services:
+  # Healthy once the demo instance has filled the database (its last step records when the demo team last signed
+  # in), so "up --wait" returns only when the screenshots can start
+  demo-ready:
+    image: postgres:17
+    init: true
+    command: ["sleep", "infinity"]
+    environment:
+      PGPASSWORD: postgres
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "psql -h db -U postgres -d ecommerce -tAc \"select 1 from depotly.users where email = 'sales@ecommerce.local' and last_login_datetime is not null\" | grep -q 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 150
+
+  model-stub:
+    image: node:22-alpine
+    command: ["node", "/stub/model-stub.mjs"]
+    volumes:
+      - ./e2e/screenshots/model-stub.mjs:/stub/model-stub.mjs:ro
+
+  assistant:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+      model-stub:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/ecommerce
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      # The demo instance fills the database; this one only reads and writes it
+      DEMO_DATA: "false"
+      DEMO_MODE: "false"
+      JWT_SECRET: screenshots-only-signing-key-not-a-secret-0001
+      TOTP_ENCRYPTION_KEY: screenshots-only-encryption-key-not-secret-01
+      RATE_LIMIT_PER_MINUTE: "5000"
+      UPLOAD_DIR: /app/uploads
+      OPENAI_COMPATIBLE_BASE_URL: http://model-stub:8090/v1
+      OPENAI_COMPATIBLE_LABEL: Local model server
+      ASSISTANT_OPENAI_COMPATIBLE_MODELS: local-model
+    ports:
+      - "8081:8080"
+    volumes:
+      - uploads:/app/uploads

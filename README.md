@@ -255,6 +255,7 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role or be deactivated |
 | `RATE_LIMIT_PER_MINUTE` | `300` | API calls allowed per IP address and minute |
 | `INTERNAL_PROXIES` | private and loopback networks | CIDR ranges of the proxies whose `X-Forwarded-For` names the client address ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
+| `CLIENT_ADDRESS_DIAGNOSTICS_ENABLED` | `false` | Temporary staging check: logs the connecting peer and the raw `X-Forwarded-For` header; never active when `DEMO_MODE=true` ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `FORWARD_HEADERS_STRATEGY` | `native` | `none` when the application is reached without a proxy in front |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | not set | Set to `ecs` or `logstash` for JSON logs |
 | `ASSISTANT_ENABLED` | `true` | Kill switch for the in-app assistant; it exists only when a provider below is configured, and never with `DEMO_MODE=true` ([Assistant](#assistant)) |

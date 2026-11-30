@@ -21,6 +21,7 @@ import java.util.List;
  * One search box for the whole back office: products, orders and customers in one call.
  * Each group is only searched when the signed-in person may see it.
  */
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Search")
 @RestController
 @RequestMapping("/api/search")
 @RequiredArgsConstructor
@@ -32,6 +33,7 @@ public class SearchController {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Search across permitted areas")
     @GetMapping
     @Transactional(readOnly = true)
     public List<Hit> search(@RequestParam String q) {

@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Staff")
 @RestController
 @RequestMapping("/api/staff")
 @PreAuthorize("hasAuthority('STAFF_MANAGE')")
@@ -21,35 +22,41 @@ public class StaffController {
 
     private final StaffService staffService;
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "List staff accounts")
     @GetMapping
     public List<UserResponse> getAll() {
         return staffService.getAll();
     }
 
     /** What each role may do, so the console can show it next to the role picker. */
+    @io.swagger.v3.oas.annotations.Operation(summary = "List staff roles and permissions")
     @GetMapping("/roles")
     public List<RoleInfo> roles() {
         return Arrays.stream(Role.values()).filter(Role::isStaff)
                 .map(r -> new RoleInfo(r, r.label(), r.permissions())).toList();
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Create a staff account")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public UserResponse create(@Valid @RequestBody StaffService.StaffRequest request) {
         return staffService.create(request);
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Change a staff role")
     @PutMapping("/{id}/role")
     public UserResponse changeRole(@PathVariable Long id, @Valid @RequestBody StaffService.RoleRequest request) {
         return staffService.changeRole(id, request.role());
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Reset a staff password")
     @PutMapping("/{id}/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetPassword(@PathVariable Long id, @Valid @RequestBody StaffService.PasswordRequest request) {
         staffService.resetPassword(id, request.password());
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Deactivate a staff account")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deactivate(@PathVariable Long id) {

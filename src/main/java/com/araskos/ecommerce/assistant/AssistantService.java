@@ -78,19 +78,19 @@ public class AssistantService {
     private final TransactionTemplate tx;
     private final RateLimiter rateLimiter;
     private final Set<Long> answering = ConcurrentHashMap.newKeySet();
-    private final TopicGate gate;
+    private final ScopeCheck scope;
     private final AbuseThrottle throttle;
     private final OutputGuard outputGuard;
 
     public AssistantService(AssistantProperties properties, ModelCatalog catalog, ToolRegistry tools,
                             AssistantUsage usage, AuditService audit, PlatformTransactionManager transactionManager,
-                            CounterStore counters, TopicGate gate, AbuseThrottle throttle) {
-        this.gate = gate;
+                            CounterStore counters, ScopeCheck scope, AbuseThrottle throttle) {
+        this.scope = scope;
         this.throttle = throttle;
         List<String> internal = new ArrayList<>(tools.names());
         internal.add(ToolRegistry.UNTRUSTED);
         this.outputGuard = new OutputGuard(AssistantPrompt.OUT_OF_SCOPE,
-                List.of(AssistantPrompt.SYSTEM, AssistantPrompt.SCOPE_CHECK), internal);
+                List.of(AssistantPrompt.SYSTEM, AssistantPrompt.SCOPE_CHECK, AssistantPrompt.ANSWER_CHECK), internal);
         this.properties = properties;
         this.catalog = catalog;
         this.tools = tools;
@@ -104,9 +104,10 @@ public class AssistantService {
         return catalog;
     }
 
+    /** Tokens the person may still use today: within their budget and the global one, counting reservations. */
     public long remainingToday(long userId) {
-        long mine = properties.dailyTokensPerUser() - usage.usedToday(userId);
-        long everyone = properties.dailyTokensTotal() - usage.usedTodayByEveryone();
+        long mine = properties.dailyTokensPerUser() - usage.usedToday(userId) - usage.reservedToday(userId);
+        long everyone = properties.dailyTokensTotal() - usage.usedTodayByEveryone() - usage.reservedTodayByEveryone();
         return Math.max(0, Math.min(mine, everyone));
     }
 
@@ -213,21 +214,10 @@ public class AssistantService {
         Set<String> used = new LinkedHashSet<>();
         long[] tokens = {0, 0};
         String outcome = "answered";
-        OutputGuard.Filter filter = outputGuard.filter();
         try {
             usage.countQuestion(userId, modelId);
             sink.event("start", Map.of("model", modelId));
-            InputGuard.Reason refused = InputGuard.check(ticket.question());
-            if (refused != null) {
-                // Answered here: no model call, no tokens
-                outcome = "refused (" + refused.name().toLowerCase(Locale.ROOT) + ")";
-                refuse(sink, userId, "out_of_scope");
-            } else if (!onTopic(ticket, guard, tokens)) {
-                outcome = "refused (topic check)";
-                refuse(sink, userId, "out_of_scope");
-            } else {
-                outcome = converse(ticket, sink, guard, filter, used, tokens);
-            }
+            outcome = respond(ticket, sink, guard, used, tokens);
             Map<String, Object> done = new LinkedHashMap<>();
             done.put("inputTokens", tokens[0]);
             done.put("outputTokens", tokens[1]);
@@ -248,129 +238,156 @@ public class AssistantService {
         }
     }
 
-    /** Runs the topic check when it is on; its tokens count like any other. */
-    private boolean onTopic(Ticket ticket, CallGuard guard, long[] tokens) {
-        var checkModel = gate.modelId();
-        if (checkModel.isEmpty()) {
-            return true;
+    /**
+     * The checks and the answer, in order: the input check on the question with its earlier questions, the
+     * question check, the model and tool loop (nothing of the answer is sent while it is written), the
+     * deterministic answer check, the answer check by the classifier, and only then the answer itself.
+     * Returns the outcome for the audit entry.
+     */
+    private String respond(Ticket ticket, AnswerSink sink, CallGuard guard, Set<String> used, long[] tokens) {
+        long userId = ticket.userId();
+        List<String> all = new ArrayList<>(ticket.earlier());
+        all.add(ticket.question());
+        InputGuard.Reason refused = InputGuard.check(String.join("\n", all));
+        if (refused != null) {
+            // Answered here: no model call, no tokens
+            refuse(sink, userId, "out_of_scope");
+            return "refused (" + refused.name().toLowerCase(Locale.ROOT) + ")";
         }
-        long[] estimate = {0};
-        TopicGate.Check check;
-        try {
-            check = gate.check(checkModel.get(), ticket.question(), ticket.earlier(), guard, estimate);
-        } catch (RuntimeException e) {
-            tokens[0] += estimate[0];
-            usage.countTokens(ticket.userId(), checkModel.get(), estimate[0], 0);
-            throw e;
+        ModelCatalog.Selected checker = scope.modelFor(ticket.selected());
+        String checkerId = checker.provider().id() + ":" + checker.model();
+        ChatResponse topic = call(ticket, checkerId, checker, scope.questionRequest(checker.model(), ticket.earlier(), ticket.question()),
+                guard, tokens);
+        if (topic == null) {
+            sink.event("notice", Map.of("code", "budget"));
+            return "budget";
         }
-        tokens[0] += check.inputTokens();
-        tokens[1] += check.outputTokens();
-        usage.countTokens(ticket.userId(), check.modelId(), check.inputTokens(), check.outputTokens());
-        return check.onTopic();
+        if (!ScopeCheck.questionInScope(topic)) {
+            refuse(sink, userId, "out_of_scope");
+            return "refused (question check)";
+        }
+
+        StringBuilder answer = new StringBuilder();
+        String outcome = converse(ticket, sink, guard, used, tokens, answer);
+        if (outcome.equals("budget") || outcome.equals("stopped")) {
+            return outcome;
+        }
+        if (outcome.equals("refused")) {
+            // The provider or model declined: counts like any other refusal
+            refuse(sink, userId, "out_of_scope");
+            return "refused (provider)";
+        }
+        String text = answer.toString().strip();
+        if (!text.isEmpty()) {
+            OutputGuard.Result checked = outputGuard.check(text);
+            if (checked.verdict() == OutputGuard.Verdict.OUT_OF_SCOPE) {
+                refuse(sink, userId, "out_of_scope");
+                return "refused (model)";
+            }
+            if (!checked.ok()) {
+                refuse(sink, userId, "blocked");
+                return "blocked (" + checked.reason() + ")";
+            }
+            ChatResponse verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
+                    guard, tokens);
+            if (verdict == null) {
+                sink.event("notice", Map.of("code", "budget"));
+                return "budget";
+            }
+            if (!ScopeCheck.answerInScope(verdict)) {
+                refuse(sink, userId, "blocked");
+                return "blocked (answer check)";
+            }
+            sink.event("delta", Map.of("text", text));
+        }
+        return outcome;
     }
 
-    /** The model and tool loop. Every piece of text passes the output check before it is sent on. */
-    private String converse(Ticket ticket, AnswerSink sink, CallGuard guard, OutputGuard.Filter filter,
-                            Set<String> used, long[] tokens) {
-        long userId = ticket.userId();
-        String modelId = ticket.modelId();
+    /** The model and tool loop. The answer text is collected in {@code answer}; only progress is sent meanwhile. */
+    private String converse(Ticket ticket, AnswerSink sink, CallGuard guard, Set<String> used, long[] tokens,
+                            StringBuilder answer) {
         List<ToolSpec> specs = tools.specsFor(ticket.caller());
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(new ChatMessage.User(questionMessage(ticket)));
         int toolCalls = 0;
-        String outcome = "answered";
+        for (int step = 1; step <= properties.maxSteps(); step++) {
+            if (guard.cancelled()) {
+                return "stopped";
+            }
+            ChatRequest request = new ChatRequest(ticket.selected().model(), AssistantPrompt.SYSTEM, specs, messages,
+                    properties.maxOutputTokens());
+            ChatResponse response = call(ticket, ticket.modelId(), ticket.selected(), request, guard, tokens);
+            if (response == null) {
+                sink.event("notice", Map.of("code", "budget"));
+                return "budget";
+            }
+            answer.append(response.text());
+            if (response.stopReason() == ChatResponse.StopReason.REFUSAL) {
+                return "refused";
+            }
+            if (response.stopReason() == ChatResponse.StopReason.MAX_TOKENS) {
+                // A cut-off answer may hold incomplete tool calls: they never run
+                sink.event("notice", Map.of("code", "cut_off"));
+                return "cut_off";
+            }
+            if (response.toolCalls().isEmpty()) {
+                return "answered";
+            }
+            if (step == properties.maxSteps()) {
+                sink.event("notice", Map.of("code", "step_limit"));
+                return "step_limit";
+            }
+            messages.add(response.asMessage());
+            List<ChatMessage.ToolResult> results = new ArrayList<>();
+            for (ToolCall call : response.toolCalls()) {
+                if (toolCalls >= properties.maxToolCalls()) {
+                    results.add(new ChatMessage.ToolResult(call.id(), call.name(),
+                            "{\"error\":\"The tool call limit for this question is reached. Answer with what you have.\"}", true));
+                    continue;
+                }
+                toolCalls++;
+                ToolRegistry.Outcome result = tools.execute(call, ticket.caller(), properties.maxToolResultChars());
+                results.add(result.result());
+                if (result.ran()) {
+                    used.add(call.name());
+                }
+                sink.event("tool", Map.of("name", Clip.text(call.name(), 60), "allowed", result.allowed(), "ok", result.ran()));
+            }
+            messages.add(new ChatMessage.ToolResults(results));
+        }
+        return "answered";
+    }
+
+    /**
+     * One model call within the budgets: its worst case (the output limit plus an estimate of the prompt) is
+     * reserved in the shared budget table first, and swapped for the real use afterwards. Returns null, without
+     * calling the model, when the reservation does not fit.
+     */
+    private ChatResponse call(Ticket ticket, String modelId, ModelCatalog.Selected selected, ChatRequest request,
+                              CallGuard guard, long[] tokens) {
+        long userId = ticket.userId();
+        long reserved = request.maxTokens() + estimateTokens(request);
+        if (!usage.reserve(userId, reserved, properties.dailyTokensPerUser(), properties.dailyTokensTotal())) {
+            return null;
+        }
+        long[] streamed = {0};
+        ChatResponse response;
         try {
-            for (int step = 1; step <= properties.maxSteps(); step++) {
-                if (guard.cancelled()) {
-                    outcome = "stopped";
-                    break;
-                }
-                if (step > 1 && remainingToday(userId) <= 0) {
-                    sink.event("notice", Map.of("code", "budget"));
-                    outcome = "budget";
-                    break;
-                }
-                ChatRequest request = new ChatRequest(ticket.selected().model(), AssistantPrompt.SYSTEM, specs, messages,
-                        properties.maxOutputTokens());
-                long[] streamed = {0};
-                ChatResponse response;
-                try {
-                    response = ticket.selected().provider().chat(request, text -> {
-                        streamed[0] += text.length();
-                        String safe = filter.push(text);
-                        if (!safe.isEmpty()) {
-                            sink.event("delta", Map.of("text", safe));
-                        }
-                        if (filter.verdict() != OutputGuard.Verdict.OK) {
-                            throw new Withheld();
-                        }
-                    }, guard);
-                } catch (RuntimeException e) {
-                    // The provider bills a call that breaks off or is stopped too, but reports no usage for it:
-                    // count a generous estimate, so stopping answers cannot be used to get around the budgets
-                    long in = estimateTokens(request);
-                    long out = estimateTokens(streamed[0]);
-                    tokens[0] += in;
-                    tokens[1] += out;
-                    usage.countTokens(userId, modelId, in, out);
-                    throw e;
-                }
-                tokens[0] += response.inputTokens();
-                tokens[1] += response.outputTokens();
-                usage.countTokens(userId, modelId, response.inputTokens(), response.outputTokens());
-                if (response.stopReason() == ChatResponse.StopReason.REFUSAL) {
-                    sink.event("notice", Map.of("code", "refused"));
-                    outcome = "refused";
-                    break;
-                }
-                if (response.stopReason() == ChatResponse.StopReason.MAX_TOKENS) {
-                    // A cut-off answer may hold incomplete tool calls: they never run
-                    sink.event("notice", Map.of("code", "cut_off"));
-                    outcome = "cut_off";
-                    break;
-                }
-                if (response.toolCalls().isEmpty()) {
-                    break;
-                }
-                if (step == properties.maxSteps()) {
-                    sink.event("notice", Map.of("code", "step_limit"));
-                    outcome = "step_limit";
-                    break;
-                }
-                messages.add(response.asMessage());
-                List<ChatMessage.ToolResult> results = new ArrayList<>();
-                for (ToolCall call : response.toolCalls()) {
-                    if (toolCalls >= properties.maxToolCalls()) {
-                        results.add(new ChatMessage.ToolResult(call.id(), call.name(),
-                                "{\"error\":\"The tool call limit for this question is reached. Answer with what you have.\"}", true));
-                        continue;
-                    }
-                    toolCalls++;
-                    ToolRegistry.Outcome result = tools.execute(call, ticket.caller(), properties.maxToolResultChars());
-                    results.add(result.result());
-                    if (result.ran()) {
-                        used.add(call.name());
-                    }
-                    sink.event("tool", Map.of("name", Clip.text(call.name(), 60), "allowed", result.allowed(), "ok", result.ran()));
-                }
-                messages.add(new ChatMessage.ToolResults(results));
-            }
-            String rest = filter.finish();
-            if (filter.verdict() == OutputGuard.Verdict.OK) {
-                if (!rest.isEmpty()) {
-                    sink.event("delta", Map.of("text", rest));
-                }
-                return outcome;
-            }
-        } catch (Withheld withheld) {
-            // handled below, like a verdict reached at the end
+            response = selected.provider().chat(request, text -> streamed[0] += text.length(), guard);
+        } catch (RuntimeException e) {
+            // The provider bills a call that breaks off or is stopped too, but reports no usage for it:
+            // count a generous estimate, so stopping answers cannot be used to get around the budgets
+            long in = estimateTokens(request);
+            long out = estimateTokens(streamed[0]);
+            tokens[0] += in;
+            tokens[1] += out;
+            usage.settle(userId, modelId, reserved, in, out);
+            throw e;
         }
-        if (filter.verdict() == OutputGuard.Verdict.OUT_OF_SCOPE) {
-            refuse(sink, userId, "out_of_scope");
-            return "refused (model)";
-        }
-        refuse(sink, userId, "blocked");
-        return "blocked (" + filter.reason() + ")";
+        tokens[0] += response.inputTokens();
+        tokens[1] += response.outputTokens();
+        usage.settle(userId, modelId, reserved, response.inputTokens(), response.outputTokens());
+        return response;
     }
 
     /** Sends the fixed refusal (the browser shows it in the person's language) and counts it towards a pause. */
@@ -378,13 +395,6 @@ public class AssistantService {
         sink.event("refusal", Map.of("code", code));
         if (throttle.strike(userId)) {
             sink.event("notice", Map.of("code", "paused"));
-        }
-    }
-
-    /** Stops a model call as soon as the output check withholds the answer. */
-    private static final class Withheld extends RuntimeException {
-        Withheld() {
-            super("withheld", null, false, false);
         }
     }
 

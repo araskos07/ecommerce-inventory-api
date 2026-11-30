@@ -16,7 +16,7 @@ class ModelCatalogTests {
                                           AssistantProperties.OpenAi openai, AssistantProperties.Ollama ollama,
                                           AssistantProperties.Compatible compatible) {
         return new AssistantProperties(enabled, defaultModel, 4, 8, 4096, 200_000, 2_000_000, 6, 1000, 8000, 12_000, 90, 4,
-                anthropic, openai, ollama, compatible, new AssistantProperties.Guard("auto", null, 5, 10, 15, 6));
+                anthropic, openai, ollama, compatible, new AssistantProperties.Guard(null, 5, 10, 15, 6));
     }
 
     static AssistantProperties.Anthropic anthropic(String key) {

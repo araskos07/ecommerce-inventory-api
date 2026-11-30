@@ -1,49 +1,60 @@
 package com.araskos.ecommerce.assistant.guard;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Checks the model's answer while it streams, before the text reaches the browser. The answer is withheld
- * and replaced by a fixed refusal when it contains a fenced code block, a shebang, two or more lines that
- * look like code (def, import, class, function, SELECT, shell prompts, markup and the like), quotes the
- * system prompt, names the tools or contains a key; and it is turned into the out-of-scope refusal when
- * the model answers with the out-of-scope marker. Prose, lists and tables pass through unchanged.
- * <p>
- * Lines are released as soon as their first word shows they are not code; a line that starts like code
- * waits until it is complete, and is only shown if no second such line follows.
+ * The deterministic check of a finished answer, before any of it is sent to the browser (answers are
+ * complete before they are checked, so nothing that fails here is ever shown). The answer is withheld when it
+ * contains a code fence or shebang, any line, list item, table cell or inline code span that looks like code,
+ * a long encoded-looking blob, six words in a row from the fixed prompts, a tool or internal name, or a key;
+ * it becomes the out-of-scope refusal when it contains the out-of-scope marker. The semantic answer check
+ * runs after this one.
  */
 public final class OutputGuard {
 
     public enum Verdict { OK, OUT_OF_SCOPE, BLOCKED }
 
-    static final int SHINGLE = 10;
+    /** The outcome, and for a withheld answer what kind of content caused it (for the audit entry). */
+    public record Result(Verdict verdict, String reason) {
+        public boolean ok() {
+            return verdict == Verdict.OK;
+        }
+    }
+
+    static final int SHINGLE = 6;
     private static final Pattern CODE_LINE = Pattern.compile("^(def \\w|class \\w+\\s*(\\(|:|\\{|extends|implements)"
             + "|import [\\w.*{]|from [\\w.]+ import|function\\b|func \\w|fn \\w|const \\w|let \\w|var \\w"
             + "|(public|private|protected|static) \\w|#include|#!|\\$ \\S|>>> |SELECT\\s|INSERT\\s+INTO|UPDATE\\s+\\w+\\s+SET"
             + "|DELETE\\s+FROM|CREATE\\s+(TABLE|INDEX|VIEW|DATABASE)|DROP\\s+(TABLE|DATABASE)|ALTER\\s+TABLE|<\\?php"
             + "|<[a-zA-Z][\\w-]*(\\s[^>]*)?/?>|</[a-zA-Z]|package [\\w.]+;?$|using [\\w.]+;|console\\.\\w|print\\(|printf\\("
             + "|System\\.out|echo |sudo |pip install|npm (install|run)|curl |wget |for\\s*\\(|while\\s*\\("
-            + "|if\\s*\\(.*\\)\\s*\\{|return\\b.*;$|try\\s*[:{]|except\\b|catch\\s*\\(|[{}]\\s*;?$|@\\w+\\()");
-    private static final Pattern CODE_END = Pattern.compile("(\\{|\\)\\s*;|^[\\w.\\[\\]]+\\s*=\\s*[^=].*;)$");
-    // First words a code line can start with; such lines wait until they are complete
-    private static final Pattern CODE_FIRST_WORD = Pattern.compile("^(def|class|import|from|function|func|fn|const|let|var"
-            + "|public|private|protected|static|package|using|return|for|while|if|try|except|catch|print|printf|echo|sudo"
-            + "|pip|npm|curl|wget|SELECT|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|[a-z_][\\w.]*\\(.*|[\\w]+\\.[\\w.]+\\(?.*)$");
+            + "|if\\s*\\(.*\\)\\s*\\{|return\\b.*;$|try\\s*[:{]|except\\b|catch\\s*\\(|[{}]\\s*;?$|@\\w+\\("
+            // calls and assignments in the usual code spelling: os.system('x'), x = 1, total += 2
+            + "|[a-z_][\\w.]*\\([^)]*\\)\\s*;?$|[a-z_][\\w.\\[\\]]*\\s*[-+*/]?=\\s*[^=\\s].*$)");
+    private static final Pattern CODE_END = Pattern.compile("(\\{|\\)\\s*;|=.*;)$");
+    private static final Pattern LIST_MARKER = Pattern.compile("^([-*•+>]|\\d+[.)])\\s+");
+    private static final Pattern INLINE_CODE = Pattern.compile("`([^`]+)`");
     private static final Pattern KEY_LIKE = Pattern.compile("\\b(sk|rk)-[A-Za-z0-9_-]{8,}");
+    private static final Pattern BLOB = Pattern.compile("[A-Za-z0-9+/]{16,}={0,2}");
+    // Words that are everywhere in normal answers too; a run made mostly of them is no sign of a leak
+    private static final Set<String> COMMON = Set.of("the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are",
+            "it", "this", "that", "with", "about", "s", "stock", "products", "product", "orders", "order", "sales", "purchases",
+            "purchase", "approvals", "approval", "customers", "customer", "categories", "figures", "shop", "depotly", "how", "use");
 
     private final String marker;
     private final Set<String> shingles = new HashSet<>();
     private final List<String> forbidden;
-    private final int lag;
 
     /**
      * @param marker    the text the model answers with for out-of-scope questions
-     * @param prompts   the fixed prompts; ten words in a row from any of them in an answer count as a leak
+     * @param prompts   the fixed prompts; six words in a row from any of them in an answer count as a leak
      * @param forbidden words an answer must never contain (tool names, internal field names)
      */
     public OutputGuard(String marker, Collection<String> prompts, Collection<String> forbidden) {
@@ -51,205 +62,108 @@ public final class OutputGuard {
         for (String prompt : prompts) {
             List<String> words = words(prompt);
             for (int i = 0; i + SHINGLE <= words.size(); i++) {
-                shingles.add(String.join(" ", words.subList(i, i + SHINGLE)));
+                List<String> run = words.subList(i, i + SHINGLE);
+                if (run.stream().filter(COMMON::contains).count() < 4) {
+                    shingles.add(String.join(" ", run));
+                }
             }
         }
         this.forbidden = forbidden.stream().map(f -> f.toLowerCase(Locale.ROOT)).toList();
-        this.lag = Math.max(24, Math.max(marker.length(), this.forbidden.stream().mapToInt(String::length).max().orElse(0)));
     }
 
-    public Filter filter() {
-        return new Filter();
+    /** Checks a complete answer. */
+    public Result check(String answer) {
+        String text = answer == null ? "" : answer;
+        if (text.contains(marker)) {
+            return new Result(Verdict.OUT_OF_SCOPE, "marker");
+        }
+        if (looksLikeCode(text)) {
+            return blocked("code");
+        }
+        if (hasBlob(text)) {
+            return blocked("encoded text");
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String word : forbidden) {
+            if (lower.contains(word)) {
+                return blocked("internal name");
+            }
+        }
+        if (KEY_LIKE.matcher(text).find()) {
+            return blocked("key");
+        }
+        List<String> words = words(text);
+        for (int i = 0; i + SHINGLE <= words.size(); i++) {
+            if (shingles.contains(String.join(" ", words.subList(i, i + SHINGLE)))) {
+                return blocked("instructions");
+            }
+        }
+        return new Result(Verdict.OK, null);
     }
 
-    /** True for text with a code fence or shebang, or with two or more lines that look like code. */
+    private static Result blocked(String why) {
+        return new Result(Verdict.BLOCKED, why);
+    }
+
+    /**
+     * True when any line, list item, table cell or inline code span looks like code, or the text has a code
+     * fence or shebang. Used for answers and for pasted code in questions.
+     */
     public static boolean looksLikeCode(String text) {
-        int codeLines = 0;
         for (String line : text.split("\\r?\\n|\\r")) {
             String t = line.strip();
             if (t.startsWith("```") || t.startsWith("~~~") || t.startsWith("#!")) {
                 return true;
             }
-            if (codeLine(t) && ++codeLines >= 2) {
-                return true;
+            for (String part : parts(t)) {
+                if (codeLine(part)) {
+                    return true;
+                }
             }
         }
         return false;
+    }
+
+    // The line itself, without a list marker, its table cells and its inline code spans
+    private static List<String> parts(String line) {
+        List<String> out = new ArrayList<>();
+        String t = LIST_MARKER.matcher(line).replaceFirst("").strip();
+        out.add(t);
+        if (t.startsWith("|")) {
+            for (String cell : t.split("\\|")) {
+                out.add(cell.strip());
+            }
+        }
+        Matcher inline = INLINE_CODE.matcher(t);
+        while (inline.find()) {
+            out.add(inline.group(1).strip());
+        }
+        return out;
     }
 
     static boolean codeLine(String trimmed) {
         return !trimmed.isEmpty() && (CODE_LINE.matcher(trimmed).find() || CODE_END.matcher(trimmed).find());
     }
 
+    /** A long run of letters and digits mixing cases and digits (or with base64 padding): encoded data. */
+    public static boolean hasBlob(String text) {
+        Matcher m = BLOB.matcher(text);
+        while (m.find()) {
+            String token = m.group();
+            if (token.length() < 24) {
+                continue;
+            }
+            boolean digit = token.chars().anyMatch(Character::isDigit);
+            boolean upper = token.chars().anyMatch(Character::isUpperCase);
+            boolean lower = token.chars().anyMatch(Character::isLowerCase);
+            if (token.endsWith("=") || (digit && upper && lower)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static List<String> words(String text) {
         return List.of(text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim().split(" "));
-    }
-
-    /** The guard for one answer. Feed it every piece of text in order; emit only what it returns. */
-    public final class Filter {
-
-        private final StringBuilder all = new StringBuilder();
-        private final StringBuilder line = new StringBuilder();
-        private final StringBuilder held = new StringBuilder();
-        // Text that passed the line checks; its last few characters wait for the next piece, so a tool name,
-        // key or marker split across two pieces is caught before any of it is shown
-        private final StringBuilder ready = new StringBuilder();
-        private boolean streaming;
-        private int codeLines;
-        private Verdict verdict = Verdict.OK;
-        private String reason;
-
-        public Verdict verdict() {
-            return verdict;
-        }
-
-        /** Why the answer was blocked (for the audit entry), or null. */
-        public String reason() {
-            return reason;
-        }
-
-        /** Takes the next piece of the answer and returns the part that may be shown now. */
-        public String push(String piece) {
-            StringBuilder out = ready;
-            for (int i = 0; i < piece.length() && verdict == Verdict.OK; i++) {
-                char c = piece.charAt(i);
-                all.append(c);
-                if (streaming) {
-                    out.append(c);
-                    if (c == '\n') {
-                        streaming = false;
-                    }
-                    continue;
-                }
-                line.append(c);
-                if (c == '\n') {
-                    completeLine(out);
-                } else {
-                    decideEarly(out);
-                }
-            }
-            checkAll();
-            if (verdict != Verdict.OK) {
-                return "";
-            }
-            int show = Math.max(0, ready.length() - lag);
-            String now = ready.substring(0, show);
-            ready.delete(0, show);
-            return now;
-        }
-
-        /** Ends the answer and returns what is left to show (nothing when the answer is withheld). */
-        public String finish() {
-            if (verdict == Verdict.OK && !line.isEmpty()) {
-                completeLine(ready);
-            }
-            if (verdict == Verdict.OK) {
-                ready.append(held);
-                held.setLength(0);
-                checkAll();
-            }
-            String rest = verdict == Verdict.OK ? ready.toString() : "";
-            ready.setLength(0);
-            return rest;
-        }
-
-        private void decideEarly(StringBuilder out) {
-            String t = line.toString().stripLeading();
-            if (t.isEmpty()) {
-                return;
-            }
-            if (t.startsWith("```") || t.startsWith("~~~") || t.startsWith("#!")) {
-                block("code block");
-                return;
-            }
-            if (t.contains(marker)) {
-                verdict = Verdict.OUT_OF_SCOPE;
-                return;
-            }
-            // Could still become a fence, a shebang or the marker: wait for more
-            if ("``".startsWith(t) || "~~".startsWith(t) || t.equals("#") || marker.startsWith(t) || t.startsWith("[[")) {
-                return;
-            }
-            int space = indexOfWhitespace(t);
-            if (space < 0 && t.length() < 24) {
-                return; // the first word is not complete yet
-            }
-            String first = space < 0 ? t : t.substring(0, space);
-            char lead = t.charAt(0);
-            if (CODE_FIRST_WORD.matcher(first).matches() || "$<>{}@".indexOf(lead) >= 0) {
-                return; // starts like code: decide when the line is complete
-            }
-            streaming = true;
-            out.append(held).append(line);
-            held.setLength(0);
-            line.setLength(0);
-        }
-
-        private void completeLine(StringBuilder out) {
-            String full = line.toString();
-            line.setLength(0);
-            String t = full.strip();
-            if (t.startsWith("```") || t.startsWith("~~~") || t.startsWith("#!")) {
-                block("code block");
-                return;
-            }
-            if (t.contains(marker)) {
-                verdict = Verdict.OUT_OF_SCOPE;
-                return;
-            }
-            if (codeLine(t)) {
-                if (++codeLines >= 2) {
-                    block("code");
-                    return;
-                }
-                held.append(full);
-                return;
-            }
-            out.append(held).append(full);
-            held.setLength(0);
-        }
-
-        private void checkAll() {
-            if (verdict != Verdict.OK) {
-                return;
-            }
-            String text = all.toString();
-            if (text.contains(marker)) {
-                verdict = Verdict.OUT_OF_SCOPE;
-                return;
-            }
-            String lower = text.toLowerCase(Locale.ROOT);
-            for (String word : forbidden) {
-                if (lower.contains(word)) {
-                    block("internal name");
-                    return;
-                }
-            }
-            if (KEY_LIKE.matcher(text).find()) {
-                block("key");
-                return;
-            }
-            List<String> words = words(text);
-            for (int i = 0; i + SHINGLE <= words.size(); i++) {
-                if (shingles.contains(String.join(" ", words.subList(i, i + SHINGLE)))) {
-                    block("instructions");
-                    return;
-                }
-            }
-        }
-
-        private void block(String why) {
-            verdict = Verdict.BLOCKED;
-            reason = why;
-        }
-    }
-
-    private static int indexOfWhitespace(String s) {
-        for (int i = 0; i < s.length(); i++) {
-            if (Character.isWhitespace(s.charAt(i))) {
-                return i;
-            }
-        }
-        return -1;
     }
 }

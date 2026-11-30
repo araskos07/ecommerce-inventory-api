@@ -433,10 +433,12 @@ class AssistantIntegrationTests {
     @Test
     void theKeyGoesOnlyToTheProviderAndNeverIntoAResponseOrLog(CapturedOutput output) throws Exception {
         Staff owner = staff(Role.OWNER);
-        transport.answer("anthropic-tool-use.sse").answer("anthropic-answer.sse").fail(401);
+        transport.answer("anthropic-on-topic.sse").answer("anthropic-tool-use.sse").answer("anthropic-answer.sse")
+                .answer("anthropic-in-scope.sse").fail(401);
         MvcResult first = send(owner.token, body("How many USB cables?", "anthropic:claude-opus-5-5"));
         String stream = finish(first);
-        assertThat(transport.sent()).hasSize(2);
+        // Question check, two answer steps, answer check
+        assertThat(transport.sent()).hasSize(4);
         assertThat(transport.sent()).allSatisfy(s -> {
             assertThat(s.headers()).containsEntry("x-api-key", KEY);
             assertThat(s.body()).doesNotContain(KEY);
@@ -469,7 +471,8 @@ class AssistantIntegrationTests {
         assertThat(details).hasSize(1);
         assertThat(details.getFirst()).contains("script:scripted").contains("low_stock").contains("answered")
                 .doesNotContain("reorder before the weekend").doesNotContain("Reorder the cables");
-        assertThat(usage.usedToday(warehouse.id)).isEqualTo(2 * (100 + 20));
+        // Question check, two answer steps and the answer check
+        assertThat(usage.usedToday(warehouse.id)).isEqualTo(4 * (100 + 20));
         assertThat(jdbc.queryForObject("select questions from assistant_usage where user_id = ?", Integer.class, warehouse.id))
                 .isEqualTo(1);
     }

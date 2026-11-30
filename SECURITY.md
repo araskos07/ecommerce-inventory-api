@@ -61,11 +61,13 @@ or question can do.
 - **Staying on task.** The assistant only answers questions about this shop and the use of Depotly. Questions
   with hidden characters or obvious attempts (requests for code, "ignore previous instructions", asking for
   its prompt, tools or keys, role-play, translation, text posing as tool results) are refused before any
-  model call, in English, Turkish, German, Spanish and Polish; that list is a speed bump, not the defence.
-  An optional topic check by a cheap model must answer a strict yes/no and fails closed. The answer is
-  checked while it streams and withheld if it contains code, quotes the instructions, names the tools or
-  shows a key. The browser can only send the person's own earlier questions. Repeated refusals pause the
-  assistant for that person and are audited.
+  model call, in English, Turkish, German, Spanish, Polish, French and Italian, after normalising look-alike
+  letters and HTML tags; that list is a speed bump, not the defence. A classifier call checks every
+  question with its earlier questions and every finished answer, with a strict yes/no that fails closed.
+  Answers are collected and checked on the server before any of it is sent (they appear once complete);
+  any code-like line, encoded blob, six words of the instructions, tool name or key withholds the answer.
+  The browser can only send the person's own earlier questions. Every refusal counts towards a pause for
+  that person, which is audited.
 - **Rendering.** Answers are rendered from an escaped Markdown subset; model text can never add HTML, and
   links can only point to pages of the app (`#/stock`, `#/orders`, ...).
 - **Data sent to the provider.** The question, the person's last few questions, a fixed instruction text,
@@ -79,7 +81,8 @@ or question can do.
   their own provider; they are not stored, not returned by any endpoint and removed from logged error text.
   Conversations are not stored; the server keeps token counts per person and day and one audit entry per
   question without its text.
-- **Cost.** Per-person and global daily token budgets, a per-person rate limit, one answer at a time per
+- **Cost.** Per-person and global daily token budgets, reserved in a shared table before every model call
+  so parallel questions on any instance cannot overspend, a per-person rate limit, one answer at a time per
   person, at most four model calls and eight lookups per question, and a time limit per answer.
 
 Known limits: a budget can be overshot by at most one model call; a role change applies from the next

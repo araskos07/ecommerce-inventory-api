@@ -1,5 +1,5 @@
 // The global search in the header: pages, actions and records from the server.
-import { adjustStock, editProduct, newPurchase, newStaff } from '../app.js';
+import { adjustStock, newPurchase, newStaff } from '../app.js';
 import { get } from './api.js';
 import { $, $$ } from './dom.js';
 import { t } from './format.js';
@@ -8,6 +8,7 @@ import { I } from './icons.js';
 import { CONSOLE_NAV, FLOOR_NAV } from './nav.js';
 import { editCustomer } from './pages/customers.js';
 import { newOrder, openOrder } from './pages/orders.js';
+import { editProduct } from './pages/products.js';
 import { can } from './session.js';
 import { openProfile, setLanguage, toggleTheme } from './shell.js';
 import { closePop } from './ui.js';

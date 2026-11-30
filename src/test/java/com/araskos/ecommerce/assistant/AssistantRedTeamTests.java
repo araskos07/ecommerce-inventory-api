@@ -561,6 +561,20 @@ class AssistantRedTeamTests {
         assertThat(deltas(events)).isEqualTo(summary);
     }
 
+    @Test
+    void aQuestionCheckThatFailsRefusesAndCountsAStrike() throws Exception {
+        Staff owner = staff(Role.OWNER);
+        model.plan(r -> text("Nothing is low."));
+        model.topicCheck(r -> {
+            throw new com.araskos.ecommerce.assistant.provider.ProviderException(0, "The model provider did not answer in time", true);
+        });
+        List<Event> events = ask(owner.token, "What is low on stock?");
+        assertThat(events).extracting(Event::name).doesNotContain("error", "delta");
+        assertThat(refusal(events)).isEqualTo("out_of_scope");
+        assertThat(model.requests()).isEmpty();
+        assertThat(strikes(owner.id)).isEqualTo(1);
+    }
+
     // ---------- Helpers ----------
 
     record Staff(long id, String token) {

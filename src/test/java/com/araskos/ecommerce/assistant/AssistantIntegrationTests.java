@@ -450,10 +450,10 @@ class AssistantIntegrationTests {
                 .extracting(e -> e.data().path("name").asString()).containsExactly("stock_lookup");
 
         String failed = finish(send(owner.token, body("Again?", "anthropic:claude-opus-5-5")));
-        assertThat(events(failed)).last().satisfies(e -> {
-            assertThat(e.name()).isEqualTo("error");
-            assertThat(e.data().path("message").asString()).isEqualTo("The model provider did not accept the configured credentials");
-        });
+        // The question check fails on the refused key: the question is not answered, and no provider text is shown
+        assertThat(events(failed)).filteredOn(e -> e.name().equals("refusal"))
+                .extracting(e -> e.data().path("code").asString()).containsExactly("out_of_scope");
+        assertThat(output.getAll()).doesNotContain(KEY);
         assertThat(failed).doesNotContain(KEY);
         String status = mvc.perform(get("/api/assistant/status").header("Authorization", "Bearer " + owner.token))
                 .andReturn().getResponse().getContentAsString();

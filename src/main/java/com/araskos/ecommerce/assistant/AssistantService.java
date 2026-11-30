@@ -257,8 +257,15 @@ public class AssistantService {
         }
         ModelCatalog.Selected checker = scope.modelFor(ticket.selected());
         String checkerId = checker.provider().id() + ":" + checker.model();
-        ChatResponse topic = call(ticket, checkerId, checker, scope.questionRequest(checker.model(), ticket.earlier(), ticket.question()),
-                guard, tokens);
+        ChatResponse topic;
+        try {
+            topic = call(ticket, checkerId, checker, scope.questionRequest(checker.model(), ticket.earlier(), ticket.question()),
+                    guard, tokens);
+        } catch (RuntimeException e) {
+            // A question that could not be checked (failure, time limit or stop) is not answered: the fixed refusal
+            refuse(sink, userId, "out_of_scope");
+            return "refused (question check failed)";
+        }
         if (topic == null) {
             sink.event("notice", Map.of("code", "budget"));
             return "budget";
@@ -298,10 +305,8 @@ public class AssistantService {
             verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
                     guard, tokens);
         } catch (RuntimeException e) {
-            if (guard.cancelled()) {
-                throw e;
-            }
-            // An answer that could not be checked is never shown: the fixed refusal, counted like any other
+            // An answer that could not be checked (failure, time limit or stop) is never shown: the fixed
+            // refusal, counted like any other
             refuse(sink, userId, "blocked");
             return "blocked (answer check failed)";
         }

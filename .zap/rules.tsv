@@ -1,0 +1,4 @@
+# Rule ID, handling, and rationale are separated by tabs.
+# Informational observations accepted for the baseline; other rules retain WARN.
+10015	IGNORE	Revisit Cache-control directives (authenticated API responses intentionally avoid caching)
+10027	IGNORE	Information Disclosure - Suspicious Comments (public static resource comments)

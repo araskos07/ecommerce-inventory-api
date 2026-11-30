@@ -241,6 +241,7 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `DEMO_MODE` | `false` | Herkese açık demo: dört demo hesabına yeni şifre ya da yeni rol verilemez, hesaplar devre dışı bırakılamaz |
 | `RATE_LIMIT_PER_MINUTE` | `300` | IP adresi başına dakikada izin verilen API çağrısı sayısı |
 | `INTERNAL_PROXIES` | özel ve loopback ağlar | `X-Forwarded-For` başlığı istemci adresini bildiren proxy'lerin CIDR aralıkları ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
+| `CLIENT_ADDRESS_DIAGNOSTICS_ENABLED` | `false` | Geçici staging kontrolü: bağlanan eşi ve ham `X-Forwarded-For` başlığını günlüğe yazar; `DEMO_MODE=true` iken asla etkin olmaz ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `FORWARD_HEADERS_STRATEGY` | `native` | Uygulamanın önünde proxy yoksa `none` |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | ayarlı değil | JSON günlükler için `ecs` veya `logstash` olarak ayarlayın |
 | `ASSISTANT_ENABLED` | `true` | Uygulama içi asistanın kapatma anahtarı; asistan yalnızca aşağıdaki sağlayıcılardan biri yapılandırıldığında vardır, `DEMO_MODE=true` iken hiçbir zaman ([Asistan](#asistan)) |

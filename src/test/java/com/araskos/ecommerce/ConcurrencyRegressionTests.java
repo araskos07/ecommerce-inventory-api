@@ -22,6 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -227,7 +231,50 @@ class ConcurrencyRegressionTests {
         assertThat(activeSessions(id)).containsExactly(current);
     }
 
+    @Test
+    void cancellationRequestAndCompletionAtTheSameTimeNeverLeaveACompletedOrderWithAPendingCancellation() throws Exception {
+        long productId = productWithStock(10);
+        long orderId = order(productId, 2);
+        Long salesId = userService.create(new CreateUserRequest("Sales", "Person", unique("sales"), null, "Secret123x", Role.SALES)).id();
+        CountDownLatch checked = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<?> complete = pool.submit(() -> tx.execute(status -> {
+            // Completion has checked that no cancellation is waiting, but has not committed yet
+            orderService.complete(orderId);
+            checked.countDown();
+            await(go);
+            return null;
+        }));
+        assertThat(checked.await(30, TimeUnit.SECONDS)).isTrue();
+        Future<?> request = pool.submit(() -> {
+            signInAs(salesId, Role.SALES);
+            try {
+                return orderService.requestCancel(orderId, "Customer changed their mind");
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        });
+        settle(request);
+        go.countDown();
+        outcome(complete);
+        outcome(request);
+
+        boolean completed = "COMPLETED".equals(orderStatus(orderId));
+        boolean cancellationPending = jdbc.queryForObject("select count(*) from approval_requests where type = 'ORDER_CANCEL' "
+                + "and target_id = ? and status = 'PENDING'", Long.class, orderId) > 0;
+        assertThat(completed && cancellationPending).as("completed order with a pending cancellation").isFalse();
+        assertThat(completed || cancellationPending).isTrue();
+    }
+
     // ---------- helpers ----------
+
+    /** Runs the current thread as this staff member, the way a signed-in request would. */
+    private static void signInAs(Long userId, Role role) {
+        Jwt jwt = Jwt.withTokenValue("test").header("alg", "none").subject(String.valueOf(userId)).claim("name", "Test " + role.label()).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt,
+                role.permissions().stream().map(p -> new SimpleGrantedAuthority(p.name())).toList()));
+    }
+
 
     /** Gives a call that should be waiting for a lock a moment to get as far as it can. */
     private static void settle(Future<?> future) {

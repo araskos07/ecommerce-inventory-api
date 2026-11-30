@@ -13,6 +13,26 @@ async function holdResponses(page, pattern) {
 
 const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 
+test('a control of the page being left cannot cancel the navigation to the next page', async ({ page }) => {
+  await signIn(page, MANAGER);
+  const settled = trackRequests(page);
+  await go(page, '#/orders');
+  await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible();
+  await settled();
+
+  // Products waits for its categories; meanwhile the person clicks a filter of the orders page, if still shown
+  const release = await holdResponses(page, /\/api\/categories/);
+  await page.getByRole('navigation').getByRole('link', { name: 'Products', exact: true }).click();
+  const pending = page.getByRole('button', { name: 'Pending', exact: true });
+  if (await pending.isVisible()) await pending.click();
+  release();
+  await settled();
+
+  await expect(page).toHaveURL(/#\/products$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Products' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toHaveCount(0);
+});
+
 for (const [next, heading] of [['dashboard', 'Overview'], ['customers', 'Customers']]) {
   test(`leaving the orders page for ${next} before the order list arrives`, async ({ page }) => {
     await signIn(page, MANAGER);

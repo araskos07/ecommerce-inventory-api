@@ -86,6 +86,11 @@ or a readable cookie plus a server-side store, for two endpoints that the header
 - **Ten recovery codes** of about 79 random bits, shown once, stored as SHA-256 hashes, each usable once.
 - **QR code** drawn on the server as SVG (`io.nayuki:qrcodegen`) and delivered as a `data:` image, which the
   Content Security Policy already allows; no script or third-party service is involved.
+- **Sessions remember the second factor.** Each session row records whether its sign-in included a code or a
+  recovery code (`second_factor`, V13). A role that requires two-step sign-in only works in such a session: the
+  per-request check and the refresh both refuse a password-only owner session. Promoting someone to owner ends
+  their password-only sessions at once (audited), so a manager's session opened with the password alone never
+  gains owner rights.
 - **Owner reset**: the owner can remove another staff member's authenticator and recovery codes after a lost
   phone; it ends all their sessions and is audited. Nobody resets their own.
 - **Public demo**: with `DEMO_MODE=true` the four published demo accounts are not forced and cannot set up an

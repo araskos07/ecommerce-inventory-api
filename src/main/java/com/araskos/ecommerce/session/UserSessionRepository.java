@@ -36,6 +36,14 @@ public interface UserSessionRepository extends JpaRepository<UserSession, String
     @Query("update UserSession s set s.lastSeenAt = :now where s.id = :id and s.revokedAt is null and s.expiresAt > :now")
     int touchIfOpen(@Param("id") String id, @Param("now") LocalDateTime now);
 
+    /** Ends the open sessions of a person that were opened without a second factor. */
+    @Modifying
+    @Query("""
+            update UserSession s set s.revokedAt = :now, s.revokedReason = :reason
+            where s.userId = :userId and s.revokedAt is null and s.secondFactor = false
+            """)
+    int revokeWithoutSecondFactor(@Param("userId") Long userId, @Param("now") LocalDateTime now, @Param("reason") String reason);
+
     /** Ends one session unless it has already ended; returns 0 then. */
     @Modifying
     @Query("update UserSession s set s.revokedAt = :now, s.revokedReason = :reason where s.id = :id and s.revokedAt is null")

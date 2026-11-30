@@ -68,6 +68,16 @@ public class StaffService {
         user.setRole(role);
         auditService.record("staff.role", "User", id,
                 "%s: %s to %s".formatted(user.getFullName(), before.label(), role.label()));
+        if (twoFactorService.required(user)) {
+            // The new role needs two-step sign-in: sessions opened with the password alone end now (account row
+            // first, then the sessions, as everywhere else)
+            userRepository.saveAndFlush(user);
+            int ended = sessionService.endWithoutSecondFactor(user.getId(), "TWO_FACTOR_REQUIRED");
+            if (ended > 0) {
+                auditService.record("security.session", "User", id,
+                        "Ended %d sessions of %s opened without two-step sign-in".formatted(ended, user.getFullName()));
+            }
+        }
         return UserResponse.from(user);
     }
 

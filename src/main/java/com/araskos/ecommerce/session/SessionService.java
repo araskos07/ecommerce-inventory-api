@@ -40,7 +40,7 @@ public class SessionService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public UserSession start(User user, ClientInfo client, LocalDateTime expiresAt) {
+    public UserSession start(User user, ClientInfo client, LocalDateTime expiresAt, boolean secondFactor) {
         LocalDateTime now = LocalDateTime.now();
         UserSession session = new UserSession();
         session.setId(UUID.randomUUID().toString());
@@ -50,7 +50,30 @@ public class SessionService {
         session.setCreatedAt(now);
         session.setLastSeenAt(now);
         session.setExpiresAt(expiresAt);
+        session.setSecondFactor(secondFactor);
         return sessions.save(session);
+    }
+
+    /** The session, if it is still open and belongs to this user. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<UserSession> open(String sessionId, Long userId) {
+        if (sessionId == null) {
+            return java.util.Optional.empty();
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return sessions.findById(sessionId).filter(s -> s.getUserId().equals(userId) && s.isActive(now));
+    }
+
+    /** Ends the sessions of a person that were opened without a second factor; returns how many. */
+    @Transactional
+    public int endWithoutSecondFactor(Long userId, String reason) {
+        return sessions.revokeWithoutSecondFactor(userId, LocalDateTime.now(), reason);
+    }
+
+    /** Ends one session unless it has already ended. */
+    @Transactional
+    public boolean endIfOpen(String sessionId, String reason) {
+        return sessions.revokeIfOpen(sessionId, LocalDateTime.now(), reason) == 1;
     }
 
     /** Called for every authenticated request: is this session still open, and does it belong to this user? */

@@ -12,3 +12,7 @@ create table session_refresh_tokens (
     grace_used_datetime timestamp(6)
 );
 create index ix_session_refresh_tokens_session on session_refresh_tokens (session_id);
+
+-- Whether the sign-in that opened the session included a second factor. Roles that require two-step sign-in
+-- (owners) only work with such sessions, so a password-only session does not gain owner rights by a promotion.
+alter table user_sessions add column second_factor boolean not null default false;

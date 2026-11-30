@@ -40,9 +40,14 @@ public class UserSession {
     @Column(name = "revoked_datetime")
     private LocalDateTime revokedAt;
 
-    // SIGNED_OUT, SIGNED_OUT_ELSEWHERE, PASSWORD_CHANGED, ENDED_BY_OWNER, ACCOUNT_CHANGED
+    // SIGNED_OUT, SIGNED_OUT_ELSEWHERE, PASSWORD_CHANGED, ENDED_BY_OWNER, ACCOUNT_CHANGED, TWO_FACTOR_REQUIRED, ...
     @Column(name = "revoked_reason", length = 40)
     private String revokedReason;
+
+    /** The sign-in that opened this session included a second factor (authenticator or recovery code). */
+    @org.hibernate.annotations.ColumnDefault("false")
+    @Column(name = "second_factor", nullable = false)
+    private boolean secondFactor;
 
     public boolean isActive(LocalDateTime now) {
         return revokedAt == null && expiresAt.isAfter(now);

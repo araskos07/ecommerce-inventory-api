@@ -56,9 +56,12 @@ public class SecurityConfig {
 
     private final com.araskos.ecommerce.user.UserRepository userRepository;
     private final com.araskos.ecommerce.session.SessionService sessionService;
+    private final org.springframework.beans.factory.ObjectProvider<com.araskos.ecommerce.auth.twofactor.TwoFactorService> twoFactor;
 
     public SecurityConfig(com.araskos.ecommerce.user.UserRepository userRepository,
-                          com.araskos.ecommerce.session.SessionService sessionService) {
+                          com.araskos.ecommerce.session.SessionService sessionService,
+                          org.springframework.beans.factory.ObjectProvider<com.araskos.ecommerce.auth.twofactor.TwoFactorService> twoFactor) {
+        this.twoFactor = twoFactor;
         this.userRepository = userRepository;
         this.sessionService = sessionService;
     }
@@ -118,17 +121,21 @@ public class SecurityConfig {
                 throw new org.springframework.security.authentication.BadCredentialsException("Not an access token");
             }
             Long userId = CurrentUser.id(jwt);
-            if (!sessionService.isActive(jwt.getId(), userId)) {
-                throw new org.springframework.security.authentication.DisabledException("This session has ended");
-            }
+            com.araskos.ecommerce.session.UserSession session = sessionService.open(jwt.getId(), userId)
+                    .orElseThrow(() -> new org.springframework.security.authentication.DisabledException("This session has ended"));
             sessionService.touch(jwt.getId());
             // Every log line of this request shows who made it (see RequestLoggingFilter)
             org.slf4j.MDC.put("userId", String.valueOf(userId));
-            Role role = userRepository.findByIdAndDeletedAtIsNull(userId)
-                    .map(com.araskos.ecommerce.user.User::getRole)
-                    .filter(Role::isStaff)
+            com.araskos.ecommerce.user.User user = userRepository.findByIdAndDeletedAtIsNull(userId)
+                    .filter(u -> u.getRole().isStaff())
                     .orElseThrow(() -> new org.springframework.security.authentication.DisabledException(
                             "This account is no longer active"));
+            // A role that needs two-step sign-in (owner) only works in a session that was opened with it, so a
+            // password-only session does not gain owner rights when its person is promoted
+            if (!session.isSecondFactor() && twoFactor.getObject().required(user)) {
+                throw new org.springframework.security.authentication.DisabledException("Two-step sign-in is required");
+            }
+            Role role = user.getRole();
             List<GrantedAuthority> authorities = new ArrayList<>();
             authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
             role.permissions().forEach(p -> authorities.add(new SimpleGrantedAuthority(p.name())));

@@ -49,6 +49,7 @@ class TwoFactorSignInTests {
     @Autowired private AuditLogRepository auditLogs;
     @Autowired private SignInAttemptRepository attempts;
     @Autowired private CounterStore counters;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private MockMvc mvc;
     private final List<Long> created = new ArrayList<>();
@@ -217,7 +218,61 @@ class TwoFactorSignInTests {
                 .header("Authorization", "Bearer " + owner)).andExpect(status().isConflict());
     }
 
+    @Test
+    void promotionToOwnerEndsSessionsOpenedWithThePasswordAlone() throws Exception {
+        String owner = enrolOwner(staff(Role.OWNER));
+        String managerEmail = staff(Role.MANAGER);
+        MvcResult passwordOnly = login(managerEmail).andExpect(jsonPath("$.token").exists()).andReturn();
+        String managerToken = JsonPath.read(passwordOnly.getResponse().getContentAsString(), "$.token");
+        String cookie = refreshCookie(passwordOnly);
+        long managerId = id(managerEmail);
+
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/staff/" + managerId + "/role")
+                .header("Authorization", "Bearer " + owner), "{\"role\":\"OWNER\"}")).andExpect(status().isOk());
+
+        // Neither the access token nor the refresh cookie of the password-only session gives owner access
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + managerToken)).andExpect(status().isUnauthorized());
+        refresh(cookie).andExpect(status().isUnauthorized());
+        assertThat(audited("security.session", managerEmail)).isTrue();
+        // The new owner signs in again and has to set up an authenticator first
+        login(managerEmail).andExpect(jsonPath("$.twoFactor").value("ENROL"));
+    }
+
+    @Test
+    void sessionsOpenedWithASecondFactorSurviveThePromotion() throws Exception {
+        String owner = enrolOwner(staff(Role.OWNER));
+        String managerEmail = staff(Role.MANAGER);
+        byte[] secret = enrolSignedIn(managerEmail);
+        String withCode = signInWithCode(managerEmail, secret, 1);
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/staff/" + id(managerEmail) + "/role")
+                .header("Authorization", "Bearer " + owner), "{\"role\":\"OWNER\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + withCode))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("OWNER"));
+    }
+
+    @Test
+    void anOwnerSessionWithoutASecondFactorIsRefusedHoweverTheRoleChanged() throws Exception {
+        String email = staff(Role.MANAGER);
+        MvcResult passwordOnly = login(email).andExpect(jsonPath("$.token").exists()).andReturn();
+        String token = JsonPath.read(passwordOnly.getResponse().getContentAsString(), "$.token");
+        // The role changes behind the application's back (for example directly in the database)
+        jdbc.update("update users set role = 'OWNER' where id = ?", id(email));
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+        refresh(refreshCookie(passwordOnly)).andExpect(status().isUnauthorized());
+    }
+
     // --- helpers
+
+    private ResultActions refresh(String cookie) throws Exception {
+        return mvc.perform(post("/api/auth/session/refresh").header("X-Requested-By", "depotly")
+                .cookie(new jakarta.servlet.http.Cookie("__Host-depotly-refresh", cookie)));
+    }
+
+    private static String refreshCookie(MvcResult result) {
+        String header = result.getResponse().getHeader("Set-Cookie");
+        assertThat(header).startsWith("__Host-depotly-refresh=");
+        return header.substring("__Host-depotly-refresh=".length(), header.indexOf(';'));
+    }
 
     private void at(Instant instant) {
         twoFactorService.useClock(Clock.fixed(instant, ZoneOffset.UTC));

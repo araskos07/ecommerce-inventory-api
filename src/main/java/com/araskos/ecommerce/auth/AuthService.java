@@ -103,7 +103,7 @@ public class AuthService {
         if (twoFactor.required(found)) {
             return SignIn.pending(challenges.issue(found, SignInChallenges.ENROL));
         }
-        return startSession(found, email, client);
+        return startSession(found, email, client, false);
     }
 
     /**
@@ -155,7 +155,7 @@ public class AuthService {
             sessionService.recordAttempt(user.getEmail(), user.getId(), SignInAttempt.Result.WRONG_CODE, client);
             return SignInAttempt.Result.WRONG_CODE;
         }
-        SignIn signIn = startSession(user, user.getEmail(), client);
+        SignIn signIn = startSession(user, user.getEmail(), client, true);
         return newCodes == null ? signIn
                 : new SignIn(signIn.body().withRecoveryCodes(newCodes), signIn.refreshToken(), signIn.sessionExpiresAt());
     }
@@ -178,7 +178,7 @@ public class AuthService {
      * Opens a session for a person whose sign-in is complete: the session row, its first refresh token, the
      * sign-in record and an access token. Runs in the sign-in transaction.
      */
-    SignIn startSession(User user, String email, ClientInfo client) {
+    SignIn startSession(User user, String email, ClientInfo client, boolean secondFactor) {
         // Only the sign-in time is written, and only if the account is unchanged since it was read and
         // checked above. Writing the whole entity here would put back an old password hash or role when
         // a reset or role change committed while this sign-in was running.
@@ -187,7 +187,8 @@ public class AuthService {
             throw new org.springframework.orm.ObjectOptimisticLockingFailureException(User.class, user.getId());
         }
         java.time.Instant sessionEnd = java.time.Instant.now().plus(java.time.Duration.ofMinutes(sessionProperties.lifetimeMinutes()));
-        UserSession session = sessionService.start(user, client, LocalDateTime.ofInstant(sessionEnd, java.time.ZoneId.systemDefault()));
+        UserSession session = sessionService.start(user, client, LocalDateTime.ofInstant(sessionEnd, java.time.ZoneId.systemDefault()),
+                secondFactor);
         String refreshToken = refreshTokens.issue(session.getId());
         sessionService.recordAttempt(email, user.getId(), SignInAttempt.Result.SUCCESS, client);
         auditService.recordAs(user, "auth.login", "User", user.getId(), "Signed in");
@@ -214,6 +215,11 @@ public class AuthService {
     }
 
     private SignIn renewed(UserSession session, User user, String nextRefreshToken) {
+        if (!session.isSecondFactor() && twoFactor.required(user)) {
+            // A password-only session of someone who now needs two-step sign-in (a promotion to owner): it ends here
+            sessionService.endIfOpen(session.getId(), "TWO_FACTOR_REQUIRED");
+            return null;
+        }
         java.time.Instant sessionEnd = session.getExpiresAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
         JwtService.IssuedToken token = jwtService.issue(user, session.getId(), sessionEnd);
         return new SignIn(AuthResponse.signedIn(token.value(), token.expiresAt(), UserResponse.from(user),

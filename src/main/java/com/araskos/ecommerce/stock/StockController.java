@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.stock;
 
+import com.araskos.ecommerce.common.ConflictRetry;
 import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.Paging;
 import com.araskos.ecommerce.stock.dto.StockAdjustmentRequest;
@@ -21,6 +22,7 @@ import java.util.Map;
 public class StockController {
 
     private final StockService stockService;
+    private final ConflictRetry conflictRetry;
 
     /**
      * Paged stock levels, e.g. /api/stock?search=cable&lowOnly=true&sort=quantity_asc&page=0&size=25.
@@ -55,6 +57,6 @@ public class StockController {
     @PostMapping("/adjustments")
     @ResponseStatus(HttpStatus.CREATED)
     public StockService.AdjustmentResult adjust(@Valid @RequestBody StockAdjustmentRequest request) {
-        return stockService.adjust(request);
+        return conflictRetry.run("Stock adjustment", () -> stockService.adjust(request));
     }
 }

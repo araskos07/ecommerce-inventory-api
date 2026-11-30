@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.purchase;
 
+import com.araskos.ecommerce.common.ConflictRetry;
 import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.Paging;
 import com.araskos.ecommerce.purchase.dto.PurchaseRequest;
@@ -21,6 +22,7 @@ import java.util.List;
 public class PurchaseController {
 
     private final PurchaseService purchaseService;
+    private final ConflictRetry conflictRetry;
 
     /** Paged list, e.g. /api/purchases?status=RECEIVED&search=acme&since=2026-01-01&sort=total_desc&page=0&size=25 */
     @GetMapping
@@ -48,6 +50,6 @@ public class PurchaseController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PurchaseResponse create(@Valid @RequestBody PurchaseRequest request) {
-        return purchaseService.create(request);
+        return conflictRetry.run("Purchase", () -> purchaseService.create(request));
     }
 }

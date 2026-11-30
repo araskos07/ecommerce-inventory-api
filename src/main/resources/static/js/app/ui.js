@@ -3,6 +3,7 @@ import { $, $$, backdrop, drawerEl } from './dom.js';
 import { t } from './format.js';
 import { esc } from './helpers.js';
 import { I } from './icons.js';
+import { stillHere } from './stay.js';
 
 export function toast(message, type = 'ok') {
   const el = document.createElement('div');
@@ -117,7 +118,9 @@ export function confirmInline(container, message, actionLabel, onConfirm) {
   container.querySelector('[data-no]').onclick = () => { container.innerHTML = ''; };
   container.querySelector('[data-yes]').onclick = async (e) => {
     e.target.disabled = true;
-    try { await onConfirm(); } catch (err) { toast(err.message, 'error'); e.target.disabled = false; }
+    // The action gets a check that stays true until the person navigates (see stay.js)
+    const here = stillHere();
+    try { await onConfirm(here); } catch (err) { toast(err.message, 'error'); e.target.disabled = false; }
   };
   container.querySelector('[data-yes]').focus();
 }

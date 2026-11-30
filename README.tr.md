@@ -86,7 +86,7 @@ Diğer ekran görüntüleri: [satış](#satış), [envanter](#envanter), [onayla
 
 ## Ekran görüntüleri
 
-Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alınmıştır. Her biri tam boyutlu görsele bağlanır.
+Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan bir betikle alınmıştır ([Ekran görüntülerini yeniden oluşturma](#ekran-görüntülerini-yeniden-oluşturma)). Her biri tam boyutlu görsele bağlanır.
 
 ### Satış
 
@@ -121,6 +121,11 @@ Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alın
 | ![Üst çubuktan değiştirilen beş dil (açık tema)](docs/screenshots/tr/languages.jpg)<br>**Üst çubuktan değiştirilen beş dil (açık tema)** | ![Herhangi bir dönem için CSV dışa aktarımlı satış raporu](docs/screenshots/tr/reports-light.jpg)<br>**Herhangi bir dönem için CSV dışa aktarımlı satış raporu** |
 | ![Depo rolünün gördükleri](docs/screenshots/tr/warehouse-view.jpg)<br>**Depo rolünün gördükleri** | ![Demo hesaplarıyla giriş sayfası](docs/screenshots/tr/sign-in.jpg)<br>**Demo hesaplarıyla giriş sayfası** |
 
+### Asistan
+
+![Canlı stok verisinden yanıt veren asistan paneli (görüntüde model yerine geçen bir sunucu kullanıldı; kullanmak için desteklenen herhangi bir sağlayıcıyı bağlayın)](docs/screenshots/tr/assistant.jpg)<br>
+**Canlı stok verisinden yanıt veren asistan paneli (görüntüde model yerine geçen bir sunucu kullanıldı; kullanmak için desteklenen herhangi bir sağlayıcıyı bağlayın)**
+
 ### Telefonda
 
 <p>
@@ -128,6 +133,8 @@ Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alın
   <img src="docs/screenshots/tr/mobile-orders.jpg" alt="Telefonda siparişler" width="250">
   <img src="docs/screenshots/tr/mobile-menu.jpg" alt="Telefonda gezinme menüsü" width="250">
   <img src="docs/screenshots/tr/mobile-security.jpg" alt="Telefonda güvenlik sayfası" width="250">
+  <img src="docs/screenshots/tr/mobile-order.jpg" alt="Telefonda sipariş ayrıntısı" width="250">
+  <img src="docs/screenshots/tr/mobile-assistant.jpg" alt="Telefonda asistan" width="250">
 </p>
 
 ## Teknoloji yığını
@@ -380,7 +387,7 @@ Tarayıcı uygulaması `src/main/resources/static` altındadır: `js/app.js` uyg
 
 ### Tarayıcı testleri
 
-`e2e/` klasöründeki [Playwright](https://playwright.dev) testleri gerçek uygulamayı başsız (headless) bir Chromium'da kullanır: her demo rolü için giriş ve yeni bir sahibin iki adımlı girişi (test, kodları kayıt anahtarından kendisi hesaplar), gönderilen bir sipariş ve onayla iptal edilen bir başkası, onay sınırını aşan bir satın alma, şifre sıfırlama bağlantısıyla sahip konsolu, gizli kalan asistan, betik hatası olmadan açılan her sayfa ve kişi başka sayfaya geçtikten sonra verisi gelen bir sayfa. Her sayfa, yan panel ve iletişim kutusu [axe-core](https://github.com/dequelabs/axe-core) ile denetlenir (ciddi ve kritik bulgular testi düşürür); iletişim kutularının odak davranışı klavyeyle test edilir.
+`e2e/` klasöründeki [Playwright](https://playwright.dev) testleri gerçek uygulamayı başsız (headless) bir Chromium'da kullanır: her demo rolü için giriş ve yeni bir sahibin iki adımlı girişi (test, kodları kayıt anahtarından kendisi hesaplar), gönderilen bir sipariş ve onayla iptal edilen bir başkası, onay sınırını aşan bir satın alma, şifre sıfırlama bağlantısıyla sahip konsolu, gizli kalan asistan, betik hatası olmadan açılan her sayfa ve kişi başka sayfaya geçtikten sonra verisi gelen bir sayfa ya da yanıtı gelen bir kayıt. Her sayfa, yan panel ve iletişim kutusu [axe-core](https://github.com/dequelabs/axe-core) ile denetlenir (ciddi ve kritik bulgular testi düşürür); iletişim kutularının odak davranışı klavyeyle test edilir.
 
 Testler demo yığınına karşı çalışır; ek dosya yalnızca adres başına istek sınırını yükseltir, çünkü bir test koşusu bir insandan dakikada daha fazla istek yapar:
 
@@ -394,6 +401,21 @@ npx playwright show-report     # HTML raporu ve başarısız testlerin izleri (t
 ```
 
 Testler demo veritabanına sipariş, satın alma ve ekip üyesi ekler; bu yüzden benzersiz adlar kullanır ve aynı yığında tekrar çalıştırılabilir. Yenileme çerezi `__Host-` önekli ve `Secure`'dur; tarayıcılar `http://localhost` adresini güvenli bağlam saydığı için Chromium çerezi kabul eder, demo için TLS gerekmez. CI aynı paketi `e2e` işinde çalıştırır ve başarısız bir koşunun raporunu ve izlerini saklar.
+
+### Ekran görüntülerini yeniden oluşturma
+
+`docs/screenshots/en` ve `docs/screenshots/tr` klasörlerindeki görseller `e2e/screenshots/capture.spec.js` ile üretilir; bu, tarayıcı testlerinin ve CI'ın çalıştırmadığı ayrı bir Playwright yapılandırmasıdır. Temiz bir veritabanı gerekir, çünkü görseller demo verisini ilk açılıştan hemen sonraki haliyle gösterir. Ek compose dosyası demo verisi yüklenene kadar bekler ve uygulamanın ikinci bir örneğini demo modu dışında 8081 portunda başlatır; bu örneğin asistanı `e2e/screenshots/model-stub.mjs` ile konuşur: gerçek bir model değil, onun yerine geçen bir sunucudur. OpenAI uyumlu API'yi konuşur ve sabit bir yanıtı uygulamanın araçlarının döndürdüğü rakamlarla doldurur, böylece yanıt ekrandaki veriyle örtüşür; asistanı gerçekten kullanmak için desteklenen herhangi bir sağlayıcıyı bağlayın.
+
+```bash
+F="-f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml -f e2e/docker-compose.screenshots.yml"
+docker compose $F down -v --remove-orphans
+docker compose $F up --build -d --wait
+cd e2e
+npx playwright test -c playwright.screenshots.config.js
+cd .. && docker compose $F down -v
+```
+
+Betik yalnızca başsız Chromium kullanır. Demo ekibini birkaç farklı cihazdan oturum açtırır, tarayıcı saatini durdurur, dili uygulamanın kendi dil düğmesiyle değiştirir, her sayfanın verisi, görselleri ve animasyonları yüklenene kadar bekler; bir hata mesajı, betik hatası ya da başarısız bir istek görürse o anın görselini kaydetmek yerine durur.
 
 ## Yol haritası
 

@@ -8,6 +8,7 @@ import { I } from '../icons.js';
 import { openOrder } from './orders.js';
 import { claimView, route } from '../router.js';
 import { can, lookups } from '../session.js';
+import { stillHere } from '../stay.js';
 import { confirmInline, drawer, toast } from '../ui.js';
 import { avatar, grid, loading, pageHead, statusPill } from '../widgets.js';
 
@@ -96,21 +97,24 @@ export function mountCustomerForm(body, u) {
   const id = u?.id;
   const form = body.querySelector('[data-user]');
   if (!can('CUSTOMERS_MANAGE')) return;
-  onSubmit(form, async (v) => {
+  onSubmit(form, async (v, here) => {
     const res = await api(id ? 'PUT' : 'POST', id ? `/api/customers/${id}` : '/api/customers', { firstName: v.firstName, lastName: v.lastName, email: v.email, phone: orNull(v.phone) });
-    drawer.dirty = false;
     toast(id ? t('{name} saved', { name: res.fullName }) : t('{name} added. Add an address next.', { name: res.fullName }));
+    if (!here()) return;
+    drawer.dirty = false;
     route();
     if (!id) editCustomer(res.id);
   });
   const addr = body.querySelector('[data-address]');
-  if (addr) onSubmit(addr, async (v) => {
+  if (addr) onSubmit(addr, async (v, here) => {
     await api('POST', `/api/customers/${id}/addresses`, { title: v.title, addressLine: v.addressLine, city: v.city, postalCode: orNull(v.postalCode), country: v.country, district: null });
-    toast('Address added'); editCustomer(id);
+    toast('Address added');
+    if (here()) editCustomer(id);
   });
   $$('[data-del-address]', body).forEach((b) => b.onclick = async () => {
-    try { await api('DELETE', `/api/customers/${id}/addresses/${b.dataset.delAddress}`); toast('Address removed'); editCustomer(id); } catch (e) { toast(e.message, 'error'); }
+    const here = stillHere();
+    try { await api('DELETE', `/api/customers/${id}/addresses/${b.dataset.delAddress}`); toast('Address removed'); if (here()) editCustomer(id); } catch (e) { toast(e.message, 'error'); }
   });
   body.querySelector('[data-delete]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-    t('Remove {name}? Past orders stay on record.', { name: u.fullName }), 'Remove customer', async () => { await api('DELETE', `/api/customers/${id}`); saved(t('{name} removed', { name: u.fullName })); }));
+    t('Remove {name}? Past orders stay on record.', { name: u.fullName }), 'Remove customer', async (here) => { await api('DELETE', `/api/customers/${id}`); saved(t('{name} removed', { name: u.fullName }), here); }));
 }

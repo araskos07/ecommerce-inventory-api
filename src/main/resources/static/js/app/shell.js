@@ -65,9 +65,11 @@ $('#notif-btn').addEventListener('click', async () => {
       <div class="grow"><div>${esc(notificationTitle(n))}</div><small>${esc(I18N.server(n.body || ''))}</small><small>${ago(n.createdAt)}</small></div></li>`).join('')}</ul>`
       : `<div class="empty-pop">${t('Nothing new. You will hear here when someone decides your request or needs your approval.')}</div>`}`, (el) => {
     el.querySelector('[data-all]')?.addEventListener('click', async () => { await api('POST', '/api/notifications/read-all'); closePop(); refreshCounts(); });
-    $$('[data-n]', el).forEach((li) => li.onclick = async () => {
+    // The link opens at once and the notification is marked read on the side, so the request never holds the
+    // navigation up and its answer cannot take the person back to the link after they have moved on
+    $$('[data-n]', el).forEach((li) => li.onclick = () => {
       closePop();
-      if (li.classList.contains('unread')) { await api('POST', `/api/notifications/${li.dataset.n}/read`); refreshCounts(); }
+      if (li.classList.contains('unread')) api('POST', `/api/notifications/${li.dataset.n}/read`).then(refreshCounts, () => { /* stays unread */ });
       if (li.dataset.link) { if (location.hash === li.dataset.link) route(); else location.hash = li.dataset.link; }
     });
   });

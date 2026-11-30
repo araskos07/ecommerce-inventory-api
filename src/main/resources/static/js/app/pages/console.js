@@ -144,9 +144,9 @@ export function newStaff(roles, role = 'SALES') {
       <div class="row">${field('email', 'Work email', input('email', '', 'type="email" maxlength="120"'), 'They sign in with this')}${field('role', 'Role', select('role', roleOptions(roles), role))}</div>
       ${field('password', 'Starting password', input('password', '', 'type="password" autocomplete="new-password"'), 'At least 8 characters. They can change it under My account.')}
       <div class="drawer-foot"><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Add to the team')}</button></div>
-    </form>`, (body) => onSubmit(body.querySelector('form'), async (v) => {
+    </form>`, (body) => onSubmit(body.querySelector('form'), async (v, here) => {
     const res = await api('POST', '/api/staff', { firstName: v.firstName, lastName: v.lastName, email: v.email, role: v.role, password: v.password });
-    saved(t('{name} added as {role}', { name: res.fullName, role: t(res.roleLabel) }));
+    saved(t('{name} added as {role}', { name: res.fullName, role: t(res.roleLabel) }), here);
   }));
 }
 
@@ -166,7 +166,7 @@ export function openStaff(u, roles) {
     <div class="section"><h3>${t('Access')}</h3><p class="small muted" style="margin:0 0 8px">${t('Deactivated accounts can no longer sign in. Their history stays in the audit log.')}</p>
       <button class="btn btn-danger btn-sm" data-deactivate>${t('Deactivate account')}</button><div data-confirm></div></div>`}`, (body) => {
     if (self) return;
-    onSubmit(body.querySelector('[data-role]'), async (v) => { const s = await api('PUT', `/api/staff/${u.id}/role`, { role: v.role }); saved(t('{name} is now {role}', { name: s.fullName, role: t(s.roleLabel) })); });
+    onSubmit(body.querySelector('[data-role]'), async (v, here) => { const s = await api('PUT', `/api/staff/${u.id}/role`, { role: v.role }); saved(t('{name} is now {role}', { name: s.fullName, role: t(s.roleLabel) }), here); });
     body.querySelector('[data-reset-link]').addEventListener('click', async (e) => {
       e.target.disabled = true;
       try {
@@ -181,12 +181,12 @@ export function openStaff(u, roles) {
       } catch (err) { toast(err.message, 'error'); } finally { e.target.disabled = false; }
     });
     body.querySelector('[data-reset-2fa]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm-2fa]'),
-      t('Reset two-step sign-in for {name}? They are signed out everywhere.', { name: u.fullName }), 'Reset', async () => {
+      t('Reset two-step sign-in for {name}? They are signed out everywhere.', { name: u.fullName }), 'Reset', async (here) => {
         await api('POST', `/api/staff/${u.id}/two-factor/reset`);
-        saved(t('Two-step sign-in reset for {name}', { name: u.fullName }));
+        saved(t('Two-step sign-in reset for {name}', { name: u.fullName }), here);
       }));
     body.querySelector('[data-deactivate]').addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-      t('Deactivate {name}? They lose access immediately.', { name: u.fullName }), 'Deactivate', async () => { await api('DELETE', `/api/staff/${u.id}`); saved(t('{name} deactivated', { name: u.fullName })); }));
+      t('Deactivate {name}? They lose access immediately.', { name: u.fullName }), 'Deactivate', async (here) => { await api('DELETE', `/api/staff/${u.id}`); saved(t('{name} deactivated', { name: u.fullName }), here); }));
   });
 }
 

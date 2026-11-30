@@ -7,6 +7,7 @@ import { debounce, esc } from '../helpers.js';
 import { I } from '../icons.js';
 import { claimView, route } from '../router.js';
 import { can, lookups } from '../session.js';
+import { stillHere } from '../stay.js';
 import { confirmInline, drawer, toast } from '../ui.js';
 import { cell, grid, loading, meter, movePill, pageHead, productImage, thumb } from '../widgets.js';
 
@@ -95,20 +96,30 @@ export const photoHtml = (p) => `<div class="section"><h3>${t('Photo')}</h3><div
 export function mountProductForm(body, p, categories) {
   if (!can('PRODUCTS_MANAGE')) return;
   const id = p?.id;
-  onSubmit(body.querySelector('#product-form'), async (v) => {
+  onSubmit(body.querySelector('#product-form'), async (v, here) => {
     const payload = { name: v.name, sku: v.sku, description: orNull(v.description), categoryId: numOrNull(v.categoryId), price: numOrNull(v.price), lowStockThreshold: numOrNull(v.lowStockThreshold) };
     const res = await api(id ? 'PUT' : 'POST', id ? `/api/products/${id}` : '/api/products', payload);
-    saved(t(id ? '{name} saved' : '{name} created', { name: res.name }));
+    saved(t(id ? '{name} saved' : '{name} created', { name: res.name }), here);
   });
   body.querySelector('[data-photo]')?.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const data = new FormData(); data.append('file', file);
-    try { await api('POST', `/api/products/${id}/image`, data, true); toast('Photo uploaded'); drawer.dirty = false; editProduct(id, categories); route(); } catch (err) { toast(err.message, 'error'); }
+    const here = stillHere();
+    try {
+      await api('POST', `/api/products/${id}/image`, data, true);
+      toast('Photo uploaded');
+      if (here()) { drawer.dirty = false; editProduct(id, categories); route(); }
+    } catch (err) { toast(err.message, 'error'); }
   });
   body.querySelector('[data-remove-photo]')?.addEventListener('click', async () => {
-    try { await api('DELETE', `/api/products/${id}/image`); toast('Photo removed'); editProduct(id, categories); route(); } catch (err) { toast(err.message, 'error'); }
+    const here = stillHere();
+    try {
+      await api('DELETE', `/api/products/${id}/image`);
+      toast('Photo removed');
+      if (here()) { editProduct(id, categories); route(); }
+    } catch (err) { toast(err.message, 'error'); }
   });
   body.querySelector('[data-delete]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-    t('Delete {name}? It leaves the catalogue; past orders keep it.', { name: p.name }), 'Delete product', async () => { await api('DELETE', `/api/products/${id}`); saved(t('{name} deleted', { name: p.name })); }));
+    t('Delete {name}? It leaves the catalogue; past orders keep it.', { name: p.name }), 'Delete product', async (here) => { await api('DELETE', `/api/products/${id}`); saved(t('{name} deleted', { name: p.name }), here); }));
 }

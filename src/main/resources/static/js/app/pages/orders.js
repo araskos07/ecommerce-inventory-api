@@ -10,6 +10,7 @@ import { sentForApproval } from './approvals.js';
 import { editCustomer } from './customers.js';
 import { claimView, route } from '../router.js';
 import { can, lookups, rules } from '../session.js';
+import { stillHere } from '../stay.js';
 import { drawer, toast } from '../ui.js';
 import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
 
@@ -91,7 +92,8 @@ export async function openOrder(id) {
       ${canComplete ? `<button class="btn btn-primary" data-complete>${I.truck}${t('Mark as shipped')}</button>` : ''}</div><div data-confirm></div>` : ''}`, (body) => {
     body.querySelector('[data-customer]')?.addEventListener('click', (e) => { e.preventDefault(); editCustomer(o.customerId); });
     body.querySelector('[data-complete]')?.addEventListener('click', async () => {
-      try { await api('POST', `/api/orders/${id}/complete`); saved(t('{n} marked as shipped', { n: o.orderNumber })); } catch (e) { toast(e.message, 'error'); }
+      const here = stillHere();
+      try { await api('POST', `/api/orders/${id}/complete`); saved(t('{n} marked as shipped', { n: o.orderNumber }), here); } catch (e) { toast(e.message, 'error'); }
     });
     body.querySelector('[data-cancel]')?.addEventListener('click', () => {
       const box = body.querySelector('[data-confirm]');
@@ -101,11 +103,12 @@ export async function openOrder(id) {
       box.querySelector('[data-no]').onclick = () => { box.innerHTML = ''; };
       box.querySelector('[data-yes]').onclick = async (e) => {
         e.target.disabled = true;
+        const here = stillHere();
         try {
           const res = await api('POST', `/api/orders/${id}/cancel`, { reason: orNull(box.querySelector('[data-reason]').value.trim()) });
-          drawer.close(true);
+          if (here()) drawer.close(true);
           if (res.approval) sentForApproval(res.approval); else toast(t('{o} cancelled, stock returned', { o: o.orderNumber }));
-          route();
+          if (here()) route();
         } catch (err) { toast(err.message, 'error'); e.target.disabled = false; }
       };
       box.querySelector('[data-reason]').focus();
@@ -134,11 +137,13 @@ export async function newOrder() {
       const addresses = await get(`/api/customers/${e.target.value}/addresses`);
       sel.innerHTML = addresses.length ? addresses.map((a) => `<option value="${a.id}">${esc(a.title)}: ${esc(a.addressLine)}, ${esc(a.city)}</option>`).join('') : `<option value="">${t('No saved address')}</option>`;
     });
-    onSubmit(form, async (v) => {
+    onSubmit(form, async (v, here) => {
       const items = read().map((l) => ({ productId: l.productId, quantity: l.quantity }));
       const created = await api('POST', '/api/orders', { customerId: numOrNull(v.customerId), addressId: numOrNull(v.addressId), note: orNull(v.note), items });
-      drawer.close(true);
       toast(t('{o} created for {a}', { o: created.orderNumber, a: money(created.totalAmount) }));
+      // The new order is shown in the list, unless the person has gone somewhere else meanwhile
+      if (!here()) return;
+      drawer.close(true);
       if (location.hash !== '#/orders') location.hash = '#/orders'; else route();
     });
   });

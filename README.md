@@ -86,7 +86,7 @@ On the first start the app simulates **five months of shop history** through its
 
 ## Screenshots
 
-All screenshots come from a fresh installation with the demo data. Each one links to the full-size image.
+All screenshots come from a fresh installation with the demo data and are made by a script ([Regenerating screenshots](#regenerating-screenshots)). Each one links to the full-size image.
 
 ### Sales
 
@@ -121,6 +121,11 @@ All screenshots come from a fresh installation with the demo data. Each one link
 | ![Five languages, switched from the top bar (light theme)](docs/screenshots/en/languages.jpg)<br>**Five languages, switched from the top bar (light theme)** | ![Sales report for any period, with CSV export](docs/screenshots/en/reports-light.jpg)<br>**Sales report for any period, with CSV export** |
 | ![What the warehouse role sees](docs/screenshots/en/warehouse-view.jpg)<br>**What the warehouse role sees** | ![Sign-in page with the demo accounts](docs/screenshots/en/sign-in.jpg)<br>**Sign-in page with the demo accounts** |
 
+### The assistant
+
+![The assistant panel answering from live stock data (the screenshot uses a stand-in model server; connect any supported provider to use it)](docs/screenshots/en/assistant.jpg)<br>
+**The assistant panel answering from live stock data (the screenshot uses a stand-in model server; connect any supported provider to use it)**
+
 ### On a phone
 
 <p>
@@ -128,6 +133,8 @@ All screenshots come from a fresh installation with the demo data. Each one link
   <img src="docs/screenshots/en/mobile-orders.jpg" alt="Orders on a phone" width="250">
   <img src="docs/screenshots/en/mobile-menu.jpg" alt="Navigation menu on a phone" width="250">
   <img src="docs/screenshots/en/mobile-security.jpg" alt="Security page on a phone" width="250">
+  <img src="docs/screenshots/en/mobile-order.jpg" alt="Order detail on a phone" width="250">
+  <img src="docs/screenshots/en/mobile-assistant.jpg" alt="The assistant on a phone" width="250">
 </p>
 
 ## Tech stack
@@ -383,7 +390,7 @@ node --test src/test/js
 
 ### Browser tests
 
-`e2e/` holds [Playwright](https://playwright.dev) tests that drive the real app in a headless Chromium: sign-in for every demo role and the two-step sign-in of a new owner (the test computes the codes from the enrolment key), an order shipped and another one cancelled through an approval, a purchase above the approval limit, the owner console with a password reset link, the hidden assistant, every page without script errors, and a page whose data arrives after the person has moved on. Each page, side panel and dialog is checked with [axe-core](https://github.com/dequelabs/axe-core) (serious and critical findings fail), and the focus handling of dialogs is tested with the keyboard.
+`e2e/` holds [Playwright](https://playwright.dev) tests that drive the real app in a headless Chromium: sign-in for every demo role and the two-step sign-in of a new owner (the test computes the codes from the enrolment key), an order shipped and another one cancelled through an approval, a purchase above the approval limit, the owner console with a password reset link, the hidden assistant, every page without script errors, and a page whose data, or a save whose answer, arrives after the person has moved on. Each page, side panel and dialog is checked with [axe-core](https://github.com/dequelabs/axe-core) (serious and critical findings fail), and the focus handling of dialogs is tested with the keyboard.
 
 They run against the demo stack; the extra file only raises the per-address request limit, because a test run makes more calls a minute than a person:
 
@@ -397,6 +404,21 @@ npx playwright show-report     # the HTML report, with traces of failed tests
 ```
 
 The tests add orders, purchases and team members to the demo database, so they create unique names and can run again on the same stack. The refresh cookie is `__Host-` and `Secure`; Chromium accepts it on `http://localhost`, which browsers treat as a secure context, so the demo needs no TLS. CI runs the same suite in the `e2e` job and keeps the report and traces of a failed run.
+
+### Regenerating screenshots
+
+The images in `docs/screenshots/en` and `docs/screenshots/tr` come from `e2e/screenshots/capture.spec.js`, a separate Playwright configuration that neither the browser tests nor CI run. It needs a fresh database, because the pictures show the demo data as it is right after the first start. The extra compose file waits until the demo data is in place and starts a second instance of the app outside demo mode on port 8081, whose assistant talks to `e2e/screenshots/model-stub.mjs`: a stand-in model server, not a real model. It speaks the OpenAI-compatible API and fills a fixed reply with the figures the app's tools return, so the answer matches the data on screen; connect any supported provider to use the assistant for real.
+
+```bash
+F="-f docker-compose.demo.yml -f e2e/docker-compose.e2e.yml -f e2e/docker-compose.screenshots.yml"
+docker compose $F down -v --remove-orphans
+docker compose $F up --build -d --wait
+cd e2e
+npx playwright test -c playwright.screenshots.config.js
+cd .. && docker compose $F down -v
+```
+
+The script runs headless Chromium only. It signs the demo team in from a few devices, stops the browser clock, switches the language with the app's own language button, waits until each page has loaded its data, images and animations, and fails on an error message, a script error or a failed request instead of saving a picture of it.
 
 ## Roadmap
 

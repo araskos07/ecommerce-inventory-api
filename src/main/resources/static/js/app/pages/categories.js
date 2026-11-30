@@ -45,11 +45,11 @@ export function editCategory(id, cats, parentId = null) {
       <div class="drawer-foot">${id ? `<button type="button" class="btn btn-danger" data-delete>${I.trash}${t('Delete')}</button>` : ''}<span class="spacer"></span><button type="submit" class="btn btn-primary">${id ? t('Save changes') : t('Create category')}</button></div>
       <div data-confirm></div>
     </form>`, (body) => {
-    onSubmit(body.querySelector('form'), async (v) => {
+    onSubmit(body.querySelector('form'), async (v, here) => {
       const res = await api(id ? 'PUT' : 'POST', id ? `/api/categories/${id}` : '/api/categories', { name: v.name, description: orNull(v.description), parentId: numOrNull(v.parentId) });
-      saved(t(id ? '{name} saved' : '{name} created', { name: res.name }));
+      saved(t(id ? '{name} saved' : '{name} created', { name: res.name }), here);
     });
     body.querySelector('[data-delete]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
-      t('Delete {name}? Categories that still hold products or sub-categories cannot be deleted.', { name: c.name }), 'Delete category', async () => { await api('DELETE', `/api/categories/${id}`); saved(t('{name} deleted', { name: c.name })); }));
+      t('Delete {name}? Categories that still hold products or sub-categories cannot be deleted.', { name: c.name }), 'Delete category', async (here) => { await api('DELETE', `/api/categories/${id}`); saved(t('{name} deleted', { name: c.name }), here); }));
   });
 }

@@ -57,13 +57,13 @@ On the first start the app simulates **five months of shop history** through its
 - CSV export of orders, products, customers, purchases, reports and the audit log
 - Customers with multiple addresses; the list shows each customer's orders, lifetime value and last order
 - Reports for any period: revenue by month and category, units sold, top customers; CSV export
-- **Global search** in the top bar (<kbd>/</kbd> or <kbd>⌘K</kbd>): orders, products and customers from the server, plus pages and actions, filtered by role
+- **Global search** in the top bar (<kbd>/</kbd> or <kbd>Ctrl K</kbd>, <kbd>⌘K</kbd> on a Mac): orders, products and customers from the server, plus pages and actions, filtered by role
 - **Notifications**: deciders hear about new requests, requesters hear about decisions
 - **Shelf map**: a top-down view of the warehouse, one aisle per category, each bin filled to its stock level
 - Reorder in one step: select low products (or "Reorder all" on the overview) and get a purchase pre-filled up to three times the reorder level
 - Searchable product picker with live line totals and over-stock warnings; bulk "mark as shipped"
 - Customer history (lifetime value, average order, all orders), product stock and price history, printable packing slips
-- Unsaved changes are never lost silently; <kbd>⌘ Enter</kbd> saves, <kbd>?</kbd> lists all keyboard shortcuts
+- Unsaved changes are never lost silently; <kbd>Ctrl Enter</kbd> (<kbd>⌘ Enter</kbd> on a Mac) saves, <kbd>?</kbd> lists all keyboard shortcuts
 - My account page with own password change and a list of signed-in devices ("sign out other devices"); light and dark theme
 - **Phone-ready**: lists turn into cards, panels open full screen, and the app can be installed on the home screen like a native app
 - **Five languages**: English, Polish, Turkish, German and Spanish. Picked from the globe button in the top bar or on the sign-in page, remembered in the browser, and defaulting to the browser language. Dates, money and numbers follow the locale, plural forms are correct per language (Polish has three), and server messages such as errors and approval summaries are translated too

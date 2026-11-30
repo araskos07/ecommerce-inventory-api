@@ -1,5 +1,5 @@
 // Overview page.
-import { adjustStock, newPurchase } from '../../app.js';
+import { newPurchase } from '../../app.js';
 import { get } from '../api.js';
 import { barChart, delta, sparkline } from '../charts.js';
 import { $, view } from '../dom.js';
@@ -7,6 +7,7 @@ import { dateTime, money, moneyShort, plural, t } from '../format.js';
 import { esc } from '../helpers.js';
 import { I } from '../icons.js';
 import { newOrder, openOrder } from './orders.js';
+import { adjustStock } from './stock.js';
 import { can } from '../session.js';
 import { cell, grid, loading, meter, pageHead, statusPill } from '../widgets.js';
 

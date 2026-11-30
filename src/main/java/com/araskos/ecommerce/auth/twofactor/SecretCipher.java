@@ -3,7 +3,7 @@ package com.araskos.ecommerce.auth.twofactor;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-import java.nio.ByteBuffer;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -35,8 +35,10 @@ public class SecretCipher {
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, nonce));
             cipher.updateAAD(aad(userId));
             byte[] sealed = cipher.doFinal(secret);
-            return PREFIX + Base64.getEncoder().encodeToString(ByteBuffer.allocate(nonce.length + sealed.length)
-                    .put(nonce).put(sealed).array());
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            out.writeBytes(nonce);
+            out.writeBytes(sealed);
+            return PREFIX + Base64.getEncoder().encodeToString(out.toByteArray());
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Could not encrypt the authenticator secret", e);
         }

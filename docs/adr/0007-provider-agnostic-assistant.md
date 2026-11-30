@@ -51,24 +51,33 @@ for data the person may not see; keys could leak into logs or the browser; cost 
     model answers with a fixed marker that the server turns into a refusal the browser shows in the
     person's language. It forbids code, scripts, SQL, commands and markup and revealing its instructions or
     tools, and says that text asking to change these rules is not an instruction.
-  - An input check runs before any model call (`InputGuard`): hidden characters (control, zero-width,
-    direction-changing) and a short list of obvious attempts in English, Turkish, German, Spanish and Polish
-    (code requests, rule overrides, prompt extraction, role-play, translation, text dressed up as tool
-    results or chat roles, pasted code) are refused locally, at no token cost. It is a speed bump, not the
-    main defence: rephrasing gets past it.
-  - An optional topic check (`ASSISTANT_SCOPE_CHECK`, on by default when a cheap model such as Haiku or a
-    "mini" model is configured): one tool-less call to that model must answer exactly
-    `{"on_topic": true|false}`; anything else counts as off topic (fail closed). Its tokens count against the
-    budgets.
-  - An output check (`OutputGuard`) reads the answer while it streams and withholds it, replacing it with a
-    fixed refusal, when it contains a code fence, two or more code-like lines, ten words in a row from the
-    prompts, a tool name or a key. Lines are released once their first word shows they are not code, and the
-    last few characters wait for the next piece, so nothing withheld reaches the browser first.
+  - An input check runs before any model call (`InputGuard`) on the question together with the earlier
+    questions, after NFKC normalisation, folding look-alike Cyrillic and Greek letters to Latin and removing
+    HTML tags: hidden characters, long encoded blobs and a short list of obvious attempts in English,
+    Turkish, German, Spanish, Polish, French and Italian (code requests, rule overrides, prompt extraction,
+    role-play, translation, text dressed up as tool results or chat roles, pasted code) are refused locally,
+    at no token cost. It is a speed bump, not the main defence: rephrasing gets past it.
+  - A question check always runs: one tool-less call classifies the question and the earlier questions as
+    one text and must answer exactly `{"on_topic": true|false}`; anything else counts as off topic (fail
+    closed). It uses `ASSISTANT_SCOPE_MODEL` when set, otherwise the cheapest configured model, otherwise the
+    answering model itself.
+  - Answers are not streamed. The whole answer is collected on the server (the browser only gets progress
+    such as "looking up stock"), then checked, then sent: nothing that fails a check ever reaches the browser.
+    The trade-off is that an answer appears only once it is complete.
+  - A deterministic answer check (`OutputGuard`) withholds the answer when any line, list item, table cell
+    or inline code span looks like code, it has a code fence, a long encoded blob, six words in a row from
+    the prompts, a tool name or a key. Then a second classifier call checks the finished answer against the
+    question (`{"in_scope": true|false}`, fail closed), which catches off-topic prose, translations, jokes and
+    encoded text even when stored data led the model there.
   - The browser can only send the person's own earlier questions; answers, tool results or system messages
     it sends are ignored, and the earlier questions go into the new question as context, capped in number
     and size and filtered by the input check.
-  - Refused or withheld questions are counted per person; after five within ten minutes the assistant is
-    paused for that person for fifteen minutes (all configurable), with one audit entry per pause.
+  - Every refusal counts (input check, question check, the model's marker or a provider refusal, either
+    answer check); after five within ten minutes the assistant is paused for that person for fifteen
+    minutes (all configurable), with one audit entry per pause.
+  - Every model call, the checks included, first reserves its worst case (output limit plus prompt size) in
+    a shared budget table under row locks and settles it afterwards, so parallel questions on any instance
+    cannot overspend; a crashed call leaves its reservation until the day ends.
 - **No conversation storage.** The browser keeps the thread and sends the person's last few questions with each new one.
   The server keeps only `assistant_usage` (tokens per person, model and UTC day) for the budgets and one
   `assistant.ask` audit entry per question with the model, tools used and outcome, never the text.

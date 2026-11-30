@@ -19,21 +19,24 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.araskos.ecommerce.operability.OperationalMetrics metrics;
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // Security decides these itself (401 / 403); never turn them into a 500
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
-    public ProblemDetail handleDenied(org.springframework.security.access.AccessDeniedException ex) {
+    public ProblemDetail handleDenied() {
         return problem(HttpStatus.FORBIDDEN, "Your account does not have access to this action");
     }
 
     @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
-    public ProblemDetail handleUnauthenticated(org.springframework.security.core.AuthenticationException ex) {
+    public ProblemDetail handleUnauthenticated() {
         return problem(HttpStatus.UNAUTHORIZED, "Please sign in to continue");
     }
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
-    public ProblemDetail handleUnreadable(org.springframework.http.converter.HttpMessageNotReadableException ex) {
+    public ProblemDetail handleUnreadable() {
         return problem(HttpStatus.BAD_REQUEST, "The request body is not valid JSON");
     }
 
@@ -46,10 +49,11 @@ public class GlobalExceptionHandler {
     public org.springframework.http.ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
         // Spring's own web errors (405, 404 for a missing route, 415...) keep their status and message
         if (ex instanceof org.springframework.web.ErrorResponse error) {
+            if (error.getStatusCode().value() == 409 && metrics != null) metrics.conflict();
             return org.springframework.http.ResponseEntity.status(error.getStatusCode()).body(error.getBody());
         }
         String reference = org.slf4j.MDC.get("requestId");
-        log.error("Unexpected error (reference {})", reference, ex);
+        log.error("Unexpected error (reference {})", LogSanitizer.sanitize(reference), ex);
         ProblemDetail problem = problem(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Something went wrong on our side. Please try again.");
         problem.setProperty("reference", reference);
@@ -71,9 +75,14 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.UNAUTHORIZED, ex.getMessage());
     }
 
-    @ExceptionHandler(org.springframework.orm.ObjectOptimisticLockingFailureException.class)
-    public ProblemDetail handleConcurrentChange(org.springframework.orm.ObjectOptimisticLockingFailureException ex) {
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ProblemDetail handleConcurrentChange() {
         return problem(HttpStatus.CONFLICT, "Someone else changed this at the same time. Reload and try again.");
+    }
+
+    @ExceptionHandler(CrossSiteRequestException.class)
+    public ProblemDetail handleCrossSite(CrossSiteRequestException ex) {
+        return problem(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
     @ExceptionHandler(TooManyAttemptsException.class)
@@ -92,12 +101,12 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ProblemDetail handleIntegrity(DataIntegrityViolationException ex) {
+    public ProblemDetail handleIntegrity() {
         return problem(HttpStatus.CONFLICT, "The request conflicts with existing data");
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ProblemDetail handleUploadSize(MaxUploadSizeExceededException ex) {
+    public ProblemDetail handleUploadSize() {
         return problem(HttpStatus.BAD_REQUEST, "Images can be at most 3 MB");
     }
 
@@ -112,6 +121,7 @@ public class GlobalExceptionHandler {
     }
 
     private ProblemDetail problem(HttpStatus status, String detail) {
+        if (status == HttpStatus.CONFLICT && metrics != null) metrics.conflict();
         return ProblemDetail.forStatusAndDetail(status, detail);
     }
 }

@@ -1,20 +1,17 @@
 package com.araskos.ecommerce.file;
 
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Stores uploaded product images on the local disk and returns their public URL.
+ * Validates uploaded product images and returns their public URL using the selected backend.
  * Only real images are accepted: the file's first bytes are checked, not just its name.
  */
 @Service
@@ -24,11 +21,10 @@ public class ImageStorageService {
     private static final Map<String, String> EXTENSIONS = Map.of(
             "image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
 
-    private final Path root;
+    private final ImageStore store;
 
-    public ImageStorageService(@Value("${app.upload-dir:uploads}") String uploadDir) {
-        this.root = Path.of(uploadDir).toAbsolutePath().normalize();
-    }
+    @Autowired
+    public ImageStorageService(ImageStore store) { this.store = store; }
 
     public String storeProductImage(Long productId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
@@ -37,17 +33,14 @@ public class ImageStorageService {
         if (file.getSize() > MAX_BYTES) {
             throw new IllegalArgumentException("Images can be at most 3 MB");
         }
-        String extension = EXTENSIONS.get(detectType(file));
+        String type = detectType(file);
+        String extension = type == null ? null : EXTENSIONS.get(type);
         if (extension == null) {
             throw new IllegalArgumentException("Only JPG, PNG and WebP images are supported");
         }
         String fileName = productId + "-" + UUID.randomUUID().toString().substring(0, 8) + "." + extension;
         try {
-            Path folder = root.resolve("products");
-            Files.createDirectories(folder);
-            try (InputStream in = file.getInputStream()) {
-                Files.copy(in, folder.resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-            }
+            store.put("products/" + fileName, type, file);
         } catch (IOException e) {
             throw new UncheckedIOException("Could not save the image", e);
         }
@@ -58,18 +51,7 @@ public class ImageStorageService {
         if (publicUrl == null || !publicUrl.startsWith("/uploads/products/")) {
             return;
         }
-        Path file = root.resolve(publicUrl.substring("/uploads/".length())).normalize();
-        if (file.startsWith(root)) {
-            try {
-                Files.deleteIfExists(file);
-            } catch (IOException ignored) {
-                // An orphaned file is harmless; the product no longer points to it
-            }
-        }
-    }
-
-    public Path root() {
-        return root;
+        store.delete(publicUrl.substring("/uploads/".length()));
     }
 
     /** Looks at the file signature ("magic bytes") to find the real image type. */

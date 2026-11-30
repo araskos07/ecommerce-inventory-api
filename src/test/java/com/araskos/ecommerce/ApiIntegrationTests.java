@@ -153,7 +153,10 @@ class ApiIntegrationTests {
         String email = "reset-" + UUID.randomUUID() + "@test.local";
         long userId = userService.create(new CreateUserRequest("Reset", "Me", email, null, "Secret123!", Role.SALES)).id();
         String token = login(email, "Secret123!");
-        call(owner, put("/api/staff/" + userId + "/password", "{\"password\":\"Fresh-Start-42\"}")).andExpect(status().isNoContent());
+        String link = JsonPath.read(call(owner, post("/api/staff/" + userId + "/password-reset-link", "{}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.token");
+        mvc.perform(post("/api/auth/password-reset", "{\"token\":\"" + link + "\",\"password\":\"Fresh-Start-42\"}"))
+                .andExpect(status().isNoContent());
         call(token, get("/api/auth/me")).andExpect(status().isUnauthorized());
         login(email, "Fresh-Start-42");
     }
@@ -343,6 +346,68 @@ class ApiIntegrationTests {
                 .andExpect(jsonPath("$.errors.name").exists())
                 .andExpect(jsonPath("$.errors.sku").exists())
                 .andExpect(jsonPath("$.errors.price").exists());
+    }
+
+    @Test
+    void purchasesStockAndMovementsArePagedAndFiltered() throws Exception {
+        String supplier = "Pager " + UUID.randomUUID().toString().substring(0, 8);
+        long productId = productWithStock(0);
+        for (int i = 0; i < 3; i++) {
+            call(owner, post("/api/purchases", """
+                    {"supplierName":"%s","invoiceNumber":"INV-%d","purchaseDate":"2026-0%d-15","items":[{"productId":%d,"quantity":%d,"unitCost":2.00}]}
+                    """.formatted(supplier, i, i + 1, productId, i + 1))).andExpect(status().isCreated());
+        }
+
+        String first = body(call(owner, get("/api/purchases").param("search", supplier.toUpperCase(java.util.Locale.ROOT))
+                .param("size", "2")).andExpect(status().isOk()));
+        assertThat((Integer) JsonPath.read(first, "$.totalElements")).isEqualTo(3);
+        assertThat((Integer) JsonPath.read(first, "$.totalPages")).isEqualTo(2);
+        assertThat(JsonPath.<java.util.List<String>>read(first, "$.content[*].invoiceNumber")).containsExactly("INV-2", "INV-1");
+        String byTotal = body(call(owner, get("/api/purchases").param("search", supplier).param("sort", "total_asc")
+                .param("since", "2026-02-01")).andExpect(status().isOk()));
+        assertThat(JsonPath.<java.util.List<String>>read(byTotal, "$.content[*].invoiceNumber")).containsExactly("INV-1", "INV-2");
+        call(owner, get("/api/purchases").param("search", supplier).param("status", "REJECTED"))
+                .andExpect(jsonPath("$.totalElements").value(0));
+        call(owner, get("/api/purchases/suppliers")).andExpect(jsonPath("$[?(@ == '%s')]".formatted(supplier)).exists());
+        // A page can never be larger than the limit
+        call(owner, get("/api/purchases").param("size", "100000")).andExpect(jsonPath("$.size").value(500));
+
+        String sku = JsonPath.read(body(call(owner, get("/api/products/" + productId))), "$.sku");
+        call(owner, get("/api/stock").param("search", sku)).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].quantity").value(6));
+        call(owner, get("/api/stock").param("search", sku).param("lowOnly", "true")).andExpect(jsonPath("$.totalElements").value(0));
+        call(owner, get("/api/stock").param("sort", "urgency_asc").param("lowOnly", "true").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.size").value(1));
+        call(owner, get("/api/stock/summary")).andExpect(status().isOk()).andExpect(jsonPath("$.products").isNumber())
+                .andExpect(jsonPath("$.value").isNumber());
+
+        String moves = body(call(owner, get("/api/stock/movements").param("productId", "" + productId).param("size", "2"))
+                .andExpect(status().isOk()));
+        assertThat((Integer) JsonPath.read(moves, "$.totalElements")).isEqualTo(3);
+        assertThat(JsonPath.<java.util.List<Integer>>read(moves, "$.content[*].quantityAfter")).containsExactly(6, 3);
+        call(owner, get("/api/stock/movements").param("search", sku.toLowerCase(java.util.Locale.ROOT)))
+                .andExpect(jsonPath("$.totalElements").value(3));
+    }
+
+    @Test
+    void purchaseCsvExportHoldsEveryMatchingPurchase() throws Exception {
+        String supplier = "Export " + UUID.randomUUID().toString().substring(0, 8);
+        long productId = productWithStock(0);
+        for (int i = 0; i < 3; i++) {
+            call(owner, post("/api/purchases", """
+                    {"supplierName":"%s","invoiceNumber":"EXP-%d","items":[{"productId":%d,"quantity":%d,"unitCost":1.50}]}
+                    """.formatted(supplier, i, productId, i + 1))).andExpect(status().isCreated());
+        }
+        String csv = body(call(owner, get("/api/purchases/export.csv").param("search", supplier))
+                .andExpect(status().isOk()).andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("purchases.csv"))));
+        java.util.List<String> lines = csv.lines().toList();
+        assertThat(lines.getFirst()).isEqualTo("Date,Supplier,Invoice,Status,Units,Total cost (EUR)");
+        assertThat(lines).hasSize(4);
+        assertThat(lines.subList(1, 4)).allSatisfy(line -> assertThat(line).contains(supplier).contains("Received"));
+        assertThat(csv).contains("EXP-2").contains(",3,4.50");
+        assertThat(body(call(owner, get("/api/purchases/export.csv").param("search", supplier).param("status", "REJECTED")))
+                .lines()).hasSize(1);
+        call(sales, get("/api/purchases/export.csv")).andExpect(status().isForbidden());
     }
 
     // --- helpers ---

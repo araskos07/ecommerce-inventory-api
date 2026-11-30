@@ -41,7 +41,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public PageResponse<ProductResponse> search(String search, Long categoryId, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase();
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
         Page<Product> page = productRepository.search(term, categoryId, pageable);
         Map<Long, Stock> stocks = stocksOf(page.getContent());
         return PageResponse.of(page, p -> ProductResponse.from(p, stocks.get(p.getId())));
@@ -77,6 +77,8 @@ public class ProductService {
     public ProductResponse setImage(Long id, String imageUrl) {
         Product product = findActive(id);
         product.setImageUrl(imageUrl);
+        auditService.record(imageUrl == null ? "product.image.remove" : "product.image.set", "Product", id,
+                imageUrl == null ? "Removed product image" : "Set product image");
         return toResponse(product);
     }
 
@@ -95,7 +97,7 @@ public class ProductService {
 
     @Transactional
     public ProductResponse create(ProductRequest request) {
-        String sku = request.sku().trim().toUpperCase();
+        String sku = request.sku().trim().toUpperCase(java.util.Locale.ROOT);
         if (productRepository.existsBySkuIgnoreCaseAndDeletedAtIsNull(sku)) {
             throw new DuplicateResourceException("SKU already exists: " + sku);
         }
@@ -114,7 +116,7 @@ public class ProductService {
     @Transactional
     public ProductResponse update(Long id, ProductRequest request) {
         Product product = findActive(id);
-        String sku = request.sku().trim().toUpperCase();
+        String sku = request.sku().trim().toUpperCase(java.util.Locale.ROOT);
         if (!sku.equalsIgnoreCase(product.getSku()) && productRepository.existsBySkuIgnoreCaseAndDeletedAtIsNull(sku)) {
             throw new DuplicateResourceException("SKU already exists: " + sku);
         }
@@ -130,6 +132,7 @@ public class ProductService {
         if (request.lowStockThreshold() != null) {
             stockService.updateThreshold(id, request.lowStockThreshold());
         }
+        auditService.record("product.update", "Product", id, "Updated " + product.getName() + " (" + product.getSku() + ")");
         return toResponse(product);
     }
 

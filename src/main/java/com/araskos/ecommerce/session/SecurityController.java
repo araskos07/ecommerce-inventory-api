@@ -5,6 +5,7 @@ import com.araskos.ecommerce.auth.LoginThrottle;
 import com.araskos.ecommerce.common.BusinessException;
 import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.config.DemoGuard;
+import com.araskos.ecommerce.security.CurrentUser;
 import com.araskos.ecommerce.user.User;
 import com.araskos.ecommerce.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -51,8 +52,8 @@ public class SecurityController {
         long activeNow = active.stream().filter(s -> s.getLastSeenAt().isAfter(now.minusMinutes(15)))
                 .map(UserSession::getUserId).distinct().count();
         return new Overview(activeNow, rows.size(),
-                attempts.countBySuccessAndCreatedAtAfter(true, now.minusHours(24)),
-                attempts.countBySuccessAndCreatedAtAfter(false, now.minusHours(24)),
+                attempts.countAttempts(true, now.minusHours(24)),
+                attempts.countAttempts(false, now.minusHours(24)),
                 loginThrottle.locked().stream().map(LockedRow::from).toList(),
                 rows);
     }
@@ -88,7 +89,7 @@ public class SecurityController {
     @PreAuthorize("hasAuthority('STAFF_MANAGE')")
     @Transactional
     public Ended endAllSessions(@PathVariable Long userId, @AuthenticationPrincipal Jwt jwt) {
-        if (userId.equals(Long.valueOf(jwt.getSubject()))) {
+        if (userId.equals(CurrentUser.id(jwt))) {
             throw new BusinessException("Use \"Sign out other devices\" in your account to end your own sessions");
         }
         User user = userRepository.findById(userId).orElseThrow();
@@ -113,10 +114,11 @@ public class SecurityController {
     }
 
     public record AttemptRow(Long id, String email, String name, boolean success, String result, String device,
-                             String ipAddress, LocalDateTime at) {
+                             String ipAddress, LocalDateTime at, int count) {
         static AttemptRow from(SignInAttempt a, User user) {
             return new AttemptRow(a.getId(), a.getEmail(), user == null ? null : user.getFullName(), a.isSuccess(),
-                    a.getReason().name(), ClientInfo.device(a.getUserAgent()), a.getIpAddress(), a.getCreatedAt());
+                    a.getReason().name(), ClientInfo.device(a.getUserAgent()), a.getIpAddress(), a.getCreatedAt(),
+                    a.getAttemptCount());
         }
     }
 

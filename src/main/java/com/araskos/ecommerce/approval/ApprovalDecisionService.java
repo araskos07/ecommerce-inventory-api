@@ -46,7 +46,7 @@ public class ApprovalDecisionService {
         switch (request.getType()) {
             case PURCHASE -> purchaseService.receive(request.getTargetId());
             case STOCK_ADJUSTMENT -> stockService.applyAdjustment(request.getTargetId(), request.getQuantity(),
-                    "%s (approved request #%d)".formatted(request.getReason(), request.getId()));
+                    "%s (approved request #%d)".formatted(request.getReason(), request.getId()), request.getRequestedById());
             case ORDER_CANCEL -> orderService.cancel(request.getTargetId());
         }
         decide(request, ApprovalStatus.APPROVED, note);
@@ -70,7 +70,7 @@ public class ApprovalDecisionService {
         ApprovalRequest request = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Approval request not found: " + id));
         if (request.getStatus() != ApprovalStatus.PENDING) {
-            throw new BusinessException("This request was already " + request.getStatus().name().toLowerCase());
+            throw new BusinessException("This request was already " + request.getStatus().name().toLowerCase(java.util.Locale.ROOT));
         }
         // Four-eyes rule: nobody signs off on their own request
         if (Objects.equals(request.getRequestedById(), Actor.id()) && !Actor.isSystem()) {

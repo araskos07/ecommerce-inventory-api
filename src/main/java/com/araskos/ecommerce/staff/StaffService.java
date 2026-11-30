@@ -11,7 +11,6 @@ import com.araskos.ecommerce.user.dto.CreateUserRequest;
 import com.araskos.ecommerce.user.dto.UserResponse;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,10 +27,11 @@ public class StaffService {
 
     private final UserRepository userRepository;
     private final UserService userService;
-    private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final com.araskos.ecommerce.config.DemoGuard demoGuard;
     private final com.araskos.ecommerce.session.SessionService sessionService;
+    private final com.araskos.ecommerce.auth.twofactor.TwoFactorService twoFactorService;
+    private final com.araskos.ecommerce.auth.reset.PasswordResetService passwordResets;
 
     @Transactional(readOnly = true)
     public List<UserResponse> getAll() {
@@ -68,6 +68,16 @@ public class StaffService {
         user.setRole(role);
         auditService.record("staff.role", "User", id,
                 "%s: %s to %s".formatted(user.getFullName(), before.label(), role.label()));
+        if (twoFactorService.required(user)) {
+            // The new role needs two-step sign-in: sessions opened with the password alone end now (account row
+            // first, then the sessions, as everywhere else)
+            userRepository.saveAndFlush(user);
+            int ended = sessionService.endWithoutSecondFactor(user.getId(), "TWO_FACTOR_REQUIRED");
+            if (ended > 0) {
+                auditService.record("security.session", "User", id,
+                        "Ended %d sessions of %s opened without two-step sign-in".formatted(ended, user.getFullName()));
+            }
+        }
         return UserResponse.from(user);
     }
 
@@ -82,19 +92,50 @@ public class StaffService {
             ensureAnotherOwner();
         }
         user.markDeleted();
+        // Account row before session rows, the same order as sign-in and password changes, so these never deadlock
+        userRepository.saveAndFlush(user);
         sessionService.endAll(user.getId(), "ACCOUNT_DEACTIVATED");
         auditService.record("staff.deactivate", "User", id, "Deactivated " + user.getFullName());
     }
 
+    /**
+     * A single-use link, valid for an hour, with which the staff member sets a new password themselves. The owner
+     * hands it over; nobody but that person ever knows the new password. Using it ends all their sessions.
+     */
     @Transactional
-    public void resetPassword(Long id, String password) {
+    public com.araskos.ecommerce.auth.reset.PasswordResetService.Link createResetLink(Long id) {
         User user = findStaff(id);
+        if (Objects.equals(user.getId(), Actor.id())) {
+            throw new BusinessException("Use the change my password flow (/api/auth/password) with your current password to change your own password");
+        }
         demoGuard.protect(user);
-        com.araskos.ecommerce.auth.PasswordPolicy.check(password, user.getEmail());
-        user.setPasswordHash(passwordEncoder.encode(password));
-        // A reset password means the old one may be known to someone else: sign out every device
-        sessionService.endAll(user.getId(), "PASSWORD_RESET");
-        auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
+        var link = passwordResets.issue(user, Actor.id());
+        auditService.record("staff.password-link", "User", id, "Created a password reset link for " + user.getFullName());
+        return link;
+    }
+
+    /**
+     * Removes a staff member's authenticator and recovery codes, for example after a lost phone, and signs them out
+     * everywhere. An owner then has to set up a new authenticator at the next sign-in.
+     */
+    @Transactional
+    public void resetTwoFactor(Long id) {
+        User user = findStaff(id);
+        if (Objects.equals(user.getId(), Actor.id())) {
+            throw new BusinessException("Another owner has to reset your two-step sign-in");
+        }
+        demoGuard.protect(user);
+        if (!twoFactorService.remove(user.getId())) {
+            throw new BusinessException("Two-step sign-in is not on for this account");
+        }
+        sessionService.endAll(user.getId(), "TWO_FACTOR_RESET");
+        auditService.record("staff.two-factor", "User", id, "Reset two-step sign-in for " + user.getFullName());
+    }
+
+    /** Staff members whose two-step sign-in is on, for the team page. */
+    @Transactional(readOnly = true)
+    public List<Long> twoFactorEnabled() {
+        return twoFactorService.enabledUserIds();
     }
 
     private User findStaff(Long id) {
@@ -112,6 +153,9 @@ public class StaffService {
     }
 
     private void ensureAnotherOwner() {
+        // Lock the owner rows first. Two owners demoting or deactivating each other at the same moment
+        // then run one after the other, and the second one counts after the first has committed.
+        userRepository.lockActiveByRole(Role.OWNER);
         if (userRepository.countByRoleAndDeletedAtIsNull(Role.OWNER) <= 1) {
             throw new BusinessException("The shop needs at least one owner");
         }
@@ -127,8 +171,5 @@ public class StaffService {
     }
 
     public record RoleRequest(@NotNull Role role) {
-    }
-
-    public record PasswordRequest(@NotBlank @Size(min = 8, max = 72, message = "Password must be 8-72 characters") String password) {
     }
 }

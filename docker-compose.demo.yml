@@ -1,0 +1,41 @@
+# The public demo in one command, with the published demo accounts and no secrets to set:
+#   docker compose -f docker-compose.demo.yml up --build   and open http://localhost:8080
+# Its own project name keeps its database apart from an installation started with docker-compose.yml.
+# Never use it for real data: anyone who knows the demo passwords can sign in.
+name: depotly-demo
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ecommerce
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ecommerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/ecommerce
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      # Demo mode: random signing and encryption keys per start, demo accounts protected
+      DEMO_MODE: "true"
+      UPLOAD_DIR: /app/uploads
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  db-data:
+  uploads:

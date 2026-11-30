@@ -38,3 +38,6 @@ local.properties
 ### Uploaded images ###
 uploads/
 
+
+### Local secrets for Docker Compose ###
+.env

@@ -22,4 +22,8 @@ public record UserResponse(
         return new UserResponse(user.getId(), user.getFirstName(), user.getLastName(), user.getFullName(),
                 user.getEmail(), user.getPhone(), user.getRole(), user.getRole().label(), user.getLastLoginAt(), user.getCreatedAt());
     }
+
+    public UserResponse withLastLoginAt(LocalDateTime at) {
+        return new UserResponse(id, firstName, lastName, fullName, email, phone, role, roleLabel, at, createdAt);
+    }
 }

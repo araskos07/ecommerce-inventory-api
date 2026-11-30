@@ -45,24 +45,30 @@
     return rule ? rule[1] : 'box';
   }
 
-  /** Returns an inline SVG string for a product. */
+  /**
+   * Returns an inline SVG string for a product. With { label: false } (a thumbnail next to the product's name) the
+   * drawing is decoration and hidden from screen readers; otherwise it is an image named after the product.
+   */
   function art(product, opts = {}) {
     const name = product.name || '';
     const category = product.categoryName || '';
     const [bg, ink] = PALETTES[hash(category || name) % PALETTES.length];
     const kind = kindOf(name, category);
-    const label = opts.label === false ? '' : `<title>${name.replace(/[<&]/g, '')}</title>`;
-    return `<svg class="art" viewBox="0 0 120 120" role="img" aria-label="${name.replace(/"/g, '&quot;')}" preserveAspectRatio="xMidYMid slice">${label}
+    const named = opts.label !== false;
+    const role = named ? `role="img" aria-label="${name.replace(/[<&]/g, '').replace(/"/g, '&quot;')}"` : 'aria-hidden="true"';
+    const label = named ? `<title>${name.replace(/[<&]/g, '')}</title>` : '';
+    return `<svg class="art" viewBox="0 0 120 120" ${role} preserveAspectRatio="xMidYMid slice">${label}
       <rect width="120" height="120" fill="${bg}" stroke="none"/>
       <path d="M0 100h120v20H0z" fill="${ink}" opacity=".05" stroke="none"/>
       <g transform="translate(18 14) scale(.7)" fill="none" stroke="${ink}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}</g>
     </svg>`;
   }
 
-  /** <img> for uploaded photos, artwork otherwise. */
+  /** <img> for uploaded photos, artwork otherwise; a thumbnail beside the name has an empty text alternative. */
   function productImage(product, opts = {}) {
     if (product.imageUrl) {
-      return `<img class="art" src="${product.imageUrl}" alt="${(product.name || '').replace(/"/g, '&quot;')}" loading="lazy">`;
+      const alt = opts.label === false ? '' : (product.name || '').replace(/[<&]/g, '').replace(/"/g, '&quot;');
+      return `<img class="art" src="${product.imageUrl}" alt="${alt}" loading="lazy">`;
     }
     return art(product, opts);
   }

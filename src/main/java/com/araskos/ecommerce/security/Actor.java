@@ -2,10 +2,13 @@ package com.araskos.ecommerce.security;
 
 import com.araskos.ecommerce.user.Permission;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import java.util.List;
+import java.util.function.Supplier;
 
-/** Who is performing the current request. Code running without a request (startup jobs) acts as "System". */
+/** Who is performing the current request or explicitly scoped system work. */
 public final class Actor {
 
     private Actor() {
@@ -13,7 +16,7 @@ public final class Actor {
 
     public static boolean isSystem() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth == null || !(auth.getPrincipal() instanceof Jwt);
+        return auth instanceof SystemAuthentication;
     }
 
     /** True for the system and for users whose role grants the permission. */
@@ -21,19 +24,50 @@ public final class Actor {
         if (isSystem()) {
             return true;
         }
-        return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return jwt() != null && auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals(permission.name()));
     }
 
     public static Long id() {
-        return isSystem() ? null : Long.valueOf(jwt().getSubject());
+        Jwt jwt = jwt();
+        return jwt == null ? null : CurrentUser.id(jwt);
     }
 
     public static String name() {
-        return isSystem() ? "System" : String.valueOf(jwt().getClaims().getOrDefault("name", "Unknown"));
+        Jwt jwt = jwt();
+        return isSystem() ? "System" : jwt == null ? "Unknown"
+                : String.valueOf(jwt.getClaims().getOrDefault("name", "Unknown"));
     }
 
     private static Jwt jwt() {
-        return (Jwt) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof Jwt jwt ? jwt : null;
+    }
+
+    public static void runAsSystem(Runnable work) {
+        runAsSystem(() -> { work.run(); return null; });
+    }
+
+    public static <T> T runAsSystem(Supplier<T> work) {
+        var previous = SecurityContextHolder.getContext();
+        var system = SecurityContextHolder.createEmptyContext();
+        system.setAuthentication(new SystemAuthentication());
+        SecurityContextHolder.setContext(system);
+        try {
+            return work.get();
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
+    }
+
+    private static final class SystemAuthentication extends AbstractAuthenticationToken {
+        private SystemAuthentication() {
+            super(List.of());
+            setAuthenticated(true);
+        }
+
+        @Override public Object getCredentials() { return ""; }
+        @Override public Object getPrincipal() { return "System"; }
     }
 }

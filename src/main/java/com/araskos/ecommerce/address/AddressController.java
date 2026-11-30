@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Address")
 @RestController
 @RequestMapping("/api/customers/{userId}/addresses")
 @PreAuthorize("hasAuthority('CUSTOMERS_VIEW')")
@@ -18,12 +19,14 @@ public class AddressController {
 
     private final AddressService addressService;
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "List addresses for a customer")
     @GetMapping
     public List<AddressResponse> getAll(@PathVariable Long userId) {
         return addressService.getAll(userId);
     }
 
     @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Create a customer address")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public AddressResponse create(@PathVariable Long userId, @Valid @RequestBody AddressRequest request) {
@@ -31,6 +34,7 @@ public class AddressController {
     }
 
     @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Update a customer address")
     @PutMapping("/{addressId}")
     public AddressResponse update(@PathVariable Long userId, @PathVariable Long addressId,
                                   @Valid @RequestBody AddressRequest request) {
@@ -38,6 +42,7 @@ public class AddressController {
     }
 
     @PreAuthorize("hasAuthority('CUSTOMERS_MANAGE')")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Delete a customer address")
     @DeleteMapping("/{addressId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long userId, @PathVariable Long addressId) {

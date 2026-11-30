@@ -44,7 +44,8 @@ public class ApprovalRequest {
     @Column(nullable = false, length = 300)
     private String summary;
 
-    @Column(length = 300)
+    // As long as the longest text it is copied from (a purchase note)
+    @Column(length = 500)
     private String reason;
 
     @Column(name = "requested_by_id")

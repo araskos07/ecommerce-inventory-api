@@ -30,6 +30,11 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
+    public long countCustomers() {
+        return userRepository.countByRoleAndDeletedAtIsNull(Role.CUSTOMER);
+    }
+
+    @Transactional(readOnly = true)
     public UserResponse getById(Long id) {
         return UserResponse.from(findActive(id));
     }
@@ -133,7 +138,7 @@ public class UserService {
     }
 
     private String normalizeEmail(String email) {
-        return email.trim().toLowerCase();
+        return email.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private String normalizePhone(String phone) {

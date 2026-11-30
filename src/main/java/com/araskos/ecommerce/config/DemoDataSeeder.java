@@ -74,6 +74,10 @@ public class DemoDataSeeder implements ApplicationRunner {
     // so one rejected demo order does not roll back everything else.
     @Override
     public void run(ApplicationArguments args) {
+        com.araskos.ecommerce.security.Actor.runAsSystem(this::seed);
+    }
+
+    private void seed() {
         if (productRepository.countByDeletedAtIsNull() == 0) {
             simulateShop();
         }
@@ -296,7 +300,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         };
         List<long[]> result = new ArrayList<>();
         for (String[] p : people) {
-            String email = (ascii(p[0]) + "." + ascii(p[1]) + "@example.com").toLowerCase();
+            String email = (ascii(p[0]) + "." + ascii(p[1]) + "@example.com").toLowerCase(java.util.Locale.ROOT);
             Long userId = userService.create(new CreateUserRequest(p[0], p[1], email, p[2], "Customer123!", Role.CUSTOMER)).id();
             Long addressId = addressService.create(userId, new AddressRequest("Home", p[3], null, p[4], p[5], p[6])).id();
             LocalDateTime joined = LocalDate.now().minusDays(DAYS + 1 + random.nextInt(90)).atTime(10 + random.nextInt(10), random.nextInt(60));

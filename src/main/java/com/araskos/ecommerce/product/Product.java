@@ -37,4 +37,9 @@ public class Product extends BaseEntity {
     // Public URL of the uploaded product photo, e.g. /uploads/products/12-3f9c.webp
     @Column(name = "image_url", length = 255)
     private String imageUrl;
+
+    // Optimistic locking: saving the image or details from an outdated copy fails instead of
+    // putting back an old price, name or category
+    @Version
+    private Long version;
 }

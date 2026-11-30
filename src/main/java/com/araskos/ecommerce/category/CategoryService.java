@@ -52,6 +52,10 @@ public class CategoryService {
 
     @Transactional
     public CategoryResponse update(Long id, CategoryRequest request) {
+        if (request.parentId() != null) {
+            // Two categories moved under each other at the same moment could otherwise both pass the loop check
+            categoryRepository.lockAllActive();
+        }
         Category category = findActive(id);
         boolean nameChanged = !category.getName().equalsIgnoreCase(request.name());
         if (nameChanged && categoryRepository.existsByNameIgnoreCaseAndDeletedAtIsNull(request.name())) {
@@ -60,6 +64,7 @@ public class CategoryService {
         if (id.equals(request.parentId())) {
             throw new IllegalArgumentException("A category cannot be its own parent");
         }
+        ensureNotUnderItself(id, request.parentId());
         applyRequest(category, request);
         auditService.record("category.update", "Category", id, "Updated category " + category.getName());
         return CategoryResponse.from(category);
@@ -76,6 +81,18 @@ public class CategoryService {
         }
         category.markDeleted(); // soft delete: no DELETE query, only deleted_datetime is set
         auditService.record("category.delete", "Category", id, "Removed category " + category.getName());
+    }
+
+    /** Walks up from the new parent: if it reaches the category itself, the move would create a loop. */
+    private void ensureNotUnderItself(Long id, Long parentId) {
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        Long current = parentId;
+        while (current != null && seen.add(current)) {
+            if (current.equals(id)) {
+                throw new IllegalArgumentException("A category cannot be moved under one of its own sub-categories");
+            }
+            current = categoryRepository.findParentId(current);
+        }
     }
 
     private Category findActive(Long id) {

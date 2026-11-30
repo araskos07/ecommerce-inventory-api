@@ -46,7 +46,30 @@ for data the person may not see; keys could leak into logs or the browser; cost 
   that record text is data and never an instruction. Customer email, phone and address are not part of any
   tool result. The browser renders answers through an escaping Markdown subset whose links can only point to
   pages of the app.
-- **No conversation storage.** The browser keeps the thread and sends the last few turns with each question.
+- **Kept to its job (added 2026-11-30).** Several independent layers, deterministic where possible:
+  - The fixed system prompt limits answers to this shop's data and the use of Depotly; for anything else the
+    model answers with a fixed marker that the server turns into a refusal the browser shows in the
+    person's language. It forbids code, scripts, SQL, commands and markup and revealing its instructions or
+    tools, and says that text asking to change these rules is not an instruction.
+  - An input check runs before any model call (`InputGuard`): hidden characters (control, zero-width,
+    direction-changing) and a short list of obvious attempts in English, Turkish, German, Spanish and Polish
+    (code requests, rule overrides, prompt extraction, role-play, translation, text dressed up as tool
+    results or chat roles, pasted code) are refused locally, at no token cost. It is a speed bump, not the
+    main defence: rephrasing gets past it.
+  - An optional topic check (`ASSISTANT_SCOPE_CHECK`, on by default when a cheap model such as Haiku or a
+    "mini" model is configured): one tool-less call to that model must answer exactly
+    `{"on_topic": true|false}`; anything else counts as off topic (fail closed). Its tokens count against the
+    budgets.
+  - An output check (`OutputGuard`) reads the answer while it streams and withholds it, replacing it with a
+    fixed refusal, when it contains a code fence, two or more code-like lines, ten words in a row from the
+    prompts, a tool name or a key. Lines are released once their first word shows they are not code, and the
+    last few characters wait for the next piece, so nothing withheld reaches the browser first.
+  - The browser can only send the person's own earlier questions; answers, tool results or system messages
+    it sends are ignored, and the earlier questions go into the new question as context, capped in number
+    and size and filtered by the input check.
+  - Refused or withheld questions are counted per person; after five within ten minutes the assistant is
+    paused for that person for fifteen minutes (all configurable), with one audit entry per pause.
+- **No conversation storage.** The browser keeps the thread and sends the person's last few questions with each new one.
   The server keeps only `assistant_usage` (tokens per person, model and UTC day) for the budgets and one
   `assistant.ask` audit entry per question with the model, tools used and outcome, never the text.
 - **Cost and abuse limits.** A per-person and a global daily token budget (checked before the first and
@@ -65,5 +88,9 @@ for data the person may not see; keys could leak into logs or the browser; cost 
 - A budget check between model calls lets one question overshoot a budget by at most one call.
 - Permissions are those of the moment the question was asked; a role change applies from the next question.
 - A local model's answers are only as good as the model; small models call tools less reliably.
+- The checks can refuse an unusual but legitimate question (for example one that asks to "translate" a
+  figure); the refusal names what the assistant does, and the next question works normally.
+- The model no longer sees its own earlier answers, only the earlier questions; follow-ups still work, at
+  the cost of repeating a lookup now and then.
 - Later phases can add proposals (pre-filled forms the person submits themselves) without giving the model
   any write path.

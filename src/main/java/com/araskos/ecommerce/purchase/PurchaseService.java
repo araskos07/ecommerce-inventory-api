@@ -61,7 +61,8 @@ public class PurchaseService {
         }
         ApprovalRules rules = settingsService.approvalRules();
         boolean needsApproval = !Actor.can(Permission.APPROVALS_DECIDE)
-                && purchase.getTotalAmount().compareTo(rules.purchaseThreshold()) > 0;
+                && (purchase.getTotalAmount().compareTo(rules.purchaseThreshold()) > 0
+                || purchase.getItems().stream().anyMatch(item -> item.getQuantity() > rules.stockAdjustmentThreshold()));
         purchase.setStatus(needsApproval ? PurchaseStatus.PENDING_APPROVAL : PurchaseStatus.RECEIVED);
         purchaseRepository.save(purchase);
 

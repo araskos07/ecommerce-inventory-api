@@ -28,6 +28,7 @@ services:
       # (and TOTP_ENCRYPTION_KEY); outside the demo the application refuses to start without them.
       DEMO_MODE: ${DEMO_MODE:-true}
       JWT_SECRET: ${JWT_SECRET:-}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:-}
       UPLOAD_DIR: /app/uploads
     ports:
       - "8080:8080"

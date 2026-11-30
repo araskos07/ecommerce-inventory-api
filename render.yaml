@@ -1,5 +1,6 @@
 # One-click deployment on Render (https://render.com): New > Blueprint > pick this repository.
-# Creates a PostgreSQL database and the app, wires them together and generates the JWT secret.
+# Creates a PostgreSQL database and the app, wires them together and generates the JWT secret and the
+# key for stored authenticator secrets.
 # Free plans: the app sleeps after 15 idle minutes (the first visit then takes about a minute)
 # and a free database expires after 30 days.
 services:
@@ -20,6 +21,8 @@ services:
       - key: DB_PASSWORD
         fromDatabase: { name: depotly-db, property: password }
       - key: JWT_SECRET
+        generateValue: true
+      - key: TOTP_ENCRYPTION_KEY
         generateValue: true
       - key: DEMO_MODE
         value: "true"

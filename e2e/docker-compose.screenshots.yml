@@ -25,6 +25,9 @@ services:
   model-stub:
     image: node:22-alpine
     command: ["node", "/stub/model-stub.mjs"]
+    # Listens inside the compose network only; no port is published
+    environment:
+      HOST: 0.0.0.0
     volumes:
       - ./e2e/screenshots/model-stub.mjs:/stub/model-stub.mjs:ro
 
@@ -51,7 +54,8 @@ services:
       OPENAI_COMPATIBLE_BASE_URL: http://model-stub:8090/v1
       OPENAI_COMPATIBLE_LABEL: Local model server
       ASSISTANT_OPENAI_COMPATIBLE_MODELS: local-model
+    # Reachable from this computer only
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     volumes:
       - uploads:/app/uploads

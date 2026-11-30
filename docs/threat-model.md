@@ -81,6 +81,7 @@ service, E elevation of privilege), the controls in place and what remains.
 | I | API description is public | Swagger UI and `/v3/api-docs` exist only when `API_DOCS_ENABLED` is true, which defaults to `DEMO_MODE` | In the demo it lists the endpoints, not data |
 | D | Request flooding | 300 `/api/` calls per address and minute, shared across instances ([`web/RateLimitFilter.java`](../src/main/java/com/araskos/ecommerce/web/RateLimitFilter.java)) | Depends on a correct client address (boundary 3); one batch per instance can exceed the limit |
 | D | Locking a victim out by failing their sign-in | Lock is per email **and** address, so a victim signing in from another address is not locked by the per-pair counter | An attacker sharing the victim's address (office NAT) can still lock them for 15 minutes |
+| D | Locking a victim out of the code step | Code entry locks per account for 15 minutes after five wrong codes; every attempt is counted, so the lock holds on every instance ([`auth/twofactor/TwoFactorThrottle.java`](../src/main/java/com/araskos/ecommerce/auth/twofactor/TwoFactorThrottle.java)) | Accepted: someone who already knows the password can keep the account out of the code step for 15 minutes at a time, from any address. The lock is per account on purpose, so a password holder cannot try codes from many addresses; the remedy is to change the password |
 | D | Growing the sign-in history | Refused attempts during a lock are one counted row; anonymous failures kept 30 days, others 90 ([`session/SessionMaintenance.java`](../src/main/java/com/araskos/ecommerce/session/SessionMaintenance.java)) | — |
 
 ### 2. API ↔ PostgreSQL
@@ -172,6 +173,11 @@ service, E elevation of privilege), the controls in place and what remains.
 8. **Operations.** No database backups or durable upload storage on the free plan.
 9. **Startup without `JWT_SECRET`.** Resolved: outside the demo the application refuses to start without
    `JWT_SECRET` or `TOTP_ENCRYPTION_KEY`.
+10. **Code-entry lockout by someone who knows the password** (accepted). Five wrong authenticator codes lock the
+   code step of that account for 15 minutes, whatever the address, so a person holding a stolen password can keep
+   the real user (including an owner) from signing in, repeatedly. Locking per address instead would let the
+   password holder spread guesses over many addresses. The sign-in history shows the wrong codes and locks;
+   changing the password ends the attack.
 
 Changes to authentication, roles, approvals, uploads, the deployment or the build pipeline should update
 this document in the same pull request.

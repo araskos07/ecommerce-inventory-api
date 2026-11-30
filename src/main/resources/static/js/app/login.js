@@ -1,7 +1,7 @@
 // Signing in (with the two-step code or its setup), password reset links, entering and leaving the app.
 import { ApiError, SESSION_HEADERS, api, tokens } from './api.js';
 import { assistant } from './assistant.js';
-import { $, $$, backdrop, drawerEl } from './dom.js';
+import { $, $$ } from './dom.js';
 import { MOD, t } from './format.js';
 import { field, input, onSubmit } from './forms.js';
 import { esc } from './helpers.js';
@@ -10,7 +10,7 @@ import { refreshCounts } from './nav.js';
 import { resetRoute, route } from './router.js';
 import { can, session } from './session.js';
 import { langPicker, mountLangPicker, toggleTheme } from './shell.js';
-import { closePop, copyText, toast } from './ui.js';
+import { closePop, copyText, drawer, toast } from './ui.js';
 import { avatar, loading, roleChip } from './widgets.js';
 
 export const loginEl = $('#login');
@@ -30,7 +30,7 @@ export function showLogin(message) {
   session.rules = null;
   assistant.reset();
   appEl.hidden = true;
-  drawerEl.hidden = true; backdrop.hidden = true;
+  drawer.hide();
   closePop();
   loginEl.hidden = false;
   loginEl.className = 'login';

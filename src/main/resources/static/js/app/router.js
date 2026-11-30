@@ -1,6 +1,6 @@
 // Hash routes: which page renders for #/name, and whether the person may see it.
 import { get } from './api.js';
-import { $$, backdrop, drawerEl, view } from './dom.js';
+import { $$, drawerEl, view } from './dom.js';
 import { t } from './format.js';
 import { esc } from './helpers.js';
 import { CONSOLE_ROUTES, renderNav } from './nav.js';
@@ -43,7 +43,7 @@ export function repaintNav() { space = ''; }
 export function resetRoute() { current = ''; space = ''; }
 
 export async function route() {
-  if (!drawerEl.hidden) { drawer.dirty = false; drawerEl.hidden = true; backdrop.hidden = true; }
+  if (!drawerEl.hidden) drawer.hide();
   closePop();
   const [page = 'dashboard', action] = location.hash.replace(/^#\/?/, '').split('/');
   const name = ROUTES[page] ? page : 'dashboard';

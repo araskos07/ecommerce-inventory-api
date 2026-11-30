@@ -12,13 +12,30 @@ export function toast(message, type = 'ok') {
   setTimeout(() => el.remove(), type === 'ok' ? 3500 : 6500);
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Keeps Tab and Shift+Tab inside a modal dialog: past its last control the focus wraps around to the first. */
+export function keepFocusIn(container, e) {
+  if (e.key !== 'Tab') return;
+  const items = [...container.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const inside = container.contains(document.activeElement);
+  if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+}
+
+// While the side panel is open the page behind it is inert: no focus, no clicks, hidden from screen readers
+const setBehind = (inert) => { $('#app').inert = inert; };
+
 // Remembers unsaved edits: closing a drawer with a changed form asks before throwing the changes away.
 
 export let lastFocus = null;
 export const drawer = {
   dirty: false,
   open(title, html, onMount, opts = {}) {
-    lastFocus = document.activeElement;
+    if (drawerEl.hidden) lastFocus = document.activeElement;
     drawer.dirty = false;
     $('#drawer-discard').hidden = true;
     $('#drawer-title').textContent = t(title);
@@ -27,8 +44,12 @@ export const drawer = {
     const body = $('#drawer-body');
     drawerEl.hidden = false;
     backdrop.hidden = false;
+    setBehind(true);
     const show = async (tab) => {
-      $$('button', tabsEl).forEach((b) => b.classList.toggle('on', b.dataset.tab === tab.id));
+      $$('button', tabsEl).forEach((b) => {
+        b.classList.toggle('on', b.dataset.tab === tab.id);
+        b.setAttribute('aria-pressed', String(b.dataset.tab === tab.id));
+      });
       body.innerHTML = `<div class="skeleton"></div>`;
       try { body.innerHTML = await tab.render(); body.scrollTop = 0; tab.mount?.(body); } catch (e) { body.innerHTML = `<p class="danger-text">${esc(e.message)}</p>`; }
     };
@@ -45,7 +66,7 @@ export const drawer = {
       body.innerHTML = html;
       body.scrollTop = 0;
       if (onMount) onMount(body);
-      if (opts.tabs?.length) $$('button', tabsEl)[0].classList.add('on');
+      if (opts.tabs?.length) { $$('button', tabsEl)[0].classList.add('on'); $$('button', tabsEl)[0].setAttribute('aria-pressed', 'true'); }
     }
     opts.onTools?.($('#drawer-tools'));
     const first = body.querySelector('input:not([type=hidden]):not([readonly]):not([type=checkbox]), select, textarea');
@@ -63,15 +84,22 @@ export const drawer = {
   },
   close(force) {
     if (force !== true && !drawer.guard(() => drawer.close(true))) return;
+    drawer.hide();
+    // Back to where the person was; when a save has redrawn the page, to the page itself
+    (lastFocus && document.contains(lastFocus) ? lastFocus : $('#view')).focus({ preventScroll: true });
+  },
+  /** Closes the panel without asking and without moving the focus (a new page or the sign-in page follows). */
+  hide() {
     drawer.dirty = false;
     drawerEl.hidden = true;
     backdrop.hidden = true;
-    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    setBehind(false);
   },
   get open_() { return !drawerEl.hidden; },
 };
 backdrop.addEventListener('click', () => drawer.close());
 drawerEl.querySelector('[data-close]').addEventListener('click', () => drawer.close());
+drawerEl.addEventListener('keydown', (e) => keepFocusIn(drawerEl, e));
 $('#drawer-body').addEventListener('input', (e) => { if (e.target.closest('form:not([data-clean])')) drawer.dirty = true; });
 
 export function confirmInline(container, message, actionLabel, onConfirm) {
@@ -86,7 +114,15 @@ export function confirmInline(container, message, actionLabel, onConfirm) {
 }
 
 export let openPop = null;
-export function closePop() { if (openPop) { openPop.el.remove(); openPop.btn?.setAttribute('aria-expanded', 'false'); openPop = null; } }
+export function closePop() {
+  if (!openPop) return;
+  // When the focus was inside the menu, it goes back to the button that opened it
+  const hadFocus = openPop.el.contains(document.activeElement);
+  openPop.el.remove();
+  openPop.btn?.setAttribute('aria-expanded', 'false');
+  if (hadFocus) openPop.btn?.focus();
+  openPop = null;
+}
 export function popover(btn, cls, html, mount) {
   const wasMine = openPop?.btn === btn;
   closePop();

@@ -33,6 +33,7 @@ public class RateLimiter {
         int unsent;
         int shared;
         Instant lastSync;
+        Instant retryAt;
     }
 
     private record Step(long minute, int send, int total) {
@@ -80,7 +81,7 @@ public class RateLimiter {
             warn(now, e);
             shared = -1;
         }
-        return settle(client, minute, step.send(), shared) <= perMinute;
+        return settle(client, minute, step.send(), shared, now) <= perMinute;
     }
 
     /** Seconds until the client's window starts again. */
@@ -100,9 +101,11 @@ public class RateLimiter {
                 w.unsent = 0;
                 w.shared = 0;
                 w.lastSync = null;
+                w.retryAt = null;
             }
             w.unsent++;
-            boolean sync = w.lastSync == null || w.unsent >= batch || !w.lastSync.plus(SYNC_EVERY).isAfter(now);
+            boolean sync = (w.retryAt == null || !w.retryAt.isAfter(now))
+                    && (w.lastSync == null || w.unsent >= batch || !w.lastSync.plus(SYNC_EVERY).isAfter(now));
             int send = 0;
             if (sync) {
                 send = w.unsent;
@@ -115,15 +118,23 @@ public class RateLimiter {
         return step[0];
     }
 
-    // Takes in the shared count after sending; without one, counts what was sent locally
-    private int settle(String client, long minute, int sent, int shared) {
+    // Takes in the shared count after sending; when sending failed, keeps the count to send it again
+    private int settle(String client, long minute, int sent, int shared, Instant now) {
         int[] total = new int[1];
         windows.compute(client, (k, w) -> {
             if (w == null || w.minute != minute) {
                 total[0] = shared < 0 ? sent : shared;
                 return w;
             }
-            w.shared = shared < 0 ? w.shared + sent : Math.max(w.shared, shared);
+            if (shared < 0) {
+                // Not written: kept as unsent, so it goes into the shared count once the store is back, which
+                // is tried again after a pause instead of on every request
+                w.unsent += sent;
+                w.retryAt = now.plus(SYNC_EVERY);
+            } else {
+                w.shared = Math.max(w.shared, shared);
+                w.retryAt = null;
+            }
             total[0] = w.shared + w.unsent;
             return w;
         });

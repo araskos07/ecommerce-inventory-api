@@ -82,6 +82,29 @@ class RateLimiterTest {
     }
 
     @Test
+    void requestsCountedWhileTheSharedCountWasDownAreSentOnceItIsBack() {
+        int[] failures = {2};
+        CounterStore flaky = new InMemoryCounterStore() {
+            @Override
+            public int add(String key, int delta, Instant windowStart) {
+                if (failures[0]-- > 0) {
+                    throw new org.springframework.dao.DataAccessResourceFailureException("database down");
+                }
+                return super.add(key, delta, windowStart);
+            }
+        };
+        RateLimiter limiter = new RateLimiter(3, clock, flaky, 1);
+        int allowed = 0;
+        for (int i = 0; i < 6; i++) {
+            allowed += limiter.allow("1.1.1.1") ? 1 : 0;
+            // A failed write is tried again after a pause
+            now = now.plus(RateLimiter.SYNC_EVERY);
+        }
+        assertThat(allowed).isEqualTo(3);
+        assertThat(flaky.get("rate:1.1.1.1").count()).isGreaterThanOrEqualTo(3);
+    }
+
+    @Test
     void noConnectionForTheSharedCountFallsBackToTheLocalCount() {
         CounterStore unreachable = new InMemoryCounterStore() {
             @Override

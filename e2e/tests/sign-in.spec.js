@@ -16,7 +16,7 @@ for (const role of ROLES) {
   test(`${role.label} signs in and sees only their pages`, async ({ page }) => {
     await signIn(page, role.account);
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
-    await expect(page.getByRole('complementary', { name: 'Main navigation' })).toContainText(`Signed in as ${role.label}`);
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toContainText(`Signed in as ${role.label}`);
     const nav = mainNav(page);
     for (const name of FLOOR) {
       // Approvals carries the number of waiting requests for those who decide them

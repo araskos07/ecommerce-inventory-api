@@ -91,7 +91,7 @@ export async function openOrder(id) {
     body.querySelector('[data-cancel]')?.addEventListener('click', () => {
       const box = body.querySelector('[data-confirm]');
       box.innerHTML = `<div class="confirm"><p>${cancelNeedsApproval ? t('Cancelling needs approval from a manager. {o} stays pending until they decide.', { o: esc(o.orderNumber) }) : t('Cancel {o}? Its {n} go back into stock.', { o: esc(o.orderNumber), n: plural(o.itemCount, 'unit') })}</p>
-        <input data-reason maxlength="300" placeholder="${t('Reason, e.g. customer changed their mind')}" style="margin-bottom:8px">
+        <input data-reason maxlength="300" aria-label="${t('Reason')}" placeholder="${t('Reason, e.g. customer changed their mind')}" style="margin-bottom:8px">
         <div class="actions"><button class="btn btn-sm btn-danger" data-yes>${cancelNeedsApproval ? t('Send request') : t('Cancel order')}</button><button class="btn btn-sm" data-no>${t('Keep order')}</button></div></div>`;
       box.querySelector('[data-no]').onclick = () => { box.innerHTML = ''; };
       box.querySelector('[data-yes]').onclick = async (e) => {

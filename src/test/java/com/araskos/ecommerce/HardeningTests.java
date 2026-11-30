@@ -259,6 +259,20 @@ class HardeningTests {
         assertAudit("User", user, "auth.logout.others", "auth.logout");
     }
 
+    @Test
+    void auditRecordsCurrentDatabaseRoleAfterPromotion() throws Exception {
+        String actor = staff(Role.SALES);
+        long user = id(call(actor, get("/api/auth/me")).andExpect(status().isOk()), "$.user.id");
+        call(owner, put("/api/staff/" + user + "/role", "{\"role\":\"MANAGER\"}")).andExpect(status().isOk());
+        long category = id(call(actor, post("/api/categories", "{\"name\":\"Cat-" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isCreated()), "$.id");
+        List<AuditLog> entries = auditLogs.findAll().stream()
+                .filter(a -> "Category".equals(a.getEntityType()) && Long.valueOf(category).equals(a.getEntityId())).toList();
+        assertThat(entries).hasSize(1);
+        assertThat(entries.getFirst().getActorId()).isEqualTo(user);
+        assertThat(entries.getFirst().getActorRole()).isEqualTo("MANAGER");
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

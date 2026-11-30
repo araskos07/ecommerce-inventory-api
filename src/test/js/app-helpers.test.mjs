@@ -89,6 +89,72 @@ const checks = {
       '-12', '12', 'plain', '"a,b"', '"a""b"', '"a;b"', '"a\nb"', '', '',
     ].join('\r\n'));
   },
+  'sse-parser': () => {
+    const sseParser = helper('sseParser');
+    const stream = 'event: start\ndata: {"model":"m"}\n\n: keep-alive\n\nevent: delta\r\ndata: {"text":"Hel"}\r\n\r\n'
+      + 'event: delta\rdata: {"text":"lo"}\r\revent: done\ndata: {"a":1}\ndata: {"b":2}\n\n';
+    const whole = sseParser().push(stream);
+    assert.deepEqual(whole.map((e) => e.event), ['start', 'delta', 'delta', 'done']);
+    assert.equal(whole[1].data, '{"text":"Hel"}');
+    // Several data lines join with a newline
+    assert.equal(whole[3].data, '{"a":1}\n{"b":2}');
+    // Cut at every possible point (including between CR and LF), the events are the same
+    for (let cut = 1; cut < stream.length; cut++) {
+      const parser = sseParser();
+      const events = [...parser.push(stream.slice(0, cut)), ...parser.push(stream.slice(cut)), ...parser.flush()];
+      assert.deepEqual(events, whole, `cut at ${cut}`);
+    }
+    // One character at a time
+    const slow = sseParser();
+    const one = [];
+    for (const ch of stream) one.push(...slow.push(ch));
+    one.push(...slow.flush());
+    assert.deepEqual(one, whole);
+    // An event without the closing blank line is delivered when the stream ends; comments and empty blocks are not events
+    const tail = sseParser();
+    assert.deepEqual(tail.push('event: error\ndata: {"code":"x"}'), []);
+    assert.deepEqual(tail.flush(), [{ event: 'error', data: '{"code":"x"}' }]);
+    assert.deepEqual(sseParser().push(': ping\n\nevent: nothing\n\n'), []);
+    // Unnamed events default to "message"; a data line without a space keeps its value
+    assert.deepEqual(sseParser().push('data:raw\n\n'), [{ event: 'message', data: 'raw' }]);
+    // The panel reads the stream with this parser and never with EventSource
+    assert.match(src, /const parser = sseParser\(\);/);
+    assert.doesNotMatch(src, /new EventSource/);
+  },
+  'markdown-safe': () => {
+    const md = helper('mdToHtml');
+    // Everything the model writes is escaped: no tags, attributes or entities survive
+    const evil = md('<script>alert(1)</script> <img src=x onerror=alert(1)> "quoted" & \'single\'');
+    assert.doesNotMatch(evil, /<script|<img|onerror=alert\(1\)>/);
+    assert.match(evil, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.match(evil, /&quot;quoted&quot; &amp; &#39;single&#39;/);
+    // Formatting inside names stays text
+    assert.equal(md('**<b>x</b>**'), '<p><strong>&lt;b&gt;x&lt;/b&gt;</strong></p>');
+    assert.equal(md('`<i>`'), '<p><code>&lt;i&gt;</code></p>');
+    // Links only to pages of the app; anything else becomes plain text
+    assert.equal(md('[Stock](#/stock)'), '<p><a href="#/stock">Stock</a></p>');
+    assert.equal(md('[Order](#/orders/ORD-1042)'), '<p><a href="#/orders/ORD-1042">Order</a></p>');
+    for (const bad of ['[x](javascript:alert(1))', '[x](https://evil.example)', '[x](#/admin)', '[x](#/stock" onclick="a)',
+      '[x](//evil.example)', '[x](data:text/html,hi)', '[x](#/stock/../../x)']) {
+      assert.doesNotMatch(md(bad), /<a /, bad);
+    }
+    assert.doesNotMatch(md('[x](#/stock" onclick="alert(1))'), /onclick="/);
+    // Lists, numbered lists, headings and tables
+    assert.equal(md('- one\n- **two**'), '<ul><li>one</li><li><strong>two</strong></li></ul>');
+    assert.equal(md('1. a\n2) b'), '<ol><li>a</li><li>b</li></ol>');
+    assert.equal(md('## Low stock\ntext'), '<p class="md-h">Low stock</p><p>text</p>');
+    assert.equal(md('| Product | Qty |\n|---|---:|\n| <x> | 3 |'),
+      '<div class="md-table"><table><thead><tr><th>Product</th><th>Qty</th></tr></thead><tbody><tr><td>&lt;x&gt;</td><td>3</td></tr></tbody></table></div>');
+    assert.equal(md('```\n<b>raw</b>\n```'), '<pre>&lt;b&gt;raw&lt;/b&gt;</pre>');
+    assert.equal(md('line one\nline two\n\nnext'), '<p>line one<br>line two</p><p>next</p>');
+    assert.equal(md('*em* and 2*3*4'), '<p><em>em</em> and 2*3*4</p>');
+    // A NUL in the text cannot forge a code placeholder
+    assert.equal(md('a\u00000\u0000b'), '<p>a0b</p>');
+    assert.equal(md(null), '');
+    // The panel renders answers only through this function
+    assert.match(src, /<div class="md">\$\{mdToHtml\(turn\.text\)\}<\/div>/);
+    assert.match(src, /turn\.el\.textContent = turn\.text;/);
+  },
 };
 
 let failed = 0;

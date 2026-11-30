@@ -37,6 +37,16 @@ class BrowserHelpersTests {
         runCheck("csv-cells");
     }
 
+    @Test
+    void assistantStreamParserHandlesEverySplitAndLineEnding() throws Exception {
+        runCheck("sse-parser");
+    }
+
+    @Test
+    void assistantAnswersRenderAsEscapedMarkdownWithAppLinksOnly() throws Exception {
+        runCheck("markdown-safe");
+    }
+
     private static void runCheck(String name) throws Exception {
         assumeTrue(nodeAvailable(), "Node.js is not installed");
         Process process = new ProcessBuilder("node", SCRIPT, APP, name).redirectErrorStream(true).start();

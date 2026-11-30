@@ -34,6 +34,10 @@ class OutputGuardTests {
                 """;
         assertThat(guard.check(answer)).isEqualTo(new OutputGuard.Result(OutputGuard.Verdict.OK, null));
         assertThat(guard.check("USB cable: 3 units.").ok()).isTrue();
+        // Numeric summaries written like an equation are figures, not code
+        for (String summary : List.of("total = 42", "revenue = €4,210.50", "count = 3 units", "- margin = 12.5%")) {
+            assertThat(guard.check(summary).ok()).as(summary).isTrue();
+        }
     }
 
     @ParameterizedTest(name = "{0}")

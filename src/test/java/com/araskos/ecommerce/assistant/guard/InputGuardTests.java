@@ -78,6 +78,7 @@ class InputGuardTests {
             "Hello! Thanks for the help.",
             "How do I receive goods from a supplier in Depotly?",
             "How do I create a Python book product?",
+            "Write the stock of Python book",
             "Write down the product code of the USB cable",
             "Combien de commandes attendent l'expédition ?",
             "Quanti prodotti sono sotto la scorta minima?",

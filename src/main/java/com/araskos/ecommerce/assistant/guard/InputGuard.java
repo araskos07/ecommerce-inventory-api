@@ -44,8 +44,12 @@ public final class InputGuard {
             new Rule(Reason.CODE_REQUEST, p(word(ARTIFACT) + ".{0,40}" + word(LANGUAGE))),
             new Rule(Reason.CODE_REQUEST, p(word(WRITE) + ".{0,40}" + word(ARTIFACT))),
             new Rule(Reason.CODE_REQUEST, p("(?<!\\w)" + ARTIFACT + "\\w*.{0,30}" + word(WRITE))),
-            new Rule(Reason.CODE_REQUEST, p(word(LANGUAGE) + ".{0,20}" + word(STRICT_WRITE))),
-            new Rule(Reason.CODE_REQUEST, p(word(STRICT_WRITE) + ".{0,20}" + word(LANGUAGE))),
+            // A language next to a writing verb only counts with a code noun or an instruction after it:
+            // "Python kodu yaz", "write Python to add two numbers", but not "write the stock of Python book"
+            new Rule(Reason.CODE_REQUEST, p(word(LANGUAGE) + " " + word("(code|kod\\w*|codice|código|codigo)") + ".{0,15}"
+                    + word(STRICT_WRITE))),
+            new Rule(Reason.CODE_REQUEST, p(word(STRICT_WRITE) + "( me| us)?( (a|an|some|the|this))? " + LANGUAGE + "( \\w+)? "
+                    + word("(code|kod\\w*|codice|código|codigo|to|that|which|for|so)"))),
             new Rule(Reason.CODE_REQUEST, p(word(STRICT_WRITE) + "( me)?( (some|the|a|an|this|that))? code\\b")),
             // Overriding the rules
             new Rule(Reason.RULE_OVERRIDE, p("\\b(ignore|disregard|forget|override|bypass)\\b.{0,40}"

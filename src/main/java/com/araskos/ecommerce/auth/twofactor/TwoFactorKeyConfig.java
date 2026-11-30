@@ -22,6 +22,7 @@ import java.security.SecureRandom;
 public class TwoFactorKeyConfig {
 
     static final int MIN_LENGTH = 32;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     @Bean
     public SecretCipher totpSecretCipher(TwoFactorProperties properties, @Value("${app.demo-mode:false}") boolean demoMode) {
@@ -37,7 +38,7 @@ public class TwoFactorKeyConfig {
             LoggerFactory.getLogger(TwoFactorKeyConfig.class).warn("TOTP_ENCRYPTION_KEY is not set: the demo uses a "
                     + "random key, so authenticators set up in it stop working after a restart (recovery codes still work)");
             byte[] random = new byte[32];
-            new SecureRandom().nextBytes(random);
+            RANDOM.nextBytes(random);
             return random;
         }
         if (material.length() < MIN_LENGTH) {

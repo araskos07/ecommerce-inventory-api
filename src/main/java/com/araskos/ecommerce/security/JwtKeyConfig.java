@@ -21,6 +21,7 @@ import java.security.SecureRandom;
 public class JwtKeyConfig {
 
     static final int MIN_BYTES = 32;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     @Bean
     public SecretKey jwtSigningKey(JwtProperties properties, @Value("${app.demo-mode:false}") boolean demoMode) {
@@ -35,7 +36,7 @@ public class JwtKeyConfig {
                         + MIN_BYTES + " characters (only a public demo with DEMO_MODE=true may start without it)");
             }
             bytes = new byte[48];
-            new SecureRandom().nextBytes(bytes);
+            RANDOM.nextBytes(bytes);
             LoggerFactory.getLogger(JwtKeyConfig.class)
                     .warn("JWT_SECRET is not set: the demo uses a random key, so everyone is signed out on restart");
         } else {

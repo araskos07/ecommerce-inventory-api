@@ -1,5 +1,4 @@
 // Hash routes: which page renders for #/name, and whether the person may see it.
-import { renderSecurity } from '../app.js';
 import { get } from './api.js';
 import { $$, backdrop, drawerEl, view } from './dom.js';
 import { t } from './format.js';
@@ -14,6 +13,7 @@ import { newOrder, renderOrders } from './pages/orders.js';
 import { renderProducts } from './pages/products.js';
 import { newPurchase, renderPurchases } from './pages/purchases.js';
 import { renderReports } from './pages/reports.js';
+import { renderSecurity } from './pages/security.js';
 import { adjustStock, renderStock } from './pages/stock.js';
 import { can, session } from './session.js';
 import { closePop, drawer } from './ui.js';

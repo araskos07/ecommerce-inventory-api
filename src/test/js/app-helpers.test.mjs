@@ -3,6 +3,7 @@
 // Started by BrowserHelpersTests; prints one line per check and exits with 1 when any check fails.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 
 const src = readFileSync(process.argv[2], 'utf8');
 const only = process.argv[3];
@@ -53,13 +54,37 @@ const checks = {
     // The shelf map view draws its aisles with this helper
     assert.match(src, /const aisles = shelfAisles\(rows\);/);
   },
+  'csv-cells': async () => {
+    // Runs the real saveCsv with a fake document and reads back the file it would download
+    const start = src.indexOf('function saveCsv(');
+    const end = src.indexOf('async function rules()', start);
+    assert.ok(start >= 0 && end > start, 'app.js has no saveCsv function');
+    let blob;
+    const sandbox = {
+      Blob,
+      URL: { createObjectURL(value) { blob = value; return 'blob:test'; }, revokeObjectURL() {} },
+      document: { createElement() { return { click() {}, remove() {} }; }, body: { appendChild() {} } },
+      setTimeout() {}, toast() {}, t: (x) => x,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(`${src.slice(start, end)}\nthis.saveCsv = saveCsv;`, sandbox);
+    sandbox.saveCsv('test.csv', ['value'], [
+      ['=1+1'], ['+SUM(1)'], ['-formula'], ['@SUM(1)'], ['\tformula'], ['\rformula'],
+      [-12], [12], ['plain'], ['a,b'], ['a"b'], ['a;b'], ['a\nb'], [null], [undefined],
+    ]);
+    const text = Buffer.from(await blob.arrayBuffer()).toString('utf8');
+    assert.equal(text, '﻿' + [
+      'value', "'=1+1", "'+SUM(1)", "'-formula", "'@SUM(1)", "'\tformula", "\"'\rformula\"",
+      '-12', '12', 'plain', '"a,b"', '"a""b"', '"a;b"', '"a\nb"', '', '',
+    ].join('\r\n'));
+  },
 };
 
 let failed = 0;
 for (const [name, check] of Object.entries(checks)) {
   if (only && name !== only) continue;
   try {
-    check();
+    await check();
     console.log(`ok ${name}`);
   } catch (e) {
     failed++;

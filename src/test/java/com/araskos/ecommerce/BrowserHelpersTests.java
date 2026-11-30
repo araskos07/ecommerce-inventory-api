@@ -27,6 +27,11 @@ class BrowserHelpersTests {
         runCheck("shelf-aisles");
     }
 
+    @Test
+    void csvExportNeutralisesCellsThatSpreadsheetsWouldRunAsFormulas() throws Exception {
+        runCheck("csv-cells");
+    }
+
     private static void runCheck(String name) throws Exception {
         assumeTrue(nodeAvailable(), "Node.js is not installed");
         Process process = new ProcessBuilder("node", SCRIPT, APP, name).redirectErrorStream(true).start();

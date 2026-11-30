@@ -180,7 +180,11 @@
 
   /** Builds a CSV in the browser from rows already on screen. A BOM makes Excel read the accents correctly. */
   function saveCsv(name, header, rows) {
-    const cell = (v) => { const x = v === null || v === undefined ? '' : String(v); return /[",;\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const cell = (v) => {
+      let x = v === null || v === undefined ? '' : String(v);
+      if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(x)) x = "'" + x;
+      return /[",;\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+    };
     const text = '\uFEFF' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
     const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: name });
     document.body.appendChild(link); link.click(); link.remove();

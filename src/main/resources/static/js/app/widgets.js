@@ -1,8 +1,8 @@
 // Page building blocks: headings, pills, avatars, stock meters and the data grid.
-import { refreshCounts } from '../app.js';
 import { $, $$ } from './dom.js';
 import { t } from './format.js';
 import { esc } from './helpers.js';
+import { refreshCounts } from './nav.js';
 import { toast } from './ui.js';
 
 // ---------- Building blocks ----------

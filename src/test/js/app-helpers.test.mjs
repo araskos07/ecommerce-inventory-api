@@ -133,7 +133,7 @@ const checks = {
     assert.equal(helper('createTokenStore')().get(), null);
     // No token in web storage: only the theme and the assistant model are stored, and an old token is removed
     assert.doesNotMatch(src, /sessionStorage/);
-    assert.deepEqual(src.match(/localStorage\.setItem\([^,]+/g), ["localStorage.setItem('depotly.theme'", 'localStorage.setItem(ASSISTANT_MODEL_KEY']);
+    assert.deepEqual(src.match(/localStorage\.setItem\([^,]+/g).sort(), ["localStorage.setItem('depotly.theme'", 'localStorage.setItem(ASSISTANT_MODEL_KEY'].sort());
     assert.match(src, /localStorage\.removeItem\('depotly\.token'\)/);
     assert.doesNotMatch(src, /TOKEN_KEY|localStorage\.getItem\('depotly\.token'\)/);
     // The Authorization header is set in one place only

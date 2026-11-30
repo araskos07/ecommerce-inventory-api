@@ -1,9 +1,9 @@
 // Form fields, submitting with server validation errors next to the fields.
-import { route } from '../app.js';
 import { ApiError } from './api.js';
 import { $$, drawerEl } from './dom.js';
 import { t } from './format.js';
 import { esc } from './helpers.js';
+import { route } from './router.js';
 import { drawer, toast } from './ui.js';
 
 // ---------- Forms ----------

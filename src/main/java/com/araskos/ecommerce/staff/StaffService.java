@@ -112,6 +112,9 @@ public class StaffService {
     }
 
     private void ensureAnotherOwner() {
+        // Lock the owner rows first. Two owners demoting or deactivating each other at the same moment
+        // then run one after the other, and the second one counts after the first has committed.
+        userRepository.lockActiveByRole(Role.OWNER);
         if (userRepository.countByRoleAndDeletedAtIsNull(Role.OWNER) <= 1) {
             throw new BusinessException("The shop needs at least one owner");
         }

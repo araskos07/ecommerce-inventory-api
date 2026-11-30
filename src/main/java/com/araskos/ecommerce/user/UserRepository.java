@@ -21,6 +21,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     long countByRoleAndDeletedAtIsNull(Role role);
 
+    /** Locks the active accounts with this role until the transaction ends, so role checks cannot interleave. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query(
+            "select u from User u where u.role = :role and u.deletedAt is null order by u.id")
+    List<User> lockActiveByRole(@org.springframework.data.repository.query.Param("role") Role role);
+
     /**
      * Stores the sign-in time without writing the rest of the row, and only while the account is still
      * the version that was checked. Returns 0 when the account changed in the meantime.

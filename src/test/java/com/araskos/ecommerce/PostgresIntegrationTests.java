@@ -1,18 +1,35 @@
 package com.araskos.ecommerce;
 
+import com.araskos.ecommerce.common.BusinessException;
+import com.araskos.ecommerce.staff.StaffService;
+import com.araskos.ecommerce.user.Role;
+import com.araskos.ecommerce.user.UserService;
+import com.araskos.ecommerce.user.dto.CreateUserRequest;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Starts the application exactly as in production: a real PostgreSQL, the Flyway migrations creating the
@@ -40,6 +57,15 @@ class PostgresIntegrationTests {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private StaffService staffService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     @Test
     void migrationsMatchTheEntitiesAndTheDemoShopLoads() {
         // Versioned migrations only; Flyway also lists the creation of the schema itself
@@ -53,5 +79,52 @@ class PostgresIntegrationTests {
                 .isEqualTo(4);
         // Stock levels never went negative while five months of history were simulated
         assertThat(jdbc.queryForObject("select count(*) from depotly.stocks where quantity < 0", Long.class)).isZero();
+    }
+
+    @Test
+    void twoOwnersDemotingEachOtherAtTheSameTimeLeaveOneOwner() throws Exception {
+        Long a = userService.create(new CreateUserRequest("Owner", "A", unique(), null, "Secret123x", Role.OWNER)).id();
+        Long b = userService.create(new CreateUserRequest("Owner", "B", unique(), null, "Secret123x", Role.OWNER)).id();
+        List<Long> others = jdbc.queryForList(
+                "select id from depotly.users where role = 'OWNER' and id not in (?, ?)", Long.class, a, b);
+        jdbc.update("update depotly.users set role = 'MANAGER' where role = 'OWNER' and id not in (?, ?)", a, b);
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newCachedThreadPool();
+        try {
+            CountDownLatch demoted = new CountDownLatch(1);
+            CountDownLatch go = new CountDownLatch(1);
+            Future<?> aDemotesB = pool.submit(() -> tx.execute(status -> {
+                staffService.changeRole(b, Role.MANAGER);
+                demoted.countDown();
+                try {
+                    go.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return null;
+            }));
+            assertThat(demoted.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<?> bDemotesA = pool.submit(() -> staffService.changeRole(a, Role.MANAGER));
+            try {
+                bDemotesA.get(1, TimeUnit.SECONDS);
+            } catch (TimeoutException | ExecutionException waitingOrRefused) {
+                // waiting for A's transaction (or already refused) is what should happen
+            }
+            go.countDown();
+            aDemotesB.get(60, TimeUnit.SECONDS);
+
+            assertThatThrownBy(() -> bDemotesA.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+                    .cause().isInstanceOf(BusinessException.class).hasMessage("The shop needs at least one owner");
+            assertThat(jdbc.queryForObject("select role from depotly.users where id = ?", String.class, a)).isEqualTo("OWNER");
+        } finally {
+            pool.shutdownNow();
+            // Put the demo shop back as it was
+            others.forEach(id -> jdbc.update("update depotly.users set role = 'OWNER' where id = ?", id));
+            jdbc.update("update depotly.users set deleted_datetime = now() where id in (?, ?)", a, b);
+        }
+    }
+
+    private static String unique() {
+        return "owner-" + UUID.randomUUID().toString().substring(0, 8) + "@test.local";
     }
 }

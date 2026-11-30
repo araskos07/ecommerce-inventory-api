@@ -2,6 +2,7 @@ package com.araskos.ecommerce;
 
 import com.araskos.ecommerce.auth.AuthService;
 import com.araskos.ecommerce.auth.dto.LoginRequest;
+import com.araskos.ecommerce.common.BusinessException;
 import com.araskos.ecommerce.order.OrderRepository;
 import com.araskos.ecommerce.order.OrderService;
 import com.araskos.ecommerce.order.dto.OrderRequest;
@@ -33,6 +34,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -167,6 +169,37 @@ class ConcurrencyRegressionTests {
         assertThatThrownBy(() -> image.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
         assertThat(jdbc.queryForObject("select current_price from products where id = ?", BigDecimal.class, id))
                 .isEqualByComparingTo("20.00");
+    }
+
+    @Test
+    void twoOwnersDemotingEachOtherAtTheSameTimeLeaveOneOwner() throws Exception {
+        Long a = userService.create(new CreateUserRequest("Owner", "A", unique("owner-a"), null, "Secret123x", Role.OWNER)).id();
+        Long b = userService.create(new CreateUserRequest("Owner", "B", unique("owner-b"), null, "Secret123x", Role.OWNER)).id();
+        // A and B are the only owners of the shop
+        jdbc.update("update users set role = 'MANAGER' where role = 'OWNER' and id not in (?, ?)", a, b);
+        CountDownLatch demoted = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<?> aDemotesB = pool.submit(() -> tx.execute(status -> {
+            staffService.changeRole(b, Role.MANAGER);
+            demoted.countDown();
+            await(go);
+            return null;
+        }));
+        assertThat(demoted.await(30, TimeUnit.SECONDS)).isTrue();
+        // B demotes A while A's change is not committed yet; give it time to get as far as it can
+        Future<?> bDemotesA = pool.submit(() -> staffService.changeRole(a, Role.MANAGER));
+        try {
+            bDemotesA.get(1, TimeUnit.SECONDS);
+        } catch (TimeoutException | ExecutionException waitingOrRefused) {
+            // waiting for A's transaction (or already refused) is what should happen
+        }
+        go.countDown();
+        aDemotesB.get(60, TimeUnit.SECONDS);
+
+        assertThatThrownBy(() -> bDemotesA.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+                .cause().isInstanceOf(BusinessException.class).hasMessage("The shop needs at least one owner");
+        assertThat(userRepository.countByRoleAndDeletedAtIsNull(Role.OWNER)).isEqualTo(1);
+        assertThat(column("role", a)).isEqualTo("OWNER");
     }
 
     // ---------- helpers ----------

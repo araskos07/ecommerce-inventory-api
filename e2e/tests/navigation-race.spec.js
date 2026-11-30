@@ -224,11 +224,12 @@ test('a new order created after the person moved on leaves them where they went'
 });
 
 test('a notification opened while it is marked as read does not pull the person back to its link', async ({ page, request }) => {
-  // A change above the warehouse's limit asks the managers for approval, which notifies them
+  // A change above the warehouse's limit asks the managers for approval, which notifies them. A product of its own
+  // has no other request waiting, which would block a second one
   const manager = await apiAs(request, MANAGER);
   const rules = await manager.get('/api/settings/approval-rules');
-  const stock = await ensureStock(manager, PRODUCT.sku, rules.stockAdjustmentThreshold + 5);
-  await (await apiAs(request, WAREHOUSE)).post('/api/stock/adjustments', { productId: stock.productId, quantityChange: -(rules.stockAdjustmentThreshold + 1), reason: `Count ${unique()}` });
+  const product = await freshProduct(manager);
+  await (await apiAs(request, WAREHOUSE)).post('/api/stock/adjustments', { productId: product.id, quantityChange: rules.stockAdjustmentThreshold + 1, reason: `Count ${unique()}` });
 
   await signIn(page, MANAGER);
   await page.getByRole('button', { name: /^Notifications/ }).click();

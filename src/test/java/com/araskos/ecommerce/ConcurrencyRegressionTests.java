@@ -4,6 +4,7 @@ import com.araskos.ecommerce.auth.AuthService;
 import com.araskos.ecommerce.auth.dto.LoginRequest;
 import com.araskos.ecommerce.category.CategoryService;
 import com.araskos.ecommerce.category.dto.CategoryRequest;
+import com.araskos.ecommerce.common.AuthenticationFailedException;
 import com.araskos.ecommerce.common.BusinessException;
 import com.araskos.ecommerce.order.OrderRepository;
 import com.araskos.ecommerce.order.OrderService;
@@ -322,6 +323,40 @@ class ConcurrencyRegressionTests {
         assertThat(outcome(bUnderA)).isEqualTo("IllegalArgumentException");
         assertThat(parentOf(a)).isEqualTo(b);
         assertThat(parentOf(b)).isNull();
+    }
+
+    @Test
+    void parallelWrongPasswordsCannotGetPastTheFailedSignInLimit() throws Exception {
+        String email = unique("guessed");
+        userService.create(new CreateUserRequest("Guessed", "Account", email, null, "Secret123x", Role.SALES));
+        String ip = "10.91." + (int) (Math.random() * 250) + "." + (int) (Math.random() * 250);
+        ClientInfo client = new ClientInfo(ip, "test");
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> authService.login(new LoginRequest(email, "Wrong123x!"), client))
+                    .isInstanceOf(AuthenticationFailedException.class);
+        }
+        // Ten more guesses at the same moment: only one of them may still be checked
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<String>> guesses = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            guesses.add(pool.submit(() -> {
+                await(start);
+                try {
+                    authService.login(new LoginRequest(email, "Wrong" + UUID.randomUUID()), client);
+                    return "ok";
+                } catch (RuntimeException e) {
+                    return e.getClass().getSimpleName();
+                }
+            }));
+        }
+        start.countDown();
+        List<String> results = new java.util.ArrayList<>();
+        for (Future<String> guess : guesses) {
+            results.add(guess.get(60, TimeUnit.SECONDS));
+        }
+
+        assertThat(results).filteredOn("AuthenticationFailedException"::equals).hasSize(1);
+        assertThat(results).filteredOn("TooManyAttemptsException"::equals).hasSize(9);
     }
 
     // ---------- helpers ----------

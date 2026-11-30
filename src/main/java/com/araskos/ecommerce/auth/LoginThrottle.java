@@ -49,13 +49,20 @@ public class LoginThrottle {
         check(accountKey(email, ip), MAX_FAILURES);
     }
 
-    /** Throws when this IP address has failed too often recently, across any accounts. */
-    public void checkIp(String ip) {
-        check(new Key(null, key(ip)), MAX_FAILURES_PER_IP);
-    }
-
-    public void failedFromIp(String ip) {
-        recordFailure(new Key(null, key(ip)));
+    /**
+     * Counts this sign-in as a failure before the password is checked, for the email and client IP pair and
+     * for the IP, or throws when either is locked. Taking the attempt atomically means parallel guesses cannot
+     * all pass the check before any of them is counted. {@link #succeeded} gives the attempt back.
+     */
+    public void reserve(String email, String ip) {
+        Key pair = accountKey(email, ip);
+        reserve(pair, MAX_FAILURES);
+        try {
+            reserve(new Key(null, key(ip)), MAX_FAILURES_PER_IP);
+        } catch (TooManyAttemptsException locked) {
+            release(pair);
+            throw locked;
+        }
     }
 
     /** Addresses and emails that are locked right now, for the owner's security page. */
@@ -88,16 +95,47 @@ public class LoginThrottle {
 
     private void recordFailure(Key key) {
         Instant now = clock.instant();
-        // Someone trying thousands of made-up addresses must not be able to fill the memory
-        if (failures.size() > 10_000) {
-            failures.values().removeIf(f -> Duration.between(f.since(), now).compareTo(LOCK) > 0);
-        }
+        pruneIfLarge(now);
         failures.merge(key, new Failures(1, now), (old, one) ->
                 Duration.between(old.since(), now).compareTo(LOCK) > 0 ? one : new Failures(old.count() + 1, old.since()));
     }
 
+    private void reserve(Key key, int max) {
+        Instant now = clock.instant();
+        pruneIfLarge(now);
+        Instant[] lockedSince = new Instant[1];
+        failures.compute(key, (k, old) -> {
+            if (old == null || !old.since().plus(LOCK).isAfter(now)) {
+                return new Failures(1, now);
+            }
+            if (old.count() >= max) {
+                lockedSince[0] = old.since();
+                return old;
+            }
+            return new Failures(old.count() + 1, old.since());
+        });
+        if (lockedSince[0] != null) {
+            long seconds = Duration.between(now, lockedSince[0].plus(LOCK)).toSeconds();
+            throw new TooManyAttemptsException("Too many failed sign-ins. Try again in %d minutes."
+                    .formatted(Math.max(1, (seconds + 59) / 60)));
+        }
+    }
+
+    private void release(Key key) {
+        failures.computeIfPresent(key, (k, old) -> old.count() <= 1 ? null : new Failures(old.count() - 1, old.since()));
+    }
+
+    // Someone trying thousands of made-up addresses must not be able to fill the memory
+    private void pruneIfLarge(Instant now) {
+        if (failures.size() > 10_000) {
+            failures.values().removeIf(f -> Duration.between(f.since(), now).compareTo(LOCK) > 0);
+        }
+    }
+
+    /** A correct password: clears the pair's failures and gives back the attempt taken from the IP. */
     public void succeeded(String email, String ip) {
         failures.remove(accountKey(email, ip));
+        release(new Key(null, key(ip)));
     }
 
     private static Key accountKey(String email, String ip) {

@@ -42,8 +42,7 @@ public class AuthService {
         User found = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email).orElse(null);
         Long knownId = found == null ? null : found.getId();
         try {
-            loginThrottle.check(email, client.ip());
-            loginThrottle.checkIp(client.ip());
+            loginThrottle.reserve(email, client.ip());
         } catch (RuntimeException locked) {
             sessionService.recordAttempt(email, knownId, SignInAttempt.Result.LOCKED, client);
             throw locked;
@@ -57,12 +56,12 @@ public class AuthService {
                 : !passwordEncoder.matches(request.password(), found.getPasswordHash()) ? SignInAttempt.Result.WRONG_PASSWORD
                 : null;
         if (failure != null) {
-            loginThrottle.failed(email, client.ip());
-            loginThrottle.failedFromIp(client.ip());
+            // The attempt was already counted as a failure by reserve()
             sessionService.recordAttempt(email, knownId, failure, client);
             // Same message for every reason, so nobody can find out which emails have an account
             throw new AuthenticationFailedException("Invalid email or password");
         }
+        loginThrottle.succeeded(email, client.ip());
         User user = found;
         // Only the sign-in time is written, and only if the account is unchanged since it was read and
         // checked above. Writing the whole entity here would put back an old password hash or role when
@@ -71,7 +70,6 @@ public class AuthService {
         if (userRepository.recordLogin(user.getId(), user.getVersion(), signedInAt) == 0) {
             throw new org.springframework.orm.ObjectOptimisticLockingFailureException(User.class, user.getId());
         }
-        loginThrottle.succeeded(email, client.ip());
         java.time.Instant expiresAt = jwtService.expiryFromNow();
         UserSession session = sessionService.start(user, client,
                 LocalDateTime.ofInstant(expiresAt, java.time.ZoneId.systemDefault()));

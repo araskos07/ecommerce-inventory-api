@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class BrowserHelpersTests {
 
     private static final String SCRIPT = "src/test/js/app-helpers.test.mjs";
-    private static final String APP = "src/main/resources/static/js/app.js";
+    private static final String APP = "src/main/resources/static/js";
 
     @Test
     void customerLifetimeValueCoversEveryOrderNotJustOnePage() throws Exception {

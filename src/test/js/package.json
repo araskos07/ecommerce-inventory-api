@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "description": "Browser helper checks; main lets node --test src/test/js run them on Node versions that take paths as globs",
+  "type": "module",
+  "main": "app-helpers.test.mjs"
+}

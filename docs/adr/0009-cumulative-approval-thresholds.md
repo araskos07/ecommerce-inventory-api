@@ -50,7 +50,8 @@ page.
   from its `stock.adjust` audit entry with the same change and resulting quantity, each only when the match
   is one to one (an ambiguous match leaves the row without an author rather than blaming someone else).
   `V12_1__Backfill_supplier_keys` (a Java migration, because the key uses the application's normalisation)
-  fills the supplier key of every existing purchase. Rows without such a trace (made by the system) keep no
+  fills the supplier key of every existing purchase, reading them in pages of 500 by id so memory stays
+  bounded on any table size. Rows without such a trace (made by the system) keep no
   author and are not counted; waiting adjustment requests always counted, since they carry their requester.
 - **Concurrency.** Two parallel actions of one person must not both pass on totals that do not contain each
   other. Before reading the total, the action locks one row in `approval_window_locks`, keyed by person and

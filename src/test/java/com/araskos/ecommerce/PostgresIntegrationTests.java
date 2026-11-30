@@ -444,6 +444,9 @@ class PostgresIntegrationTests {
         jdbc.update("insert into " + s + "audit_logs (actor_id, actor_name, action, entity_type, entity_id, details, created_datetime)"
                 + " values (?, 'Other Staff', 'stock.adjust', 'Product', ?, 'Toaster -20 (now 60): Dropped',"
                 + " now() + interval '3 minutes 2 seconds')", other, toaster);
+        // Enough old purchases for several pages of the supplier key backfill
+        jdbc.update("insert into " + s + "buying (supplier_name, purchase_date, total_amount, status, created_datetime, updated_datetime)"
+                + " select 'Bulk ' || g, current_date, 1, 'RECEIVED', now(), now() from generate_series(1, 1234) g");
         // An adjustment the system made leaves no trace and keeps no author
         Long untraced = movement(s, product, -1, 75, "now() + interval '2 minutes'");
         try {
@@ -454,6 +457,9 @@ class PostgresIntegrationTests {
             String key = com.araskos.ecommerce.approval.ApprovalWindow.supplierKey("Acme Ltd");
             assertThat(column(s + "buying", "supplier_key", received)).isEqualTo(key);
             assertThat(column(s + "buying", "supplier_key", waiting)).isEqualTo(key);
+            assertThat(jdbc.queryForObject("select count(*) from " + s + "buying where supplier_key is null", Long.class)).isZero();
+            assertThat(column(s + "buying", "supplier_key", jdbc.queryForObject("select max(id) from " + s + "buying", Long.class)))
+                    .isEqualTo(com.araskos.ecommerce.approval.ApprovalWindow.supplierKey("Bulk 1234"));
             assertThat(column(s + "stock_movements", "created_by", direct)).isEqualTo(String.valueOf(staff));
             assertThat(column(s + "stock_movements", "created_by", approved)).isEqualTo(String.valueOf(staff));
             assertThat(column(s + "stock_movements", "created_by", untraced)).isNull();

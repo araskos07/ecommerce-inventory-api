@@ -157,12 +157,12 @@ export async function adjustStock(productId) {
     form.quantityChange.addEventListener('input', update);
     update();
     if (pre) setTimeout(() => form.quantityChange.focus(), 0);
-    onSubmit(form, async (v) => {
+    onSubmit(form, async (v, here) => {
       const res = await api('POST', '/api/stock/adjustments', { productId: picker.value?.id ?? null, quantityChange: numOrNull(v.quantityChange), reason: v.reason });
-      drawer.close(true);
+      if (here()) drawer.close(true);
       if (res.approval) sentForApproval(res.approval);
       else toast(`${res.movement.productName}: ${res.movement.quantityChange > 0 ? '+' : ''}${res.movement.quantityChange}, ${t('now {n} on hand', { n: res.movement.quantityAfter })}`);
-      route();
+      if (here()) route();
     });
   });
 }

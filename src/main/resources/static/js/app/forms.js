@@ -4,6 +4,7 @@ import { $$, drawerEl } from './dom.js';
 import { t } from './format.js';
 import { esc } from './helpers.js';
 import { route } from './router.js';
+import { stillHere } from './stay.js';
 import { drawer, toast } from './ui.js';
 
 export const field = (name, label, control, hint = '') => `
@@ -38,16 +39,20 @@ export function showErrors(form, err) {
   if (!placed || err.status !== 400) toast(err.message, 'error');
 }
 
-/** Submits with the button disabled; server validation errors appear next to the fields. Ctrl/⌘+Enter submits too. */
+/**
+ * Submits with the button disabled; server validation errors appear next to the fields. Ctrl/⌘+Enter submits too.
+ * The handler gets the values and a check that stays true until the person navigates (see stay.js).
+ */
 export function onSubmit(form, handler) {
   form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = form.querySelector('button[type="submit"]') || drawerEl.querySelector(`button[form="${form.id}"]`);
     if (btn) btn.disabled = true;
+    const here = stillHere();
     try {
       clearErrors(form);
-      await handler(formValues(form));
+      await handler(formValues(form), here);
     } catch (err) {
       if (err instanceof ApiError) { if (!err.silent) showErrors(form, err); }
       else { console.error(err); toast(t('Something went wrong. Check the server log.'), 'error'); }
@@ -56,5 +61,13 @@ export function onSubmit(form, handler) {
     }
   });
 }
-/** After a successful save: forget the edits and close. */
-export const saved = (msg) => { drawer.close(true); if (msg) toast(msg); route(); };
+/**
+ * After a successful save: forget the edits, close the panel and draw the page again. `here` is the check taken when
+ * the save was sent; once the person has moved on, only the message is shown and their new page is left alone.
+ */
+export function saved(msg, here) {
+  const stay = here();
+  if (stay) drawer.close(true);
+  if (msg) toast(msg);
+  if (stay) route();
+}

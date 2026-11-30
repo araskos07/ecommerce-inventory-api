@@ -95,14 +95,14 @@ export async function newPurchase(initialLines = []) {
     });
     const read = linesEditor(form, products, true, initialLines);
     if (initialLines.length) drawer.dirty = true;
-    onSubmit(form, async (v) => {
+    onSubmit(form, async (v, here) => {
       const items = read().map((l) => ({ productId: l.productId, quantity: l.quantity, unitCost: l.unitCost }));
       const res = await api('POST', '/api/purchases', { supplierName: v.supplierName, invoiceNumber: orNull(v.invoiceNumber), purchaseDate: orNull(v.purchaseDate), note: orNull(v.note), items });
-      drawer.close(true);
+      if (here()) drawer.close(true);
       stockSelection.clear();
       if (res.status === 'PENDING_APPROVAL') { toast(t('Purchase from {s} sent for approval', { s: res.supplierName }), 'wait'); refreshCounts(); }
       else toast(t('Received: {n} added to stock', { n: plural(res.itemCount, 'unit') }));
-      route();
+      if (here()) route();
     });
   });
 }

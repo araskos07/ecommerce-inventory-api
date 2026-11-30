@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.assistant;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -8,6 +9,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Date;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 
@@ -29,9 +31,20 @@ public class AssistantUsage {
     private final String table;
     private final String budget;
     private final TransactionTemplate tx;
+    private final Clock clock;
 
+    /** A reservation for one model call, kept with the day it was made on, so it is settled on that day. */
+    public record Reservation(LocalDate day, long tokens) {
+    }
+
+    @Autowired
     public AssistantUsage(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
                           @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema) {
+        this(jdbc, transactionManager, schema, Clock.systemUTC());
+    }
+
+    AssistantUsage(JdbcTemplate jdbc, PlatformTransactionManager transactionManager, String schema, Clock clock) {
+        this.clock = clock;
         this.jdbc = jdbc;
         String prefix = schema == null || schema.isBlank() ? "" : schema.trim() + ".";
         this.table = prefix + "assistant_usage";
@@ -42,39 +55,42 @@ public class AssistantUsage {
 
     /** Tokens reserved today for model calls still running: the person's, and everyone's. */
     public long reservedToday(long userId) {
-        return reserved(Date.valueOf(today()), person(userId));
+        return reserved(Date.valueOf(day()), person(userId));
     }
 
     public long reservedTodayByEveryone() {
-        return reserved(Date.valueOf(today()), EVERYONE);
+        return reserved(Date.valueOf(day()), EVERYONE);
     }
 
     /**
      * Reserves {@code tokens} for one model call when the person's and everyone's use plus reservations stay
-     * within the limits. Returns false, reserving nothing, when they would not.
+     * within the limits. Returns null, reserving nothing, when they would not.
      */
-    public boolean reserve(long userId, long tokens, long perUser, long total) {
-        Boolean ok = tx.execute(status -> {
-            Date day = Date.valueOf(today());
+    public Reservation reserve(long userId, long tokens, long perUser, long total) {
+        LocalDate today = day();
+        return tx.execute(status -> {
+            Date day = Date.valueOf(today);
             long everyone = lock(day, EVERYONE);
             long mine = lock(day, person(userId));
-            if (usedToday(userId) + mine + tokens > perUser || usedTodayByEveryone() + everyone + tokens > total) {
-                return false;
+            if (used(day, userId) + mine + tokens > perUser || used(day, null) + everyone + tokens > total) {
+                return null;
             }
             shift(day, userId, tokens);
-            return true;
+            return new Reservation(today, tokens);
         });
-        return Boolean.TRUE.equals(ok);
     }
 
-    /** Ends a reservation and counts what the call really used (or the estimate for a call that broke off). */
-    public void settle(long userId, String model, long reservedTokens, long input, long output) {
+    /**
+     * Ends a reservation and counts what the call really used (or the estimate for a call that broke off),
+     * both on the day the reservation was made, even when the call ended after midnight.
+     */
+    public void settle(Reservation reservation, long userId, String model, long input, long output) {
         tx.executeWithoutResult(status -> {
-            Date day = Date.valueOf(today());
+            Date day = Date.valueOf(reservation.day());
             lock(day, EVERYONE);
             lock(day, person(userId));
-            shift(day, userId, -reservedTokens);
-            add(userId, model, 0, input, output, 0);
+            shift(day, userId, -reservation.tokens());
+            add(day, userId, model, 0, input, output, 0);
         });
     }
 
@@ -106,17 +122,26 @@ public class AssistantUsage {
         return LocalDate.now(ZoneOffset.UTC);
     }
 
+    private LocalDate day() {
+        return LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    }
+
     /** Input plus output tokens the person used today, over every model. */
     public long usedToday(long userId) {
-        Long used = jdbc.queryForObject("select coalesce(sum(input_tokens + output_tokens), 0) from " + table
-                + " where usage_day = ? and user_id = ?", Long.class, Date.valueOf(today()), userId);
-        return used == null ? 0 : used;
+        return used(Date.valueOf(day()), userId);
     }
 
     /** Input plus output tokens everyone used today. */
     public long usedTodayByEveryone() {
-        Long used = jdbc.queryForObject("select coalesce(sum(input_tokens + output_tokens), 0) from " + table
-                + " where usage_day = ?", Long.class, Date.valueOf(today()));
+        return used(Date.valueOf(day()), null);
+    }
+
+    private long used(Date day, Long userId) {
+        Long used = userId == null
+                ? jdbc.queryForObject("select coalesce(sum(input_tokens + output_tokens), 0) from " + table
+                        + " where usage_day = ?", Long.class, day)
+                : jdbc.queryForObject("select coalesce(sum(input_tokens + output_tokens), 0) from " + table
+                        + " where usage_day = ? and user_id = ?", Long.class, day, userId);
         return used == null ? 0 : used;
     }
 
@@ -133,7 +158,10 @@ public class AssistantUsage {
     }
 
     private void add(long userId, String model, int questions, long input, long output, int failures) {
-        Date day = Date.valueOf(today());
+        add(Date.valueOf(day()), userId, model, questions, input, output, failures);
+    }
+
+    private void add(Date day, long userId, String model, int questions, long input, long output, int failures) {
         String key = model.length() > 120 ? model.substring(0, 120) : model;
         jdbc.update("insert into " + table + " (usage_day, user_id, model, questions, input_tokens, output_tokens, failures)"
                 + " values (?, ?, ?, 0, 0, 0, 0) on conflict do nothing", day, userId, key);

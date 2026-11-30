@@ -71,6 +71,8 @@ class AssistantRedTeamTests {
     private AssistantUsage usage;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private MockMvc mvc;
 
@@ -400,7 +402,7 @@ class AssistantRedTeamTests {
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
         try {
             java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
-            List<java.util.concurrent.Future<Boolean>> results = new java.util.ArrayList<>();
+            List<java.util.concurrent.Future<AssistantUsage.Reservation>> results = new java.util.ArrayList<>();
             for (int i = 0; i < threads; i++) {
                 results.add(pool.submit(() -> {
                     start.await();
@@ -409,13 +411,18 @@ class AssistantRedTeamTests {
             }
             start.countDown();
             int granted = 0;
+            AssistantUsage.Reservation one = null;
             for (var result : results) {
-                granted += result.get(30, java.util.concurrent.TimeUnit.SECONDS) ? 1 : 0;
+                AssistantUsage.Reservation r = result.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                if (r != null) {
+                    granted++;
+                    one = r;
+                }
             }
             assertThat(granted).isEqualTo(5);
             assertThat(usage.reservedToday(sales.id)).isEqualTo(50_000);
             // Settling swaps the reservation for the real use
-            usage.settle(sales.id, SCRIPTED, 10_000, 300, 200);
+            usage.settle(one, sales.id, SCRIPTED, 300, 200);
             assertThat(usage.reservedToday(sales.id)).isEqualTo(40_000);
             assertThat(usage.usedToday(sales.id)).isEqualTo(500);
         } finally {
@@ -445,6 +452,51 @@ class AssistantRedTeamTests {
         assertThat(stream).doesNotContain("PAYLOAD").doesNotContain("Bonjour").doesNotContain("<img");
         assertThat(AssistantIntegrationTests.events(stream)).filteredOn(e -> e.name().equals("tool"))
                 .extracting(e -> e.data().path("name").asString()).containsExactly("other", "low_stock");
+    }
+
+    @Test
+    void aCallThatEndsAfterMidnightIsSettledOnTheDayItReserved() {
+        Staff sales = staff(Role.SALES);
+        MovableClock clock = new MovableClock(java.time.Instant.parse("2026-11-30T23:59:30Z"));
+        AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", clock);
+        AssistantUsage.Reservation beforeMidnight = usage.reserve(sales.id, 7_000, 50_000, 10_000_000);
+        clock.now = java.time.Instant.parse("2026-12-01T00:00:30Z");
+        AssistantUsage.Reservation afterMidnight = usage.reserve(sales.id, 4_000, 50_000, 10_000_000);
+        usage.settle(beforeMidnight, sales.id, SCRIPTED, 300, 200);
+
+        // The new day keeps its own reservation; the old day's is gone and its use is counted on that day
+        assertThat(usage.reservedToday(sales.id)).isEqualTo(4_000);
+        assertThat(usage.usedToday(sales.id)).isZero();
+        clock.now = java.time.Instant.parse("2026-11-30T23:59:59Z");
+        assertThat(usage.reservedToday(sales.id)).isZero();
+        assertThat(usage.usedToday(sales.id)).isEqualTo(500);
+        clock.now = java.time.Instant.parse("2026-12-01T00:01:00Z");
+        usage.settle(afterMidnight, sales.id, SCRIPTED, 100, 100);
+        assertThat(usage.reservedToday(sales.id)).isZero();
+    }
+
+    /** A clock the test can move across midnight. */
+    static final class MovableClock extends java.time.Clock {
+        java.time.Instant now;
+
+        MovableClock(java.time.Instant now) {
+            this.now = now;
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+        }
+
+        @Override
+        public java.time.Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public java.time.Instant instant() {
+            return now;
+        }
     }
 
     // ---------- Helpers ----------

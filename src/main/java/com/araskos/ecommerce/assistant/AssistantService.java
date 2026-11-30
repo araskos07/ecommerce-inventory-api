@@ -379,8 +379,9 @@ public class AssistantService {
     private ChatResponse call(Ticket ticket, String modelId, ModelCatalog.Selected selected, ChatRequest request,
                               CallGuard guard, long[] tokens) {
         long userId = ticket.userId();
-        long reserved = request.maxTokens() + estimateTokens(request);
-        if (!usage.reserve(userId, reserved, properties.dailyTokensPerUser(), properties.dailyTokensTotal())) {
+        AssistantUsage.Reservation reserved = usage.reserve(userId, request.maxTokens() + estimateTokens(request),
+                properties.dailyTokensPerUser(), properties.dailyTokensTotal());
+        if (reserved == null) {
             return null;
         }
         long[] streamed = {0};
@@ -394,12 +395,12 @@ public class AssistantService {
             long out = estimateTokens(streamed[0]);
             tokens[0] += in;
             tokens[1] += out;
-            usage.settle(userId, modelId, reserved, in, out);
+            usage.settle(reserved, userId, modelId, in, out);
             throw e;
         }
         tokens[0] += response.inputTokens();
         tokens[1] += response.outputTokens();
-        usage.settle(userId, modelId, reserved, response.inputTokens(), response.outputTokens());
+        usage.settle(reserved, userId, modelId, response.inputTokens(), response.outputTokens());
         return response;
     }
 

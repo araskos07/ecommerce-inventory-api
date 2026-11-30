@@ -1320,6 +1320,18 @@
   const stockState = { tab: 'levels', search: '', onlyLow: false, grid: { sort: 'level', dir: 'asc' } };
   const stockSelection = new Set();
 
+  // Groups stock rows into aisles, one per category, sorted by name. A Map, so any category name works,
+  // including names like "constructor" or "__proto__" that a plain object already has
+  const shelfAisles = (rows) => {
+    const aisles = new Map();
+    rows.forEach((s) => {
+      const name = s.categoryName || 'Uncategorised';
+      if (!aisles.has(name)) aisles.set(name, []);
+      aisles.get(name).push(s);
+    });
+    return [...aisles].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  };
+
   async function renderStock() {
     view.innerHTML = pageHead('Stock', '', [can('STOCK_ADJUST') && `<button class="btn" data-adjust>${I.stock}${t('Adjust stock')}</button>`,
       can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-receive>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
@@ -1370,10 +1382,9 @@
       // A top-down view of the shelves: one aisle per category, one bin per product, filled to its level
       paint = () => {
         const rows = filtered();
-        const aisles = {};
-        rows.forEach((s) => { (aisles[s.categoryName || 'Uncategorised'] ||= []).push(s); });
+        const aisles = shelfAisles(rows);
         list.innerHTML = rows.length ? `<div class="legend" style="margin:8px 2px 10px"><span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>${t('Healthy')}</span><span><i style="background:color-mix(in srgb,var(--warn) 40%,transparent)"></i>${t('At or below reorder level')}</span><span><i style="border:1.5px solid var(--danger)"></i>${t('Empty')}</span><span class="faint">${t('Fill height shows stock against three times the reorder level. Click a bin to open the product.')}</span></div>
-          <div class="map">${Object.entries(aisles).sort().map(([name, items], i) => `<section class="aisle"><div class="aisle-head">${t('Aisle {a}: {name}', { a: String.fromCharCode(65 + i), name: esc(name) })}<small>${plural(items.length, 'bin')}</small></div>
+          <div class="map">${aisles.map(([name, items], i) => `<section class="aisle"><div class="aisle-head">${t('Aisle {a}: {name}', { a: String.fromCharCode(65 + i), name: esc(name) })}<small>${plural(items.length, 'bin')}</small></div>
             <div class="bins">${items.map((s) => { const pct = Math.min(100, (s.quantity / Math.max(s.lowStockThreshold * 3, 1)) * 100);
               return `<button class="bin ${s.quantity === 0 ? 'out' : s.lowStock ? 'low' : ''}" data-bin="${s.productId}" title="${esc(s.productName)}: ${esc(t('{q} on hand, reorder at {r}', { q: s.quantity, r: s.lowStockThreshold }))}"><i class="fill" style="height:${pct}%"></i><span>${esc(s.productName)}</span><b>${s.quantity}</b></button>`; }).join('')}</div></section>`).join('')}</div>`
           : `<div class="grid-wrap">${empty('No products match')}</div>`;

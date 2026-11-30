@@ -37,6 +37,22 @@ const checks = {
     assert.match(src, /customerTotals\(statRows, id\)/);
     assert.doesNotMatch(src, /page\.content\.filter\(\(o\) => o\.status !== 'CANCELLED'\)/);
   },
+  'shelf-aisles': () => {
+    const shelfAisles = helper('shelfAisles');
+    const names = ['Tools', 'constructor', '__proto__', 'toString', 'hasOwnProperty', null, 'Tools'];
+    const rows = names.map((categoryName, i) => ({ productName: `P${i}`, categoryName }));
+    const aisles = shelfAisles(rows);
+    assert.deepEqual(aisles.map(([name, items]) => [name, items.map((r) => r.productName)]), [
+      ['Tools', ['P0', 'P6']],
+      ['Uncategorised', ['P5']],
+      ['__proto__', ['P2']],
+      ['constructor', ['P1']],
+      ['hasOwnProperty', ['P4']],
+      ['toString', ['P3']],
+    ]);
+    // The shelf map view draws its aisles with this helper
+    assert.match(src, /const aisles = shelfAisles\(rows\);/);
+  },
 };
 
 let failed = 0;

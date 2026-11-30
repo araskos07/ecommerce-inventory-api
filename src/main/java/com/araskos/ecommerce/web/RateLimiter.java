@@ -4,6 +4,7 @@ import com.araskos.ecommerce.throttle.CounterStore;
 import com.araskos.ecommerce.throttle.InMemoryCounterStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -75,7 +76,7 @@ public class RateLimiter {
         int shared;
         try {
             shared = store.add(KEY + client, step.send(), Instant.ofEpochSecond(minute * 60));
-        } catch (DataAccessException e) {
+        } catch (DataAccessException | TransactionException e) {
             warn(now, e);
             shared = -1;
         }
@@ -129,7 +130,7 @@ public class RateLimiter {
         return total[0];
     }
 
-    private void warn(Instant now, DataAccessException e) {
+    private void warn(Instant now, RuntimeException e) {
         if (lastStoreWarning.plus(Duration.ofMinutes(1)).isBefore(now)) {
             lastStoreWarning = now;
             log.warn("Request limit counters are not reachable, counting on this instance only: {}", e.getMessage());

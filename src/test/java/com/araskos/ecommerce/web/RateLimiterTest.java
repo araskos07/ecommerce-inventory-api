@@ -81,6 +81,20 @@ class RateLimiterTest {
         assertThat(limiter.allow("1.1.1.1")).isFalse();
     }
 
+    @Test
+    void noConnectionForTheSharedCountFallsBackToTheLocalCount() {
+        CounterStore unreachable = new InMemoryCounterStore() {
+            @Override
+            public int add(String key, int delta, Instant windowStart) {
+                throw new org.springframework.transaction.CannotCreateTransactionException("Could not open a connection");
+            }
+        };
+        RateLimiter limiter = new RateLimiter(2, clock, unreachable, 1);
+        assertThat(limiter.allow("1.1.1.1")).isTrue();
+        assertThat(limiter.allow("1.1.1.1")).isTrue();
+        assertThat(limiter.allow("1.1.1.1")).isFalse();
+    }
+
     private static final class CountingStore extends InMemoryCounterStore {
         int writes;
 

@@ -2,6 +2,8 @@ package com.araskos.ecommerce;
 
 import com.araskos.ecommerce.auth.AuthService;
 import com.araskos.ecommerce.auth.dto.LoginRequest;
+import com.araskos.ecommerce.category.CategoryService;
+import com.araskos.ecommerce.category.dto.CategoryRequest;
 import com.araskos.ecommerce.common.BusinessException;
 import com.araskos.ecommerce.order.OrderRepository;
 import com.araskos.ecommerce.order.OrderService;
@@ -78,6 +80,9 @@ class ConcurrencyRegressionTests {
 
     @Autowired
     private StockService stockService;
+
+    @Autowired
+    private CategoryService categoryService;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -295,7 +300,36 @@ class ConcurrencyRegressionTests {
         assertThat(activeSessions(id)).isEmpty();
     }
 
+    @Test
+    void twoCategoriesMovedUnderEachOtherAtTheSameTimeDoNotFormALoop() throws Exception {
+        String n = UUID.randomUUID().toString().substring(0, 6);
+        long a = categoryService.create(new CategoryRequest("Loop A " + n, null, null)).id();
+        long b = categoryService.create(new CategoryRequest("Loop B " + n, null, null)).id();
+        CountDownLatch moved = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<?> aUnderB = pool.submit(() -> tx.execute(status -> {
+            categoryService.update(a, new CategoryRequest("Loop A " + n, null, b));
+            moved.countDown();
+            await(go);
+            return null;
+        }));
+        assertThat(moved.await(30, TimeUnit.SECONDS)).isTrue();
+        Future<?> bUnderA = pool.submit(() -> categoryService.update(b, new CategoryRequest("Loop B " + n, null, a)));
+        settle(bUnderA);
+        go.countDown();
+        aUnderB.get(60, TimeUnit.SECONDS);
+
+        assertThat(outcome(bUnderA)).isEqualTo("IllegalArgumentException");
+        assertThat(parentOf(a)).isEqualTo(b);
+        assertThat(parentOf(b)).isNull();
+    }
+
     // ---------- helpers ----------
+
+    private Long parentOf(long categoryId) {
+        return jdbc.queryForObject("select parent_category_id from categories where id = ?", Long.class, categoryId);
+    }
+
 
     /** Runs the current thread as this staff member, the way a signed-in request would. */
     private static void signInAs(Long userId, Role role) {

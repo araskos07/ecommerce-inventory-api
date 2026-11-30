@@ -52,6 +52,10 @@ public class CategoryService {
 
     @Transactional
     public CategoryResponse update(Long id, CategoryRequest request) {
+        if (request.parentId() != null) {
+            // Two categories moved under each other at the same moment could otherwise both pass the loop check
+            categoryRepository.lockAllActive();
+        }
         Category category = findActive(id);
         boolean nameChanged = !category.getName().equalsIgnoreCase(request.name());
         if (nameChanged && categoryRepository.existsByNameIgnoreCaseAndDeletedAtIsNull(request.name())) {
@@ -82,12 +86,12 @@ public class CategoryService {
     /** Walks up from the new parent: if it reaches the category itself, the move would create a loop. */
     private void ensureNotUnderItself(Long id, Long parentId) {
         java.util.Set<Long> seen = new java.util.HashSet<>();
-        Category current = parentId != null ? findActive(parentId) : null;
-        while (current != null && seen.add(current.getId())) {
-            if (current.getId().equals(id)) {
+        Long current = parentId;
+        while (current != null && seen.add(current)) {
+            if (current.equals(id)) {
                 throw new IllegalArgumentException("A category cannot be moved under one of its own sub-categories");
             }
-            current = current.getParent();
+            current = categoryRepository.findParentId(current);
         }
     }
 

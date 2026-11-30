@@ -118,6 +118,16 @@ class IntegrityRegressionTests {
         call(owner, post("/api/approvals/" + approvalId + "/reject", "{}")).andExpect(status().isOk());
     }
 
+    @Test
+    void longestAllowedPurchaseNoteAlsoFitsWhenThePurchaseNeedsApproval() throws Exception {
+        long productId = productWithStock(0);
+        String note = "n".repeat(500);
+        long purchaseId = idOf(call(warehouse, post("/api/purchases", purchase(productId, 1, "3000.00", note)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING_APPROVAL")));
+        assertThat(jdbc.queryForObject("select reason from approval_requests where type = 'PURCHASE' and target_id = ?",
+                String.class, purchaseId)).isEqualTo(note);
+    }
+
     // ---------- helpers ----------
 
     private long productWithStock(int quantity) throws Exception {

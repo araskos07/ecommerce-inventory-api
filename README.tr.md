@@ -238,6 +238,8 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `DEMO_DATA` | `true` | Boş bir veritabanında demo geçmişini ve demo ekibini yükler |
 | `DEMO_MODE` | `false` | Herkese açık demo: dört demo hesabına yeni şifre ya da yeni rol verilemez, hesaplar devre dışı bırakılamaz |
 | `RATE_LIMIT_PER_MINUTE` | `300` | IP adresi başına dakikada izin verilen API çağrısı sayısı |
+| `INTERNAL_PROXIES` | özel ve loopback ağlar | `X-Forwarded-For` başlığı istemci adresini bildiren proxy'lerin CIDR aralıkları ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
+| `FORWARD_HEADERS_STRATEGY` | `native` | Uygulamanın önünde proxy yoksa `none` |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | ayarlı değil | JSON günlükler için `ecs` veya `logstash` olarak ayarlayın |
 
 `GET /api/health`, uygulama veritabanına ulaşabildiğinde `{"status":"UP"}` yanıtını verir; barındırma platformları ve Docker sağlık denetimi bunu kullanır.

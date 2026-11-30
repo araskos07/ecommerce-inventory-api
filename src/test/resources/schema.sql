@@ -1,5 +1,5 @@
 -- Tables that no entity maps, so Hibernate does not create them for the in-memory test database.
--- In every real database Flyway creates them (V8__persistent_throttling.sql, V9__assistant_usage.sql).
+-- In every real database Flyway creates them (V8__persistent_throttling.sql, V9__assistant_usage.sql, V11__assistant_budget.sql).
 create table if not exists auth_throttle (
     throttle_key varchar(300) primary key,
     hits         integer      not null,
@@ -20,4 +20,10 @@ create table if not exists assistant_usage (
     output_tokens bigint       not null default 0,
     failures      integer      not null default 0,
     primary key (usage_day, user_id, model)
+);
+create table if not exists assistant_budget (
+    budget_day      date        not null,
+    scope           varchar(40) not null,
+    reserved_tokens bigint      not null default 0,
+    primary key (budget_day, scope)
 );

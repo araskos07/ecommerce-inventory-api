@@ -1,7 +1,6 @@
 package com.araskos.ecommerce.security;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -23,9 +22,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 
 import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,10 +33,7 @@ import java.util.List;
  */
 @Configuration
 @EnableMethodSecurity
-@EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
-
-    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
 
     /**
      * Content Security Policy: scripts only from this site, no inline scripts, no framing. Inline styles
@@ -135,40 +129,13 @@ public class SecurityConfig {
     }
 
     @Bean
-    public JwtEncoder jwtEncoder(JwtProperties properties) {
-        return new NimbusJwtEncoder(new ImmutableSecret<>(secretKey(properties)));
+    public JwtEncoder jwtEncoder(SecretKey jwtSigningKey) {
+        return new NimbusJwtEncoder(new ImmutableSecret<>(jwtSigningKey));
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(JwtProperties properties) {
-        return NimbusJwtDecoder.withSecretKey(secretKey(properties)).macAlgorithm(MacAlgorithm.HS256).build();
-    }
-
-    private SecretKey secretKey;
-
-    /**
-     * The signing key. Without JWT_SECRET a random key is made at startup, so nobody can sign tokens
-     * with a value published in the source code; the price is that sessions end when the app restarts.
-     */
-    private synchronized SecretKey secretKey(JwtProperties properties) {
-        if (secretKey != null) {
-            return secretKey;
-        }
-        String secret = properties.secret();
-        byte[] bytes;
-        if (secret == null || secret.isBlank()) {
-            bytes = new byte[48];
-            RANDOM.nextBytes(bytes);
-            org.slf4j.LoggerFactory.getLogger(SecurityConfig.class)
-                    .warn("JWT_SECRET is not set: using a random key, so everyone is signed out on restart");
-        } else {
-            bytes = secret.getBytes(StandardCharsets.UTF_8);
-            if (bytes.length < 32) {
-                throw new IllegalStateException("app.jwt.secret must be at least 32 characters long");
-            }
-        }
-        secretKey = new SecretKeySpec(bytes, "HmacSHA256");
-        return secretKey;
+    public JwtDecoder jwtDecoder(SecretKey jwtSigningKey) {
+        return NimbusJwtDecoder.withSecretKey(jwtSigningKey).macAlgorithm(MacAlgorithm.HS256).build();
     }
 
     private static void writeProblem(jakarta.servlet.http.HttpServletResponse res, HttpStatus status, String detail)

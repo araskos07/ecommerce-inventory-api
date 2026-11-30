@@ -24,7 +24,9 @@ services:
       DB_URL: jdbc:postgresql://db:5432/ecommerce
       DB_USERNAME: postgres
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      # Optional: without it a random key is used and everyone is signed out when the app restarts
+      # One command starts the public demo. For real use set DEMO_MODE=false together with JWT_SECRET
+      # (and TOTP_ENCRYPTION_KEY); outside the demo the application refuses to start without them.
+      DEMO_MODE: ${DEMO_MODE:-true}
       JWT_SECRET: ${JWT_SECRET:-}
       UPLOAD_DIR: /app/uploads
     ports:

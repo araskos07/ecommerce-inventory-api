@@ -149,8 +149,11 @@ service, E elevation of privilege), the controls in place and what remains.
    against the asking person's permissions captured with the question and fails closed without them.
    Results are wrapped as untrusted data, cut in size, and carry no customer email, phone or address
    (contact details typed into free text are replaced); no tool can write, so stored text cannot steer an
-   action. Keys stay in the environment; the server keeps token counts and one audit entry per question,
-   no text. Remaining: retention at a hosted provider follows that provider's terms, so check them (or use
+   action. Misuse for other jobs (code, general chat, prompt or key extraction) meets a fixed scope in the
+   system prompt, a local input check, an optional strict topic check, an output check that withholds code,
+   prompt quotes, tool names and keys before they are shown, a context of the person's own questions only,
+   and a pause after repeated refusals. Keys stay in the environment; the server keeps token counts and one
+   audit entry per question, no text. Remaining: retention at a hosted provider follows that provider's terms, so check them (or use
    Ollama or a server on your own network) before enabling it.
 4. **Token storage in the browser.** Tokens live in `localStorage` for eight hours. Planned hardening: a
    short-lived access token in memory with a rotating HttpOnly refresh cookie bound to the session row,

@@ -56,6 +56,30 @@ public class PurchaseService {
         return PageResponse.of(purchaseRepository.search(status, since, term, pageable), PurchaseResponse::from);
     }
 
+    /**
+     * Every purchase matching the filter as CSV, one row per purchase, newest first. Read a page at a time,
+     * so a long history never sits in memory as entities all at once.
+     */
+    @Transactional(readOnly = true)
+    public String exportCsv(PurchaseStatus status, String search) {
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
+        StringBuilder csv = new StringBuilder(com.araskos.ecommerce.common.Csv.row("date", "supplier", "invoice", "status",
+                "units", "total_cost_eur"));
+        org.springframework.data.domain.Page<Purchase> page;
+        int number = 0;
+        do {
+            page = purchaseRepository.search(status, null, term, PageRequest.of(number++, EXPORT_PAGE, DEFAULT_SORT));
+            for (Purchase p : page.getContent()) {
+                csv.append(com.araskos.ecommerce.common.Csv.row(p.getPurchaseDate(), p.getSupplierName(),
+                        p.getInvoiceNumber() == null ? "" : p.getInvoiceNumber(), p.getStatus(),
+                        p.getItems().stream().mapToInt(PurchaseItem::getQuantity).sum(), p.getTotalAmount()));
+            }
+        } while (page.hasNext());
+        return csv.toString();
+    }
+
+    private static final int EXPORT_PAGE = 500;
+
     public record Total(long count, java.math.BigDecimal amount) {
     }
 

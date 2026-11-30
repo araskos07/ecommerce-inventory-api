@@ -1813,17 +1813,8 @@
       if (purchaseState.search) qs.set('search', purchaseState.search);
       return qs;
     };
-    // Exports every purchase matching the current filter, not only the page on screen (at most 5,000)
-    view.querySelector('[data-export]').onclick = async () => {
-      const rows = [];
-      for (let p = 0; p < 50; p++) {
-        const page = await get('/api/purchases?' + query({ page: p, size: 100, sort: purchaseState.sort }));
-        rows.push(...page.content);
-        if (p + 1 >= page.totalPages) break;
-      }
-      saveCsv('purchases.csv', [t('Date'), t('Supplier'), t('Invoice'), t('Status'), t('Units'), t('Total cost')],
-        rows.map((p) => [p.purchaseDate, p.supplierName, p.invoiceNumber || '', t((STATUS[p.status] || [p.status])[0]), p.itemCount, Number(p.totalAmount).toFixed(2)]));
-    };
+    // The server writes every purchase matching the current filter, not only the page on screen
+    view.querySelector('[data-export]').onclick = () => download('/api/purchases/export.csv?' + query({}), 'purchases.csv');
     const load = async () => {
       const page = await get('/api/purchases?' + query({ page: purchaseState.page, size: 25, sort: purchaseState.sort }));
       grid($('#list', view), {

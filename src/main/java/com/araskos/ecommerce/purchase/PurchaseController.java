@@ -43,6 +43,16 @@ public class PurchaseController {
         return purchaseService.summary(since, Math.clamp(top, 1, 50));
     }
 
+    /** Every purchase matching the filter, e.g. /api/purchases/export.csv?status=RECEIVED&search=acme */
+    @GetMapping(value = "/export.csv", produces = "text/csv")
+    public org.springframework.http.ResponseEntity<String> exportCsv(@RequestParam(required = false) PurchaseStatus status,
+                                                                     @RequestParam(required = false) String search) {
+        return org.springframework.http.ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"purchases.csv\"")
+                .contentType(new org.springframework.http.MediaType("text", "csv"))
+                .body(purchaseService.exportCsv(status, search));
+    }
+
     @GetMapping("/suppliers")
     public List<String> supplierNames() {
         return purchaseService.supplierNames();

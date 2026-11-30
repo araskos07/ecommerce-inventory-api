@@ -45,11 +45,7 @@ public class DatabaseCounterStore implements CounterStore {
     @Override
     public Taken take(String key, int max, Duration window, Instant now) {
         return tx.execute(status -> {
-            jdbc.update("insert into " + table + " (throttle_key, hits, window_start) values (?, 0, ?) on conflict do nothing",
-                    key, timestamp(now));
-            // Locks the row, so parallel callers for the same key wait here and see each other's counts
-            Counter old = jdbc.queryForObject("select throttle_key, hits, window_start from " + table
-                    + " where throttle_key = ? for update", counter, key);
+            Counter old = lockedRow(key, now);
             if (!old.windowStart().plus(window).isAfter(now)) {
                 jdbc.update("update " + table + " set hits = 1, window_start = ? where throttle_key = ?", timestamp(now), key);
                 return new Taken(true, new Counter(key, 1, now));
@@ -60,6 +56,24 @@ public class DatabaseCounterStore implements CounterStore {
             jdbc.update("update " + table + " set hits = hits + 1 where throttle_key = ?", key);
             return new Taken(true, new Counter(key, old.count() + 1, old.windowStart()));
         });
+    }
+
+    /**
+     * Creates the row if missing and locks it, so parallel callers for the same key wait here and see each
+     * other's counts. A row that already existed is not locked by the insert, so another session can remove it
+     * before the lock is taken; then it is created again.
+     */
+    private Counter lockedRow(String key, Instant now) {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            jdbc.update("insert into " + table + " (throttle_key, hits, window_start) values (?, 0, ?) on conflict do nothing",
+                    key, timestamp(now));
+            List<Counter> found = jdbc.query("select throttle_key, hits, window_start from " + table
+                    + " where throttle_key = ? for update", counter, key);
+            if (!found.isEmpty()) {
+                return found.getFirst();
+            }
+        }
+        throw new org.springframework.dao.ConcurrencyFailureException("Counter " + key + " kept disappearing");
     }
 
     @Override

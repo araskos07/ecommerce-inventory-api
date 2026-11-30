@@ -16,7 +16,7 @@ import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
 export const orderQuery = { status: '', search: '', sort: 'created_desc', page: 0 };
 export const orderSelection = new Set();
 
-export async function renderOrders(live = claimView()) {
+export async function renderOrders(live = claimView('orders')) {
   const filters = [['', 'All'], ['PENDING', 'Pending'], ['COMPLETED', 'Shipped'], ['CANCELLED', 'Cancelled']];
   view.innerHTML = pageHead('Orders', '', [can('REPORTS_VIEW') && `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
     can('ORDERS_CREATE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New order')}</button>`].filter(Boolean).join(''), 'Sales') + `

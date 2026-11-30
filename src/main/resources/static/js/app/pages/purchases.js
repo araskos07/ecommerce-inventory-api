@@ -15,7 +15,7 @@ import { cell, grid, loading, pageHead, statusPill } from '../widgets.js';
 
 export const purchaseState = { status: '', search: '', sort: 'date_desc', page: 0 };
 
-export async function renderPurchases(live = claimView()) {
+export async function renderPurchases(live = claimView('purchases')) {
   view.innerHTML = pageHead('Purchases', '', [`<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
     can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-new>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
     <div class="toolbar">

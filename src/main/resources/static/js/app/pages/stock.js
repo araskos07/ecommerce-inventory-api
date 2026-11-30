@@ -21,7 +21,7 @@ export const stockSelection = new Set();
 export const stockSeen = new Map();
 export const SHELF_MAP_LIMIT = 500;
 
-export async function renderStock(live = claimView()) {
+export async function renderStock(live = claimView('stock')) {
   view.innerHTML = pageHead('Stock', '', [can('STOCK_ADJUST') && `<button class="btn" data-adjust>${I.stock}${t('Adjust stock')}</button>`,
     can('PURCHASES_CREATE') && `<button class="btn btn-primary" data-receive>${I.truck}${t('Receive goods')}</button>`].filter(Boolean).join(''), 'Inventory') + `
     <div id="stock-figs"></div>

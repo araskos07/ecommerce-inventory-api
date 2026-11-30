@@ -18,7 +18,7 @@ export const SIGN_IN_RESULT = {
 };
 export const signInQuery = { failedOnly: false, page: 0 };
 
-export async function renderSecurity(live = claimView()) {
+export async function renderSecurity(live = claimView('security')) {
   view.innerHTML = pageHead('Security', '', '', 'Owner console') + loading();
   const o = await get('/api/security/overview');
   if (!live()) return;

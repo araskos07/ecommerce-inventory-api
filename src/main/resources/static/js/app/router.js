@@ -36,17 +36,22 @@ export const ROUTES = {
   security: { render: renderSecurity, perm: 'AUDIT_VIEW', title: 'Security' },
 };
 
+export let current = '';
+export let space = '';
+
 // A page render claims the view; a render that has lost it to a later one (the person moved on, or the same page
 // was drawn again) stops before it touches the page, so late answers never draw over what is on screen now
 let viewClaims = 0;
-/** Takes the view for a new render and returns a check that stays true until another render takes it. */
-export function claimView() {
+/**
+ * Takes the view for a render of the page named and returns a check that stays true until another render takes it.
+ * A page that is no longer the current route gets no claim: a control of the page being left, clicked while the
+ * next page loads, cannot take the view back from it.
+ */
+export function claimView(page) {
+  if (page !== current) return () => false;
   const mine = ++viewClaims;
   return () => mine === viewClaims;
 }
-
-export let current = '';
-export let space = '';
 /** The next route() draws the navigation again (after a language change). */
 export function repaintNav() { space = ''; }
 /** The next route() treats the page as new (after signing in). */
@@ -65,7 +70,7 @@ export async function route() {
   document.title = `${t(def.title)} · Depotly`;
   const changed = name !== current;
   current = name;
-  const live = claimView();
+  const live = claimView(name);
   if (!allowed) {
     view.innerHTML = `<div class="denied"><h1>${t('This page is not part of your role')}</h1><p class="muted">${t('You are signed in as {role}. Ask the owner if you need access.', { role: esc(t(session.user.roleLabel)) })}</p><a class="btn" href="#/dashboard">${t('Back to the overview')}</a></div>`;
     return;

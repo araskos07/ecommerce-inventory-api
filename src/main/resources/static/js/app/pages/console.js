@@ -51,7 +51,7 @@ export const auditColumns = [
 ];
 export const consoleNotice = () => `<div class="notice console">${I.shield}<span>${t('Owner console. Changes here affect what everyone else can do, and each one is written to the audit log.')}</span></div>`;
 
-export async function renderConsole(live = claimView()) {
+export async function renderConsole(live = claimView('console')) {
   view.innerHTML = pageHead('Console overview', '', '', 'Owner console') + loading();
   const o = await get('/api/console/overview');
   if (!live()) return;
@@ -89,7 +89,7 @@ export const TIERS = [
   { roles: ['WAREHOUSE', 'SALES'], step: 1, name: 'Staff', text: 'Warehouse receives and counts goods; sales takes orders.' },
 ];
 
-export async function renderTeam(live = claimView()) {
+export async function renderTeam(live = claimView('team')) {
   view.innerHTML = pageHead('Team & roles', '', '', 'Owner console') + loading();
   const [staff, roles, withTwoFactor] = await Promise.all([get('/api/staff'), get('/api/staff/roles'), get('/api/staff/two-factor')]);
   if (!live()) return;
@@ -186,7 +186,7 @@ export function openStaff(u, roles) {
   });
 }
 
-export async function renderRules(live = claimView()) {
+export async function renderRules(live = claimView('rules')) {
   const r = await get('/api/settings/approval-rules');
   if (!live()) return;
   view.innerHTML = pageHead('Approval rules', 'Limits for warehouse and sales staff. Managers and owners act directly.', '', 'Owner console') + consoleNotice() + `
@@ -215,7 +215,7 @@ export async function renderRules(live = claimView()) {
 
 export const auditQuery = { action: '', search: '', page: 0 };
 
-export async function renderAudit(live = claimView()) {
+export async function renderAudit(live = claimView('audit')) {
   const filters = [['', 'Everything'], ['approval', 'Approvals'], ['stock', 'Stock'], ['purchase', 'Purchases'], ['order', 'Orders'], ['product', 'Catalogue'], ['staff', 'Team'], ['auth', 'Sign-ins'], ['security', 'Security']];
   view.innerHTML = pageHead('Audit log', 'Entries cannot be edited or deleted.', `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`, 'Owner console') + `
     <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Person or detail')}" aria-label="${t('Search the audit log')}" value="${esc(auditQuery.search)}" data-search></label>

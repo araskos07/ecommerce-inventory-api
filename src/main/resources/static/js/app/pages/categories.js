@@ -10,7 +10,7 @@ import { can, lookups } from '../session.js';
 import { confirmInline, drawer } from '../ui.js';
 import { empty, loading, pageHead } from '../widgets.js';
 
-export async function renderCategories(live = claimView()) {
+export async function renderCategories(live = claimView('categories')) {
   const edit = can('CATEGORIES_MANAGE');
   view.innerHTML = pageHead('Categories', '', edit ? `<button class="btn btn-primary" data-new>${I.plus}${t('New category')}</button>` : '', 'Inventory') + `<div id="list">${loading()}</div>`;
   const cats = await lookups.categories();

@@ -12,7 +12,7 @@ import { newOrder, openOrder } from './orders.js';
 import { newPurchase } from './purchases.js';
 import { adjustStock } from './stock.js';
 
-export async function renderDashboard(live = claimView()) {
+export async function renderDashboard(live = claimView('dashboard')) {
   view.innerHTML = pageHead('Overview', '') + loading();
   const [d, pending] = await Promise.all([get('/api/dashboard'), get('/api/approvals?status=PENDING')]);
   if (!live()) return;

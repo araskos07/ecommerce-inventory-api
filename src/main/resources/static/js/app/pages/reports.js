@@ -20,7 +20,7 @@ export function rangeOf(preset) {
   return { from: isoDay(from), to: isoDay(to) };
 }
 
-export async function renderReports(live = claimView()) {
+export async function renderReports(live = claimView('reports')) {
   const presets = [['30', '30 days'], ['90', '90 days'], ['365', '12 months'], ['year', 'This year'], ['custom', 'Custom']];
   const { from, to } = rangeOf(reportRange.preset);
   view.innerHTML = pageHead('Sales report', t('{a} to {b}. Cancelled orders are excluded.', { a: date(from), b: date(to) }), `<button class="btn" data-export>${I.download}${t('Download CSV')}</button>`, 'Analysis') + `

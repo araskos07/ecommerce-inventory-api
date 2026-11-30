@@ -19,7 +19,7 @@ export function sentForApproval(approval) {
 export const APPROVAL_TYPES = { PURCHASE: ['Purchase', I.purchases], STOCK_ADJUSTMENT: ['Stock correction', I.stock], ORDER_CANCEL: ['Cancellation', I.orders] };
 export const approvalState = { tab: 'PENDING', grid: {} };
 
-export async function renderApprovals(live = claimView()) {
+export async function renderApprovals(live = claimView('approvals')) {
   const decider = can('APPROVALS_DECIDE');
   const r = await rules();
   if (!live()) return;

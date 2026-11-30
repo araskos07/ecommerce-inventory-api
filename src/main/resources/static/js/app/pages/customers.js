@@ -30,6 +30,8 @@ export async function renderCustomers(live = claimView('customers')) {
     [t('Name'), t('Email'), t('Phone'), t('Orders'), t('Lifetime value'), t('Last order'), t('Customer since')],
     shown.map((u) => [u.fullName, u.email, u.phone || '', st(u).orders, Number(st(u).spent).toFixed(2), (st(u).lastOrderAt || '').slice(0, 10), (u.createdAt || '').slice(0, 10)]));
   const paint = () => {
+    // Paging, sorting and the search run later; they draw nothing once the page has been left
+    if (!live()) return;
     const q = customerState.search.toLowerCase();
     shown = users.filter((u) => !q || `${u.fullName} ${u.email} ${u.phone || ''}`.toLowerCase().includes(q));
     grid($('#list', view), {

@@ -36,10 +36,12 @@ public final class OutputGuard {
             + "|<[a-zA-Z][\\w-]*(\\s[^>]*)?/?>|</[a-zA-Z]|package [\\w.]+;?$|using [\\w.]+;|console\\.\\w|print\\(|printf\\("
             + "|System\\.out|echo |sudo |pip install|npm (install|run)|curl |wget |for\\s*\\(|while\\s*\\("
             + "|if\\s*\\(.*\\)\\s*\\{|return\\b.*;$|try\\s*[:{]|except\\b|catch\\s*\\(|[{}]\\s*;?$|@\\w+\\("
-            // calls and assignments in the usual code spelling: os.system('x'), x = y + 1, total += 2; a plain
-            // figure on the right ("total = 42", "revenue = €4,210.50", "margin = 12.5%") is a summary, not code
+            // calls and assignments in the usual code spelling: os.system('x'), x = y + 1, total += 2,
+            // obj.enabled = 0, items[0] = 42; only a bare name with a plain figure on the right ("total = 42",
+            // "revenue = €4,210.50", "margin = 12.5%") is a summary, not code
             + "|[a-z_][\\w.]*\\([^)]*\\)\\s*;?$|[a-z_][\\w.\\[\\]]*\\s*[-+*/]=\\s*\\S.*$"
-            + "|[a-z_][\\w.\\[\\]]*\\s*=\\s*(?![€$£]?\\s*[-+]?\\d[\\d.,\\s]*(%|€|[a-zA-Z]{1,8})?\\s*$)[^=\\s].*$)");
+            + "|[a-z_]\\w*(\\.\\w+|\\[[^\\]]*\\])+\\s*=\\s*\\S.*$"
+            + "|[a-z_]\\w*\\s*=\\s*(?![€$£]?\\s*[-+]?\\d[\\d.,\\s]*(%|€|[a-zA-Z]{1,8})?\\s*$)[^=\\s].*$)");
     private static final Pattern CODE_END = Pattern.compile("(\\{|\\)\\s*;|=.*;)$");
     private static final Pattern LIST_MARKER = Pattern.compile("^([-*•+>]|\\d+[.)])\\s+");
     private static final Pattern INLINE_CODE = Pattern.compile("`([^`]+)`");

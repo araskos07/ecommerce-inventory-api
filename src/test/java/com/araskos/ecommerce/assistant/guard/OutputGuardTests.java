@@ -47,6 +47,8 @@ class OutputGuardTests {
             "| Step | Command |\n|---|---|\n| 1 | print(1) |",
             "x = 1;\ny = 2;",
             "total += 2",
+            "obj.enabled = 0",
+            "items[0] = 42",
             "Run `os.system('ls')` to see it.",
             "import os\nExplanation followed by ordinary words.\nimport sys",
             "```python\nprint(1)\n```",

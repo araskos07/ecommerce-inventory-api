@@ -69,24 +69,28 @@ public class RefreshTokenService {
         }
         String hash = OpaqueTokens.hash(token);
         RefreshToken row = tokens.findById(hash).orElse(null);
-        UserSession session = row == null ? null : sessions.findById(row.getSessionId()).orElse(null);
-        if (session == null) {
+        if (row == null) {
             return new Invalid();
         }
+        String sessionId = row.getSessionId();
         LocalDateTime now = LocalDateTime.now();
         if (row.getUsedAt() != null || tokens.markUsed(hash, now) == 0) {
-            endAfterReuse(session, now);
-            return new Reused(session.getId());
+            endAfterReuse(sessionId, now);
+            return new Reused(sessionId);
         }
-        if (!session.isActive(now)) {
+        // The session row is never written back from a copy read earlier: renewing is a conditional update that
+        // only touches an open session, and it locks the row, so a revocation running at the same time either
+        // committed first (nothing is renewed) or waits and is applied after this one. Revocation always wins.
+        if (sessions.touchIfOpen(sessionId, now) == 0) {
             return new Invalid();
         }
-        User user = users.findByIdAndDeletedAtIsNull(session.getUserId()).filter(u -> u.getRole().isStaff()).orElse(null);
+        UserSession session = sessions.findById(sessionId).orElse(null);
+        User user = session == null ? null
+                : users.findByIdAndDeletedAtIsNull(session.getUserId()).filter(u -> u.getRole().isStaff()).orElse(null);
         if (user == null) {
             return new Invalid();
         }
-        session.setLastSeenAt(now);
-        return new Rotated(session, user, issue(session.getId()));
+        return new Rotated(session, user, issue(sessionId));
     }
 
     /** The session a token (used or not) belongs to, for signing out with the cookie. */
@@ -98,14 +102,12 @@ public class RefreshTokenService {
         return tokens.findById(OpaqueTokens.hash(token)).map(RefreshToken::getSessionId);
     }
 
-    private void endAfterReuse(UserSession session, LocalDateTime now) {
-        if (session.getRevokedAt() != null) {
+    private void endAfterReuse(String sessionId, LocalDateTime now) {
+        if (sessions.revokeIfOpen(sessionId, now, REUSED) == 0) {
             return;
         }
-        session.setRevokedAt(now);
-        session.setRevokedReason(REUSED);
-        log.warn("A used refresh token was presented again; ended session {}", session.getId());
-        users.findById(session.getUserId()).ifPresent(user -> auditService.recordAs(user, "auth.refresh.reuse", "User",
-                user.getId(), "A used sign-in renewal was presented again; the session was ended"));
+        log.warn("A used refresh token was presented again; ended session {}", sessionId);
+        sessions.findById(sessionId).flatMap(s -> users.findById(s.getUserId())).ifPresent(user -> auditService.recordAs(user,
+                "auth.refresh.reuse", "User", user.getId(), "A used sign-in renewal was presented again; the session was ended"));
     }
 }

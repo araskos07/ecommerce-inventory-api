@@ -423,6 +423,19 @@ class AssistantRedTeamTests {
         }
     }
 
+    @Test
+    void anAnswerCheckThatFailsRefusesAndCountsAStrike() throws Exception {
+        Staff owner = staff(Role.OWNER);
+        model.plan(r -> text("Nothing is low."));
+        model.answerCheck(r -> {
+            throw new com.araskos.ecommerce.assistant.provider.ProviderException(0, "The model provider did not answer in time", true);
+        });
+        List<Event> events = ask(owner.token, "What is low on stock?");
+        assertThat(events).extracting(Event::name).doesNotContain("error", "delta");
+        assertThat(refusal(events)).isEqualTo("blocked");
+        assertThat(strikes(owner.id)).isEqualTo(1);
+    }
+
     // ---------- Helpers ----------
 
     record Staff(long id, String token) {
@@ -476,6 +489,12 @@ class AssistantRedTeamTests {
     private static String refusal(List<Event> events) {
         return events.stream().filter(e -> e.name().equals("refusal")).map(e -> e.data().path("code").asString())
                 .findFirst().orElse("none");
+    }
+
+    private int strikes(long userId) {
+        List<Integer> hits = jdbc.queryForList("select hits from auth_throttle where throttle_key = ?", Integer.class,
+                "assistant-strike:" + userId);
+        return hits.isEmpty() ? 0 : hits.getFirst();
     }
 
     private String audit(long userId) {

@@ -288,8 +288,18 @@ public class AssistantService {
                 refuse(sink, userId, "blocked");
                 return "blocked (" + checked.reason() + ")";
             }
-            ChatResponse verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
-                    guard, tokens);
+            ChatResponse verdict;
+            try {
+                verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
+                        guard, tokens);
+            } catch (RuntimeException e) {
+                if (guard.cancelled()) {
+                    throw e;
+                }
+                // An answer that could not be checked is never shown: the fixed refusal, counted like any other
+                refuse(sink, userId, "blocked");
+                return "blocked (answer check failed)";
+            }
             if (verdict == null) {
                 sink.event("notice", Map.of("code", "budget"));
                 return "budget";

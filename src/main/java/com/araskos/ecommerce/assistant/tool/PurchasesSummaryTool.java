@@ -1,21 +1,17 @@
 package com.araskos.ecommerce.assistant.tool;
 
-import com.araskos.ecommerce.common.Paging;
 import com.araskos.ecommerce.purchase.PurchaseController;
+import com.araskos.ecommerce.purchase.PurchaseService;
 import com.araskos.ecommerce.purchase.PurchaseStatus;
-import com.araskos.ecommerce.purchase.dto.PurchaseResponse;
 import com.araskos.ecommerce.user.Permission;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /** Goods received from suppliers over the last days: totals per status, top suppliers, latest purchases. */
 @Component
@@ -23,8 +19,6 @@ public class PurchasesSummaryTool implements AssistantTool {
 
     static final int MAX_ROWS = 10;
 
-    // At most this many pages of purchases are read for one summary
-    private static final int MAX_PAGES = 20;
 
     private final PurchaseController purchases;
 
@@ -61,50 +55,31 @@ public class PurchasesSummaryTool implements AssistantTool {
         int days = args.only("days").integer("days", 1, 366, 90);
         LocalDate to = LocalDate.now();
         LocalDate from = to.minusDays(days - 1L);
-        List<PurchaseResponse> inRange = new ArrayList<>();
-        for (int page = 0; page < MAX_PAGES; page++) {
-            var batch = purchases.search(null, from, null, null, page, Paging.MAX_SIZE);
-            inRange.addAll(batch.content());
-            if (page + 1 >= batch.totalPages()) {
-                break;
-            }
-        }
+        // Every purchase in the period is counted and summed by the database; only the latest rows are loaded
+        PurchaseService.Summary summary = purchases.summary(from, 5);
         Map<String, Total> byStatus = new LinkedHashMap<>();
-        for (PurchaseStatus s : PurchaseStatus.values()) {
-            List<PurchaseResponse> of = inRange.stream().filter(p -> p.status() == s).toList();
-            byStatus.put(s.name(), new Total(of.size(), sum(of)));
-        }
-        List<Supplier> suppliers = inRange.stream().filter(p -> p.status() == PurchaseStatus.RECEIVED)
-                .collect(Collectors.groupingBy(p -> Objects.requireNonNullElse(Clip.text(p.supplierName(), 80), "")))
-                .entrySet().stream()
-                .map(e -> new Supplier(e.getKey(), e.getValue().size(), sum(e.getValue())))
-                .sorted(Comparator.comparing(Supplier::amount).reversed())
-                .limit(5).toList();
-        List<Row> latest = inRange.stream()
-                .sorted(Comparator.comparing(PurchaseResponse::purchaseDate).thenComparing(PurchaseResponse::id).reversed())
-                .limit(MAX_ROWS)
+        summary.byStatus().forEach((status, total) -> byStatus.put(status.name(), new Total(total.count(), total.amount())));
+        List<Supplier> suppliers = summary.topSuppliers().stream()
+                .map(t -> new Supplier(Objects.requireNonNullElse(Clip.text(t.supplier(), 80), ""), t.purchases(), t.amount()))
+                .toList();
+        List<Row> latest = purchases.search(null, from, null, null, 0, MAX_ROWS).content().stream()
                 .map(p -> new Row(Clip.text(p.supplierName(), 80), Clip.text(p.invoiceNumber(), 40), p.purchaseDate(),
                         p.totalAmount(), p.status(), p.itemCount()))
                 .toList();
-        return new Result(from, to, inRange.size(), byStatus, suppliers, latest);
+        return new Result(from, to, summary.purchases(), byStatus, suppliers, latest);
     }
 
-    private static BigDecimal sum(List<PurchaseResponse> list) {
-        return list.stream().map(PurchaseResponse::totalAmount).filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    record Total(long count, BigDecimal amount) {
     }
 
-    record Total(int count, BigDecimal amount) {
-    }
-
-    record Supplier(String supplier, int purchases, BigDecimal amount) {
+    record Supplier(String supplier, long purchases, BigDecimal amount) {
     }
 
     record Row(String supplier, String invoiceNumber, LocalDate date, BigDecimal total, PurchaseStatus status,
                int units) {
     }
 
-    record Result(LocalDate from, LocalDate to, int purchases, Map<String, Total> byStatus,
+    record Result(LocalDate from, LocalDate to, long purchases, Map<String, Total> byStatus,
                   List<Supplier> topSuppliers, List<Row> latest) {
     }
 }

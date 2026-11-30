@@ -36,6 +36,13 @@ public class PurchaseController {
                 Paging.of(page, size, sort, PurchaseService.SORTABLE, PurchaseService.DEFAULT_SORT));
     }
 
+    /** Counts and amounts per status and the top suppliers, summed by the database, e.g. /api/purchases/summary?since=2026-01-01 */
+    @GetMapping("/summary")
+    public PurchaseService.Summary summary(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate since,
+                                           @RequestParam(defaultValue = "5") int top) {
+        return purchaseService.summary(since, Math.clamp(top, 1, 50));
+    }
+
     @GetMapping("/suppliers")
     public List<String> supplierNames() {
         return purchaseService.supplierNames();

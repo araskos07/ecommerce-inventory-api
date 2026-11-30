@@ -30,6 +30,23 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
     Page<Purchase> search(@Param("status") PurchaseStatus status, @Param("since") LocalDate since,
                           @Param("search") String search, Pageable pageable);
 
+    /** Rows of [status, purchases, total amount] for the purchases dated on or after {@code since}. */
+    @Query("""
+            select p.status, count(p), sum(p.totalAmount) from Purchase p
+            where p.deletedAt is null and p.purchaseDate >= :since
+            group by p.status
+            """)
+    List<Object[]> totalsByStatus(@Param("since") LocalDate since);
+
+    /** Rows of [supplier, purchases, total amount] of one status since a day, biggest amount first. */
+    @Query("""
+            select p.supplierName, count(p), sum(p.totalAmount) from Purchase p
+            where p.deletedAt is null and p.purchaseDate >= :since and p.status = :status
+            group by p.supplierName
+            order by sum(p.totalAmount) desc, p.supplierName
+            """)
+    List<Object[]> topSuppliers(@Param("since") LocalDate since, @Param("status") PurchaseStatus status, Pageable pageable);
+
     @Query("select distinct p.supplierName from Purchase p where p.deletedAt is null order by p.supplierName")
     List<String> findSupplierNames(Pageable pageable);
 

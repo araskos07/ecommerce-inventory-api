@@ -56,6 +56,34 @@ public class PurchaseService {
         return PageResponse.of(purchaseRepository.search(status, since, term, pageable), PurchaseResponse::from);
     }
 
+    public record Total(long count, java.math.BigDecimal amount) {
+    }
+
+    public record SupplierTotal(String supplier, long purchases, java.math.BigDecimal amount) {
+    }
+
+    /** Count and amount per status, and the top received suppliers, over every purchase since a day. */
+    public record Summary(LocalDate since, long purchases, Map<PurchaseStatus, Total> byStatus, List<SupplierTotal> topSuppliers) {
+    }
+
+    @Transactional(readOnly = true)
+    public Summary summary(LocalDate since, int topSuppliers) {
+        Map<PurchaseStatus, Total> byStatus = new java.util.EnumMap<>(PurchaseStatus.class);
+        for (PurchaseStatus status : PurchaseStatus.values()) {
+            byStatus.put(status, new Total(0, java.math.BigDecimal.ZERO));
+        }
+        long purchases = 0;
+        for (Object[] row : purchaseRepository.totalsByStatus(since)) {
+            long count = ((Number) row[1]).longValue();
+            purchases += count;
+            byStatus.put((PurchaseStatus) row[0], new Total(count, row[2] == null ? java.math.BigDecimal.ZERO : (java.math.BigDecimal) row[2]));
+        }
+        List<SupplierTotal> suppliers = purchaseRepository.topSuppliers(since, PurchaseStatus.RECEIVED, PageRequest.of(0, topSuppliers))
+                .stream().map(row -> new SupplierTotal((String) row[0], ((Number) row[1]).longValue(), (java.math.BigDecimal) row[2]))
+                .toList();
+        return new Summary(since, purchases, byStatus, suppliers);
+    }
+
     /** Supplier names used so far, for suggestions when receiving goods. */
     @Transactional(readOnly = true)
     public List<String> supplierNames() {

@@ -237,6 +237,30 @@ class CumulativeApprovalTests {
     }
 
     @Test
+    void punctuationFullWidthAndLookAlikeSpellingsAreOneSupplier() {
+        long product = productWithStock(0);
+        Long warehouse = staff(Role.WAREHOUSE);
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+
+        assertThat(as(warehouse, Role.WAREHOUSE, () -> purchase("Acme Ltd " + tag, product, 1, "1000.00")).status().name()).isEqualTo("RECEIVED");
+        assertThat(as(warehouse, Role.WAREHOUSE, () -> purchase("Acme Ltd. " + tag, product, 1, "1000.00")).status().name()).isEqualTo("RECEIVED");
+        // Full-width A and a Cyrillic "с" and "е"
+        assertThat(as(warehouse, Role.WAREHOUSE, () -> purchase("Ａсmе Ltd " + tag, product, 1, "1000.00")).status().name())
+                .isEqualTo("PENDING_APPROVAL");
+    }
+
+    @Test
+    void greekNamesDifferingOnlyInCaseAreOneSupplier() {
+        long product = productWithStock(0);
+        Long warehouse = staff(Role.WAREHOUSE);
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+
+        assertThat(as(warehouse, Role.WAREHOUSE, () -> purchase(tag + " ΟΣ", product, 1, "2000.00")).status().name()).isEqualTo("RECEIVED");
+        assertThat(as(warehouse, Role.WAREHOUSE, () -> purchase(tag + " οσ", product, 1, "2000.00")).status().name())
+                .isEqualTo("PENDING_APPROVAL");
+    }
+
+    @Test
     void purchasesFromDifferentSuppliersAreNotAddedUp() {
         long product = productWithStock(0);
         Long warehouse = staff(Role.WAREHOUSE);
@@ -261,7 +285,7 @@ class CumulativeApprovalTests {
 
     @Test
     void supplierNamesAreGroupedWithoutCaseOrWhitespace() {
-        assertThat(ApprovalWindow.supplierKey(" Nordic Home  &\tTech ")).isEqualTo("nordichome&tech");
+        assertThat(ApprovalWindow.supplierKey(" Nordic Home  &	Tech ")).isEqualTo(ApprovalWindow.supplierKey("nordic home tech"));
         assertThat(ApprovalWindow.supplierKey("İSTANBUL")).isEqualTo(ApprovalWindow.supplierKey("İSTANBUL".toUpperCase(java.util.Locale.ROOT)));
     }
 

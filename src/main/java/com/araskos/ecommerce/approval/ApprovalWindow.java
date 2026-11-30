@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -50,8 +51,33 @@ public class ApprovalWindow {
         }
     }
 
-    /** A supplier name as it is grouped: whitespace removed and lower case, the same in every server language. */
+    // Latin look-alikes from Cyrillic and Greek, both cases, so "Асmе" (Cyrillic) is the same supplier as "Acme"
+    private static final String LOOKALIKE_FROM = "аеорсухіјѕһԁԛԝӏɡıАВЕКМНОРСТХУІЈЅαοριεκντυχΑΒΕΗΙΚΜΝΟΡΤΧΥΖ";
+    private static final String LOOKALIKE_TO = "aeopcyxijshdqwlgiABEKMHOPCTXYIJSaopiekvtuxABEHIKMNOPTXYZ";
+
+    /**
+     * A supplier name as it is grouped, the same in every server language: compatibility forms unified (NFKC,
+     * so full-width "Ａcme" is "Acme"), look-alike letters replaced by their Latin twins, lower case with the
+     * Greek final sigma folded to σ, and everything but letters and digits removed (spaces, punctuation and
+     * combining marks), so "Acme Ltd", "ACME  ltd." and "ΟΣ"/"οσ" each group together.
+     */
     public static String supplierKey(String supplierName) {
-        return supplierName.replaceAll("(?U)\\s+", "").toLowerCase(Locale.ROOT);
+        String compatible = Normalizer.normalize(supplierName, Normalizer.Form.NFKC);
+        String lower = lookalikes(compatible).toLowerCase(Locale.ROOT);
+        StringBuilder key = new StringBuilder(lower.length());
+        lookalikes(lower).codePoints()
+                .map(c -> c == 'ς' ? 'σ' : c)
+                .filter(Character::isLetterOrDigit)
+                .forEach(key::appendCodePoint);
+        return key.toString();
+    }
+
+    private static String lookalikes(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        text.codePoints().forEach(c -> {
+            int at = c < Character.MIN_SUPPLEMENTARY_CODE_POINT ? LOOKALIKE_FROM.indexOf(c) : -1;
+            out.appendCodePoint(at >= 0 ? LOOKALIKE_TO.charAt(at) : c);
+        });
+        return out.toString();
     }
 }

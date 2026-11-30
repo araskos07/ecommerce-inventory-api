@@ -125,7 +125,7 @@ const checks = {
     const md = helper('mdToHtml');
     // Everything the model writes is escaped: no tags, attributes or entities survive
     const evil = md('<script>alert(1)</script> <img src=x onerror=alert(1)> "quoted" & \'single\'');
-    assert.doesNotMatch(evil, /<script|<img|onerror=alert\(1\)>/);
+    assert.doesNotMatch(evil, /<script|<img|onerror=alert\(1\)>/i);
     assert.match(evil, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(evil, /&quot;quoted&quot; &amp; &#39;single&#39;/);
     // Formatting inside names stays text

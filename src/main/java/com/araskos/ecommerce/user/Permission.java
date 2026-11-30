@@ -11,5 +11,7 @@ public enum Permission {
     PURCHASES_VIEW, PURCHASES_CREATE,
     REPORTS_VIEW,
     APPROVALS_DECIDE,
-    STAFF_MANAGE, AUDIT_VIEW, SETTINGS_MANAGE
+    STAFF_MANAGE, AUDIT_VIEW, SETTINGS_MANAGE,
+    // Asking the in-app assistant; its tools still check the permission of the data they read
+    ASSISTANT_USE
 }

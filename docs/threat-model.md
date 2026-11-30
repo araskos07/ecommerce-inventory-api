@@ -143,10 +143,15 @@ service, E elevation of privilege), the controls in place and what remains.
 2. **Proxy range verification on the host.** The trusted proxy list defaults to all private networks.
    The platform's real proxy range must be verified on a staging service and `INTERNAL_PROXIES` narrowed to
    it, following [ADR 0006](adr/0006-client-address-and-proxy-trust.md).
-3. **Assistant provider data flow (planned).** An assistant feature that sends data to an external model
-   provider is being designed. Before it ships it needs its own decision record and an extension of this
-   model: which data leaves the system, under which role's permissions, how prompts built from stored
-   text are kept from steering actions, and retention at the provider.
+3. **Assistant provider data flow.** The optional assistant ([ADR 0007](adr/0007-provider-agnostic-assistant.md))
+   exists only when a model provider is configured and never with `DEMO_MODE=true`. It sends the question,
+   recent panel messages and the results of eight read-only lookups to that provider; each lookup is checked
+   against the asking person's permissions captured with the question and fails closed without them.
+   Results are wrapped as untrusted data, cut in size, and carry no customer email, phone or address
+   (contact details typed into free text are replaced); no tool can write, so stored text cannot steer an
+   action. Keys stay in the environment; the server keeps token counts and one audit entry per question,
+   no text. Remaining: retention at a hosted provider follows that provider's terms, so check them (or use
+   Ollama or a server on your own network) before enabling it.
 4. **Token storage in the browser.** Tokens live in `localStorage` for eight hours. Planned hardening: a
    short-lived access token in memory with a rotating HttpOnly refresh cookie bound to the session row,
    and a second factor for owners.

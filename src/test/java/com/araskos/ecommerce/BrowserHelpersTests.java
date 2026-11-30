@@ -28,6 +28,11 @@ class BrowserHelpersTests {
     }
 
     @Test
+    void shortcutLabelsUseCtrlOutsideApplePlatforms() throws Exception {
+        runCheck("shortcut-modifier");
+    }
+
+    @Test
     void csvExportNeutralisesCellsThatSpreadsheetsWouldRunAsFormulas() throws Exception {
         runCheck("csv-cells");
     }

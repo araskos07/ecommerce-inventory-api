@@ -39,6 +39,7 @@ Diğer ekran görüntüleri: [satış](#satış), [envanter](#envanter), [onayla
 **Roller ve onay zinciri**
 - Üç kademe: **Sahip** › **Müdür** › **Personel** (Depo veya Satış). Her rol, `STOCK_ADJUST` veya `APPROVALS_DECIDE` gibi yetkilerden oluşan bir kümedir; uç noktalar yetkileri `@PreAuthorize` ile denetler, arayüz de yalnızca giriş yapan kişinin kullanabileceği şeyleri gösterir
 - Belirli bir tutarın üzerindeki satın almalar, belirli bir adedin üzerindeki stok düzeltmeleri ve personelin yaptığı sipariş iptalleri hemen gerçekleşmez, **onay talebine** dönüşür
+- Limitler **24 saatlik toplamlara** da uygulanır: bir personelin son 24 saatte aynı üründe yaptığı düzeltmeler ve aynı tedarikçiden (büyük/küçük harf, boşluk, noktalama ve benzer görünen harfler yok sayılır) yaptığı alımlar, bekleyen talepler dahil yeni işleme eklenir; böylece büyük bir düzeltme ya da teslimat küçük parçalara bölünerek onaydan kaçırılamaz. Talep özeti, onayı toplamın tetiklediğini belirtir; sahip bu kuralı kapatabilir ([ADR 0009](docs/adr/0009-cumulative-approval-thresholds.md))
 - Bir müdür ya da sahip, talebi bir notla onaylar veya reddeder. Onay, işlemi aynı transaction içinde gerçekleştirir (mallar stoğa girer, düzeltme uygulanır, sipariş iptal edilip stoğu geri alınır); ret hiçbir şeyi değiştirmez
 - **Dört göz ilkesi**: kimse kendi talebine karar veremez ve bir talep yalnızca bir kez karara bağlanabilir. Aynı anda tıklayan iki müdür, iyimser kilitleme (`@Version`) ile yakalanır; ikincisi anlaşılır bir 409 yanıtı alır
 - Bekleyen bir iptal talebi olan sipariş, bir müdür karar verene kadar gönderilemez
@@ -142,6 +143,8 @@ Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alın
 | Teslimat | Docker çok aşamalı derleme, Docker Compose, GitHub Actions CI |
 
 ## Mimari
+
+Dağıtım, izleme, yedekleme ve kurtarma: [İşletim kılavuzu](docs/runbook.md).
 
 ```
 Browser (back office single page app)
@@ -247,6 +250,18 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `SESSION_COOKIE_SECURE` | `true` | Yenileme çerezini yalnızca HTTPS üzerinden gönderir; yalnızca `localhost` dışındaki bir adreste düz HTTP testleri için kapatın |
 | `API_DOCS_ENABLED` | `DEMO_MODE` ile aynı | Swagger UI ve `/v3/api-docs` yayımlanır; üretimde ayarlanmadıkça kapalıdır |
 | `UPLOAD_DIR` | `uploads` | Ürün fotoğraflarının saklandığı yer |
+| `MANAGEMENT_PORT` | `-1` (kapalı) | Sağlık, info ve Prometheus için ayrı dahili port; `PORT` ile aynı olamaz |
+| `BACKUP_CRON` | `0 17 3 * * *` | UTC yedekleme zamanlaması (her gün 03:17) |
+| `BACKUP_RETENTION_DAYS` | `30` | Başarılı yüklemeden sonra eski yedekleri silme süresi (gün) |
+| `BACKUP_PG_DUMP_PATH` | `/usr/bin/pg_dump` | pg_dump programının mutlak yolu |
+| `BACKUP_S3_BUCKET` / `BACKUP_S3_ENDPOINT` | boş | Yedek kovası ve isteğe bağlı S3 uyumlu uç nokta; yapılandırılmamış yedekleme atlanır |
+| `BACKUP_S3_REGION` | `us-east-1` | Yedek depolama imzalama bölgesi |
+| `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` | boş | Yedek depolama kimlik bilgileri |
+| `BACKUP_S3_PATH_STYLE` | `true` | S3 yol biçimli adresleme (MinIO/R2 uyumlu) |
+| `UPLOAD_S3_BUCKET` / `UPLOAD_S3_ENDPOINT` | boş | Özel fotoğraf kovası ve isteğe bağlı uç nokta; boş kova yerel depolamayı korur |
+| `UPLOAD_S3_REGION` | `us-east-1` | Fotoğraf imzalama bölgesi |
+| `UPLOAD_S3_ACCESS_KEY` / `UPLOAD_S3_SECRET_KEY` | boş | Ayrı fotoğraf depolama kimlik bilgileri |
+| `UPLOAD_S3_PATH_STYLE` | `true` | Fotoğraf depolamada yol biçimli adresleme |
 | `DEMO_DATA` | `true` | Boş bir veritabanında demo geçmişini ve demo ekibini yükler |
 | `DEMO_MODE` | `false` | Herkese açık demo: dört demo hesabına yeni şifre, yeni rol ya da doğrulama uygulaması verilemez, hesaplar devre dışı bırakılamaz ve iki adımlı giriş olmadan giriş yaparlar (her ziyaretçi bu hesapları paylaştığı için ilk ziyaretçi diğerlerini dışarıda bırakabilirdi); eksik anahtarların yerine rastgele anahtarlar kullanılır; API açıklaması yayımlanır |
 | `RATE_LIMIT_PER_MINUTE` | `300` | IP adresi başına dakikada izin verilen API çağrısı sayısı |

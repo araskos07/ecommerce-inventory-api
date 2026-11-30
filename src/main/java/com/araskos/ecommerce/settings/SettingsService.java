@@ -25,6 +25,7 @@ public class SettingsService {
     private static final String PURCHASE = "approval.purchase.threshold";
     private static final String ADJUSTMENT = "approval.stock-adjustment.threshold";
     private static final String CANCEL = "approval.order-cancel.required";
+    private static final String CUMULATIVE = "approval.cumulative.enabled";
 
     private final AppSettingRepository repository;
     private final AuditService auditService;
@@ -35,12 +36,15 @@ public class SettingsService {
         return new ApprovalRules(
                 read(PURCHASE, BigDecimal::new, d.purchaseThreshold()),
                 read(ADJUSTMENT, Integer::parseInt, d.stockAdjustmentThreshold()),
-                read(CANCEL, value -> {
-                    if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
-                        throw new IllegalArgumentException("Invalid boolean setting");
-                    }
-                    return Boolean.parseBoolean(value);
-                }, d.orderCancelNeedsApproval()));
+                read(CANCEL, SettingsService::parseBoolean, d.orderCancelNeedsApproval()),
+                read(CUMULATIVE, SettingsService::parseBoolean, d.cumulativeThresholds()));
+    }
+
+    private static boolean parseBoolean(String value) {
+        if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+            throw new IllegalArgumentException("Invalid boolean setting");
+        }
+        return Boolean.parseBoolean(value);
     }
 
     private <T> T read(String key, Function<String, T> parser, T fallback) {
@@ -60,6 +64,10 @@ public class SettingsService {
         save(PURCHASE, request.purchaseThreshold().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
         save(ADJUSTMENT, String.valueOf(request.stockAdjustmentThreshold()));
         save(CANCEL, String.valueOf(request.orderCancelNeedsApproval()));
+        // Left out by older clients: the setting stays as it is
+        if (request.cumulativeThresholds() != null) {
+            save(CUMULATIVE, String.valueOf(request.cumulativeThresholds()));
+        }
         ApprovalRules after = approvalRules();
         auditService.record("settings.update", "Settings", null,
                 "Approval rules changed from %s to %s".formatted(describe(before), describe(after)));
@@ -80,13 +88,20 @@ public class SettingsService {
     }
 
     private static String describe(ApprovalRules r) {
-        return "[purchases > €%s, adjustments > %d units, cancellations %s]".formatted(
-                r.purchaseThreshold(), r.stockAdjustmentThreshold(), r.orderCancelNeedsApproval() ? "need approval" : "free");
+        return "[purchases > €%s, adjustments > %d units, cancellations %s, 24-hour totals %s]".formatted(
+                r.purchaseThreshold(), r.stockAdjustmentThreshold(), r.orderCancelNeedsApproval() ? "need approval" : "free",
+                r.cumulativeThresholds() ? "on" : "off");
     }
 
     public record RulesRequest(
             @NotNull @DecimalMin(value = "0.00", message = "Threshold cannot be negative") BigDecimal purchaseThreshold,
             @NotNull @Min(value = 0, message = "Threshold cannot be negative") @Max(10000) Integer stockAdjustmentThreshold,
-            @NotNull Boolean orderCancelNeedsApproval) {
+            @NotNull Boolean orderCancelNeedsApproval,
+            Boolean cumulativeThresholds) {
+
+        /** The request of a client that does not know about the 24-hour totals. */
+        public RulesRequest(BigDecimal purchaseThreshold, Integer stockAdjustmentThreshold, Boolean orderCancelNeedsApproval) {
+            this(purchaseThreshold, stockAdjustmentThreshold, orderCancelNeedsApproval, null);
+        }
     }
 }

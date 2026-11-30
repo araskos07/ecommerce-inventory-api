@@ -1,5 +1,6 @@
 -- Tables that no entity maps, so Hibernate does not create them for the in-memory test database.
--- In every real database Flyway creates them (V8__persistent_throttling.sql, V9__assistant_usage.sql, V11__assistant_reservations.sql).
+-- In every real database Flyway creates them (V8__persistent_throttling.sql, V9__assistant_usage.sql, V11__assistant_reservations.sql,
+-- V12__cumulative_approval_totals.sql).
 create table if not exists auth_throttle (
     throttle_key varchar(300) primary key,
     hits         integer      not null,
@@ -34,4 +35,7 @@ create table if not exists assistant_reservation (
     tokens     bigint       not null,
     created_at timestamp(6) not null,
     expires_at timestamp(6) not null
+);
+create table if not exists approval_window_locks (
+    lock_key varchar(200) primary key
 );

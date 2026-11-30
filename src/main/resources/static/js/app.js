@@ -1311,7 +1311,7 @@
     view.innerHTML = pageHead(decider ? t('Approvals') : t('My requests'),
       decider ? t('Approving carries the action out immediately. Nobody can decide their own request.') : t('Actions over the limits wait here until a manager decides.')) + `
       <div class="toolbar"><div class="seg" role="group" aria-label="${t('Filter')}">${[['PENDING', 'Waiting'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['', 'All']].map(([v, l]) => `<button data-tab="${v}" class="${v === approvalState.tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
-        <span class="grow"></span><span class="small muted">${t('Limits: purchases over {a}, corrections over {n} units', { a: money(r.purchaseThreshold), n: r.stockAdjustmentThreshold })}${r.orderCancelNeedsApproval ? t(', all staff cancellations') : ''}${can('SETTINGS_MANAGE') ? ` &nbsp;<a href="#/rules">${t('Change')}</a>` : ''}</span></div>
+        <span class="grow"></span><span class="small muted">${t('Limits: purchases over {a}, corrections over {n} units', { a: money(r.purchaseThreshold), n: r.stockAdjustmentThreshold })}${r.orderCancelNeedsApproval ? t(', all staff cancellations') : ''}${r.cumulativeThresholds ? t(', counted over 24 hours') : ''}${can('SETTINGS_MANAGE') ? ` &nbsp;<a href="#/rules">${t('Change')}</a>` : ''}</span></div>
       <div id="list">${loading()}</div>`;
     $$('[data-tab]', view).forEach((b) => b.onclick = () => { approvalState.tab = b.dataset.tab; renderApprovals(); });
     const items = await get('/api/approvals' + (approvalState.tab ? `?status=${approvalState.tab}` : ''));
@@ -2142,6 +2142,7 @@
               <tr><td>${t('Purchases above')}</td><td class="num strong">${money(o.rules.purchaseThreshold)}</td></tr>
               <tr><td>${t('Stock corrections above')}</td><td class="num strong">${plural(o.rules.stockAdjustmentThreshold, 'unit')}</td></tr>
               <tr><td>${t('Cancellations by staff')}</td><td class="num strong">${o.rules.orderCancelNeedsApproval ? t('Need approval') : t('Allowed')}</td></tr>
+              <tr><td>${t('24-hour totals')}</td><td class="num strong">${o.rules.cumulativeThresholds ? t('On') : t('Off')}</td></tr>
             </tbody></table></div></section>
           <section class="panel"><div class="panel-head"><h2>${t('Last sign-in')}</h2><a href="#/team">${t('Team')}</a></div>
             <div class="grid-wrap flush"><table><tbody>${o.staff.map((s) => `<tr><td><div class="person">${avatar(s.name)}<span class="cell-title">${esc(s.name)}</span></div></td><td>${roleChip(s.role, s.roleLabel)}</td><td class="num muted">${ago(s.lastLoginAt)}</td></tr>`).join('')}</tbody></table></div></section>
@@ -2264,13 +2265,18 @@
           <div data-field="stockAdjustmentThreshold"><div class="affix"><input name="stockAdjustmentThreshold" type="number" min="0" step="1" value="${r.stockAdjustmentThreshold}" aria-label="${t('Unit limit')}"><span class="post">${esc(I18N.n(2, 'unit').replace(/^\S+\s*/, '') || t('pcs'))}</span></div></div></div>
         <div class="rule"><div><h3>${t('Order cancellations')}</h3><p>${t('When on, staff can only request a cancellation; the order stays pending, with its stock reserved, until a manager decides.')}</p></div>
           <label class="switch"><input type="checkbox" name="orderCancelNeedsApproval" ${r.orderCancelNeedsApproval ? 'checked' : ''}><i></i><span data-switch-label>${r.orderCancelNeedsApproval ? t('Need approval') : t('Allowed')}</span></label></div>
+        <div class="rule"><div><h3>${t('24-hour totals')}</h3><p>${t('When on, the limits also apply to what one staff member did in the last 24 hours: corrections of the same product and purchases from the same supplier are added up, waiting requests included.')}</p></div>
+          <label class="switch"><input type="checkbox" name="cumulativeThresholds" ${r.cumulativeThresholds ? 'checked' : ''}><i></i><span data-switch-label>${r.cumulativeThresholds ? t('On') : t('Off')}</span></label></div>
         <div class="drawer-foot" style="border-top:1px solid var(--line)"><span class="small muted">${t('Changes are recorded in the audit log with old and new values.')}</span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Save rules')}</button></div>
       </form>`;
     const form = $('#rules-form');
     const toggle = form.querySelector('[name=orderCancelNeedsApproval]');
-    toggle.addEventListener('change', () => { form.querySelector('[data-switch-label]').textContent = toggle.checked ? t('Need approval') : t('Allowed'); });
+    const cumulative = form.querySelector('[name=cumulativeThresholds]');
+    const label = (input, on, off) => input.addEventListener('change', () => { input.closest('.switch').querySelector('[data-switch-label]').textContent = input.checked ? t(on) : t(off); });
+    label(toggle, 'Need approval', 'Allowed');
+    label(cumulative, 'On', 'Off');
     onSubmit(form, async (v) => {
-      session.rules = await api('PUT', '/api/settings/approval-rules', { purchaseThreshold: numOrNull(v.purchaseThreshold), stockAdjustmentThreshold: numOrNull(v.stockAdjustmentThreshold), orderCancelNeedsApproval: toggle.checked });
+      session.rules = await api('PUT', '/api/settings/approval-rules', { purchaseThreshold: numOrNull(v.purchaseThreshold), stockAdjustmentThreshold: numOrNull(v.stockAdjustmentThreshold), orderCancelNeedsApproval: toggle.checked, cumulativeThresholds: cumulative.checked });
       toast('Approval rules saved');
     });
   }

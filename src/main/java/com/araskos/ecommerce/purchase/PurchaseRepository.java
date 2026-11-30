@@ -52,4 +52,23 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
 
     @Query("select p from Purchase p left join fetch p.items i left join fetch i.product where p.id = :id and p.deletedAt is null")
     Optional<Purchase> findActiveWithItems(@Param("id") Long id);
+
+    /** Total of the purchases one person booked from one supplier since a moment, received or waiting. */
+    @Query("""
+            select coalesce(sum(p.totalAmount), 0) from Purchase p
+            where p.createdById = :userId and p.supplierKey = :supplierKey and p.createdAt >= :since
+              and p.deletedAt is null and p.status <> com.araskos.ecommerce.purchase.PurchaseStatus.REJECTED
+            """)
+    java.math.BigDecimal totalSince(@Param("userId") Long userId, @Param("supplierKey") String supplierKey,
+                                    @Param("since") java.time.LocalDateTime since);
+
+    /** Rows of [product id, units] of the same purchases as {@link #totalSince}. */
+    @Query("""
+            select i.product.id, sum(i.quantity) from PurchaseItem i join i.purchase p
+            where p.createdById = :userId and p.supplierKey = :supplierKey and p.createdAt >= :since
+              and p.deletedAt is null and p.status <> com.araskos.ecommerce.purchase.PurchaseStatus.REJECTED
+            group by i.product.id
+            """)
+    List<Object[]> unitsSince(@Param("userId") Long userId, @Param("supplierKey") String supplierKey,
+                              @Param("since") java.time.LocalDateTime since);
 }

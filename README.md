@@ -39,6 +39,7 @@ On the first start the app simulates **five months of shop history** through its
 **Roles and the approval chain**
 - Three tiers: **Owner** › **Manager** › **Staff** (Warehouse or Sales). Each role is a set of permissions such as `STOCK_ADJUST` or `APPROVALS_DECIDE`; endpoints check permissions with `@PreAuthorize`, and the UI only shows what the signed-in person can use
 - Purchases above a money limit, stock corrections above a unit limit and order cancellations by staff become **approval requests** instead of happening at once
+- The limits also apply to **24-hour totals**: a staff member's corrections of one product and purchases from one supplier (case, spaces, punctuation and look-alike letters ignored) in the last 24 hours, waiting requests included, are added to the new action, so a large correction or delivery cannot be split into small ones. The request summary says when the total triggered it; the owner can switch this off ([ADR 0009](docs/adr/0009-cumulative-approval-thresholds.md))
 - A manager or the owner approves or rejects with a note. Approving carries out the action in the same transaction (the goods enter stock, the correction is applied, the order is cancelled and its stock returned); rejecting changes nothing
 - **Four-eyes rule**: nobody can decide their own request, and a request can only be decided once. Two managers clicking at the same moment are caught by optimistic locking (`@Version`); the second gets a clear 409
 - An order with a pending cancellation request cannot be shipped until a manager decides
@@ -142,6 +143,8 @@ All screenshots come from a fresh installation with the demo data. Each one link
 | Delivery | Docker multi-stage build, Docker Compose, GitHub Actions CI |
 
 ## Architecture
+
+Deployment, monitoring, backups and recovery: [Operations runbook](docs/runbook.md).
 
 ```
 Browser (back office single page app)
@@ -247,6 +250,18 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `SESSION_COOKIE_SECURE` | `true` | Send the refresh cookie over HTTPS only; switch off only for plain-HTTP testing on a host other than `localhost` |
 | `API_DOCS_ENABLED` | same as `DEMO_MODE` | Publish Swagger UI and `/v3/api-docs`; off in production unless set |
 | `UPLOAD_DIR` | `uploads` | Where product photos are stored |
+| `MANAGEMENT_PORT` | `-1` (closed) | Separate internal port for health, info and Prometheus; must differ from `PORT` |
+| `BACKUP_CRON` | `0 17 3 * * *` | Backup cron in UTC (daily 03:17) |
+| `BACKUP_RETENTION_DAYS` | `30` | Delete older backup dumps after successful upload |
+| `BACKUP_PG_DUMP_PATH` | `/usr/bin/pg_dump` | Absolute path of the pg_dump executable |
+| `BACKUP_S3_BUCKET` / `BACKUP_S3_ENDPOINT` | empty | Backup bucket and optional S3-compatible endpoint; unconfigured backups are skipped |
+| `BACKUP_S3_REGION` | `us-east-1` | Backup signing region |
+| `BACKUP_S3_ACCESS_KEY` / `BACKUP_S3_SECRET_KEY` | empty | Backup storage credentials |
+| `BACKUP_S3_PATH_STYLE` | `true` | Path-style S3 addressing (MinIO/R2 compatible) |
+| `UPLOAD_S3_BUCKET` / `UPLOAD_S3_ENDPOINT` | empty | Private image bucket and optional endpoint; empty bucket keeps local storage |
+| `UPLOAD_S3_REGION` | `us-east-1` | Image signing region |
+| `UPLOAD_S3_ACCESS_KEY` / `UPLOAD_S3_SECRET_KEY` | empty | Separate image storage credentials |
+| `UPLOAD_S3_PATH_STYLE` | `true` | Path-style addressing for image storage |
 | `DEMO_DATA` | `true` | Load demo history and the demo team on an empty database |
 | `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role, an authenticator or be deactivated, and sign in without two-step sign-in (every visitor shares them, so the first one could otherwise lock out the rest); missing keys are replaced by random ones; the API description is published |
 | `RATE_LIMIT_PER_MINUTE` | `300` | API calls allowed per IP address and minute |

@@ -83,13 +83,14 @@ class HardeningTests {
 
     @Test
     void purchaseApprovalRetainsQuantityAndMoneyBoundariesAndManagerExemption() throws Exception {
+        // Each purchase goes to its own supplier, so only the single-action limits apply here (ADR 0009)
         long product = product();
-        call(warehouse, post("/api/purchases", purchase(product, 15, "0", "Supply")))
+        call(warehouse, post("/api/purchases", purchase(product, 15, "0", "Supply A")))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("RECEIVED"));
         assertStock(product, 15);
-        call(warehouse, post("/api/purchases", purchase(product, 1, "2500", "Supply")))
+        call(warehouse, post("/api/purchases", purchase(product, 1, "2500", "Supply B")))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("RECEIVED"));
-        call(warehouse, post("/api/purchases", purchase(product, 1, "2500.01", "Supply")))
+        call(warehouse, post("/api/purchases", purchase(product, 1, "2500.01", "Supply C")))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING_APPROVAL"));
         assertStock(product, 16);
         call(manager, post("/api/purchases", purchase(product, 16, "3000", "Supply")))
@@ -97,7 +98,7 @@ class HardeningTests {
         assertStock(product, 32);
         long other = product();
         call(warehouse, post("/api/purchases", """
-                {"supplierName":"Supply","items":[{"productId":%d,"quantity":1,"unitCost":0},
+                {"supplierName":"Supply D","items":[{"productId":%d,"quantity":1,"unitCost":0},
                 {"productId":%d,"quantity":16,"unitCost":0}]}
                 """.formatted(product, other)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING_APPROVAL"));

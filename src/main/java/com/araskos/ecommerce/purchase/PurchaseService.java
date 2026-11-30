@@ -22,6 +22,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,7 @@ public class PurchaseService {
     private final SettingsService settingsService;
     private final ApprovalService approvalService;
     private final AuditService auditService;
+    private final com.araskos.ecommerce.approval.ApprovalWindow approvalWindow;
 
     public static final Map<String, String> SORTABLE = Map.of(
             "date", "purchaseDate", "total", "totalAmount", "supplier", "supplierName", "status", "status");
@@ -123,23 +125,49 @@ public class PurchaseService {
     /**
      * Saves the purchase and increases stock for every line.
      * Everything runs in one transaction: if one line fails, nothing is saved.
+     * <p>
+     * Staff without approval rights need approval above the money limit or above the unit limit for one
+     * product. With the 24-hour totals on, their purchases from the same supplier in the last 24 hours
+     * (received or still waiting) are added to this one first, so a large delivery cannot be split into
+     * several invoices (ADR 0009).
      */
     @Transactional
     public PurchaseResponse create(PurchaseRequest request) {
         Purchase purchase = new Purchase();
         purchase.setSupplierName(request.supplierName().trim());
+        purchase.setSupplierKey(com.araskos.ecommerce.approval.ApprovalWindow.supplierKey(purchase.getSupplierName()));
+        purchase.setCreatedById(Actor.id());
         purchase.setInvoiceNumber(request.invoiceNumber());
         purchase.setPurchaseDate(request.purchaseDate() != null ? request.purchaseDate() : LocalDate.now());
         purchase.setNote(request.note());
 
+        ApprovalRules rules = settingsService.approvalRules();
+        boolean limited = !Actor.can(Permission.APPROVALS_DECIDE);
+        boolean cumulative = limited && rules.cumulativeThresholds() && purchase.getCreatedById() != null;
+        if (cumulative) {
+            // Before anything is read: a parallel purchase by the same person from this supplier waits here
+            approvalWindow.lock("purchase", purchase.getCreatedById(), purchase.getSupplierKey());
+        }
         for (PurchaseRequest.Item line : request.items()) {
             Product product = productService.findActive(line.productId());
             purchase.addItem(new PurchaseItem(product, line.quantity(), line.unitCost()));
         }
-        ApprovalRules rules = settingsService.approvalRules();
-        boolean needsApproval = !Actor.can(Permission.APPROVALS_DECIDE)
-                && (purchase.getTotalAmount().compareTo(rules.purchaseThreshold()) > 0
-                || largestQuantityPerProduct(purchase) > rules.stockAdjustmentThreshold());
+        boolean needsApproval = limited && overLimits(purchase.getTotalAmount(), unitsPerProduct(purchase), rules);
+        String totals = null;
+        if (cumulative && !needsApproval) {
+            var since = approvalWindow.start();
+            BigDecimal amount = purchase.getTotalAmount()
+                    .add(purchaseRepository.totalSince(purchase.getCreatedById(), purchase.getSupplierKey(), since));
+            Map<Long, Long> units = new java.util.HashMap<>(unitsPerProduct(purchase));
+            for (Object[] row : purchaseRepository.unitsSince(purchase.getCreatedById(), purchase.getSupplierKey(), since)) {
+                units.merge((Long) row[0], ((Number) row[1]).longValue(), Long::sum);
+            }
+            needsApproval = overLimits(amount, units, rules);
+            if (needsApproval) {
+                totals = " (24-hour total from this supplier: €%s, %d units of one product)"
+                        .formatted(amount.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString(), largest(units));
+            }
+        }
         purchase.setStatus(needsApproval ? PurchaseStatus.PENDING_APPROVAL : PurchaseStatus.RECEIVED);
         purchaseRepository.save(purchase);
 
@@ -148,13 +176,17 @@ public class PurchaseService {
                     "Purchase from %s for €%s sent for approval".formatted(purchase.getSupplierName(), purchase.getTotalAmount()));
             approvalService.submit(ApprovalType.PURCHASE, purchase.getId(), purchase.getItems().stream().mapToInt(PurchaseItem::getQuantity).sum(),
                     purchase.getTotalAmount(), "Purchase #%d from %s, %d line(s)".formatted(purchase.getId(),
-                            purchase.getSupplierName(), purchase.getItems().size()), request.note());
+                            purchase.getSupplierName(), purchase.getItems().size()) + (totals == null ? "" : totals), request.note());
         } else {
             addToStock(purchase);
             auditService.record("purchase.create", "Purchase", purchase.getId(),
                     "Received goods from %s for €%s".formatted(purchase.getSupplierName(), purchase.getTotalAmount()));
         }
         return PurchaseResponse.from(purchase);
+    }
+
+    private static boolean overLimits(BigDecimal amount, Map<Long, Long> unitsPerProduct, ApprovalRules rules) {
+        return amount.compareTo(rules.purchaseThreshold()) > 0 || largest(unitsPerProduct) > rules.stockAdjustmentThreshold();
     }
 
     /** Called when a manager approves a pending purchase: now the goods go into stock. */
@@ -185,11 +217,14 @@ public class PurchaseService {
     }
 
     // Lines for the same product are added up, so splitting a large quantity into lines cannot avoid approval
-    private static long largestQuantityPerProduct(Purchase purchase) {
+    private static Map<Long, Long> unitsPerProduct(Purchase purchase) {
         return purchase.getItems().stream()
                 .collect(java.util.stream.Collectors.groupingBy(item -> item.getProduct().getId(),
-                        java.util.stream.Collectors.summingLong(PurchaseItem::getQuantity)))
-                .values().stream().mapToLong(Long::longValue).max().orElse(0);
+                        java.util.stream.Collectors.summingLong(PurchaseItem::getQuantity)));
+    }
+
+    private static long largest(Map<Long, Long> unitsPerProduct) {
+        return unitsPerProduct.values().stream().mapToLong(Long::longValue).max().orElse(0);
     }
 
     private void addToStock(Purchase purchase) {

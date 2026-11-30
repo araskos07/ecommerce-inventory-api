@@ -39,4 +39,10 @@ public class ApprovalService {
         notificationService.notifyDeciders("REQUEST_NEW", Actor.name() + " needs your approval", summary, "#/approvals");
         return ApprovalResponse.from(request);
     }
+
+    /** Units of the stock adjustments one person asked for on one product since a moment that still wait. */
+    @Transactional(readOnly = true)
+    public long pendingAdjustedUnits(Long productId, Long userId, java.time.LocalDateTime since) {
+        return repository.pendingAdjustedUnits(productId, userId, since);
+    }
 }

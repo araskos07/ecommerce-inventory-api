@@ -89,6 +89,9 @@ class ConcurrencyRegressionTests {
     private CategoryService categoryService;
 
     @Autowired
+    private com.araskos.ecommerce.purchase.PurchaseService purchaseService;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     @Autowired
@@ -369,6 +372,71 @@ class ConcurrencyRegressionTests {
         return jdbc.queryForObject("select parent_category_id from categories where id = ?", Long.class, categoryId);
     }
 
+
+    @Test
+    void twoSmallAdjustmentsOfOneProductByOnePersonAtOnceCannotBothStayUnderTheLimit() throws Exception {
+        long productId = productWithStock(100);
+        Long warehouseId = userService.create(new CreateUserRequest("Split", "Adjuster", unique("split"), null, "Secret123x", Role.WAREHOUSE)).id();
+        var request = new com.araskos.ecommerce.stock.dto.StockAdjustmentRequest(productId, -10, "Recount");
+        CountDownLatch applied = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<StockService.AdjustmentResult> first = pool.submit(() -> as(warehouseId, Role.WAREHOUSE, () -> tx.execute(status -> {
+            // The first adjustment is applied (10 units, under the limit of 15) but not committed yet
+            var result = stockService.adjust(request);
+            applied.countDown();
+            await(go);
+            return result;
+        })));
+        assertThat(applied.await(30, TimeUnit.SECONDS)).isTrue();
+        Future<StockService.AdjustmentResult> second = pool.submit(() -> as(warehouseId, Role.WAREHOUSE, () -> stockService.adjust(request)));
+        settle(second);
+        go.countDown();
+
+        assertThat(first.get(60, TimeUnit.SECONDS).movement()).isNotNull();
+        var late = second.get(60, TimeUnit.SECONDS);
+        assertThat(late.movement()).isNull();
+        assertThat(late.approval().summary()).endsWith("(24-hour total: 20 units)");
+        assertThat(stockOf(productId)).isEqualTo(90);
+    }
+
+    @Test
+    void twoSmallPurchasesFromOneSupplierByOnePersonAtOnceCannotBothStayUnderTheLimit() throws Exception {
+        long a = productWithStock(0);
+        long b = productWithStock(0);
+        Long warehouseId = userService.create(new CreateUserRequest("Split", "Buyer", unique("buyer"), null, "Secret123x", Role.WAREHOUSE)).id();
+        String supplier = "Parallel Supplies " + UUID.randomUUID().toString().substring(0, 6);
+        CountDownLatch booked = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<String> first = pool.submit(() -> as(warehouseId, Role.WAREHOUSE, () -> tx.execute(status -> {
+            // €1500 from the supplier, under the limit of €2500, booked but not committed yet
+            String result = purchase(supplier, a).status().name();
+            booked.countDown();
+            await(go);
+            return result;
+        })));
+        assertThat(booked.await(30, TimeUnit.SECONDS)).isTrue();
+        Future<String> second = pool.submit(() -> as(warehouseId, Role.WAREHOUSE, () -> purchase(supplier, b).status().name()));
+        settle(second);
+        go.countDown();
+
+        assertThat(first.get(60, TimeUnit.SECONDS)).isEqualTo("RECEIVED");
+        assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo("PENDING_APPROVAL");
+        assertThat(stockOf(b)).isZero();
+    }
+
+    private com.araskos.ecommerce.purchase.dto.PurchaseResponse purchase(String supplier, long productId) {
+        return purchaseService.create(new com.araskos.ecommerce.purchase.dto.PurchaseRequest(supplier, null, null, null,
+                List.of(new com.araskos.ecommerce.purchase.dto.PurchaseRequest.Item(productId, 10, new BigDecimal("150.00")))));
+    }
+
+    private static <T> T as(Long userId, Role role, java.util.function.Supplier<T> work) {
+        signInAs(userId, role);
+        try {
+            return work.get();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
 
     /** Runs the current thread as this staff member, the way a signed-in request would. */
     private static void signInAs(Long userId, Role role) {

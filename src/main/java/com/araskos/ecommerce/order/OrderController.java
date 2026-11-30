@@ -52,7 +52,7 @@ public class OrderController {
     /** Cancels at once for managers; for other staff it may create an approval request instead. */
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAuthority('ORDERS_CANCEL')")
-    public OrderService.CancelResult cancel(@PathVariable Long id, @RequestBody(required = false) CancelRequest request) {
+    public OrderService.CancelResult cancel(@PathVariable Long id, @Valid @RequestBody(required = false) CancelRequest request) {
         return orderService.requestCancel(id, request != null ? request.reason() : null);
     }
 

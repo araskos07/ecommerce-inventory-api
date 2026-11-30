@@ -166,6 +166,30 @@ class HardeningTests {
         }
     }
 
+    @Test
+    void oversizedDecisionNotesAndCancellationReasonsLeaveStateUnchanged() throws Exception {
+        long product = product();
+        long approval = id(call(warehouse, post("/api/stock/adjustments", adjustment(product, 16, "Count")))
+                .andExpect(status().isCreated()), "$.approval.id");
+        for (String action : List.of("approve", "reject")) {
+            call(manager, post("/api/approvals/" + approval + "/" + action, "{\"note\":\"" + "N".repeat(301) + "\"}"))
+                    .andExpect(status().isBadRequest());
+        }
+        assertStock(product, 0);
+        call(manager, post("/api/approvals/" + approval + "/approve", "{\"note\":\"" + "N".repeat(300) + "\"}"))
+                .andExpect(status().isOk());
+        long customer = customer();
+        long order = id(call(sales, post("/api/orders", "{\"customerId\":%d,\"items\":[{\"productId\":%d,\"quantity\":1}]}"
+                .formatted(customer, product))).andExpect(status().isCreated()), "$.id");
+        call(manager, post("/api/orders/" + order + "/cancel", "{\"reason\":\"" + "R".repeat(301) + "\"}"))
+                .andExpect(status().isBadRequest());
+        assertStock(product, 15);
+        call(owner, get("/api/orders/" + order)).andExpect(jsonPath("$.status").value("PENDING"));
+        call(manager, post("/api/orders/" + order + "/cancel", "{\"reason\":\"" + "R".repeat(300) + "\"}"))
+                .andExpect(status().isOk());
+        assertStock(product, 16);
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

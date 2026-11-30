@@ -1,0 +1,302 @@
+<p align="center"><img src="docs/logo.svg" alt="Depotly" width="320"></p>
+
+# Depotly — Stok ve Satış Yönetim Paneli
+
+[English](README.md) · [Türkçe](README.tr.md)
+
+[![CI](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml/badge.svg)](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Flyway-336791)
+![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20PL%20%C2%B7%20TR%20%C2%B7%20DE%20%C2%B7%20ES-blue)
+[![Live demo](https://img.shields.io/badge/Live%20demo-depotly.onrender.com-3fb6bb)](https://depotly.onrender.com)
+
+**Canlı demo: [depotly.onrender.com](https://depotly.onrender.com)** — giriş sayfasında bir rol seçmeniz yeterli, kayıt gerekmez. Ücretsiz planda çalıştığı için bir süre kullanılmadıktan sonraki ilk ziyarette uygulamanın uyanması yaklaşık bir dakika sürebilir.
+
+Küçük bir mağazanın arka ofisini yönetmek için geliştirilmiş, uçtan uca bir Spring Boot uygulaması: katalog, stok, tedarikçi alımları, siparişler, müşteriler ve raporlar. Çalışanlar farklı yetkilere sahip **dört rolde** çalışır, riskli işlemler bir **onay zincirinden** geçer ve veriyi değiştiren her işlem, sahibin ayrı bir **sahip konsolunda** incelediği **denetim kaydına** yazılır.
+
+Arayüz **İngilizce, Lehçe, Türkçe, Almanca ve İspanyolca** dillerinde, açık ve koyu temayla sunulur ve telefonda da çalışır.
+
+![Genel bakış](docs/screenshots/tr/overview.jpg)
+
+Diğer ekran görüntüleri: [satış](#satış), [envanter](#envanter), [onaylar ve sahip konsolu](#onaylar-ve-sahip-konsolu), [diller ve telefon](#telefonda).
+
+## Deneyin
+
+[Canlı demoyu](https://depotly.onrender.com) açın ya da uygulamayı kendiniz başlatın (bkz. [Başlarken](#başlarken)) ve <http://localhost:8080> adresini açın. Giriş sayfası demo ekibini listeler; formu doldurmak için bir role tıklayın. Canlı demoda dört demo hesabı korumalıdır, bu nedenle şifreleri ve rolleri değiştirilemez.
+
+| Rol | E-posta | Şifre | Neler yapabilir |
+|---|---|---|---|
+| Sahip | `admin@ecommerce.local` | `Admin123!` | Her şey, ayrıca sahip konsolu |
+| Müdür | `manager@ecommerce.local` | `Manager123!` | Yönetim panelindeki her şey, onaylara karar verir |
+| Depo | `warehouse@ecommerce.local` | `Warehouse123!` | Stok, satın almalar, sipariş gönderimi |
+| Satış | `sales@ecommerce.local` | `Sales123!` | Siparişler ve müşteriler |
+
+İlk açılışta uygulama, kendi servisleri üzerinden **beş aylık bir mağaza geçmişi** oluşturur: tedarikçi teslimatları, yaklaşık 370 sipariş, fiyat değişiklikleri ve iptaller. Ardından demo ekibi birkaç günlük iş yapar; böylece onay kutusu ve denetim kaydı boş kalmaz.
+
+## Özellikler
+
+**Roller ve onay zinciri**
+- Üç kademe: **Sahip** › **Müdür** › **Personel** (Depo veya Satış). Her rol, `STOCK_ADJUST` veya `APPROVALS_DECIDE` gibi yetkilerden oluşan bir kümedir; uç noktalar yetkileri `@PreAuthorize` ile denetler, arayüz de yalnızca giriş yapan kişinin kullanabileceği şeyleri gösterir
+- Belirli bir tutarın üzerindeki satın almalar, belirli bir adedin üzerindeki stok düzeltmeleri ve personelin yaptığı sipariş iptalleri hemen gerçekleşmez, **onay talebine** dönüşür
+- Bir müdür ya da sahip, talebi bir notla onaylar veya reddeder. Onay, işlemi aynı transaction içinde gerçekleştirir (mallar stoğa girer, düzeltme uygulanır, sipariş iptal edilip stoğu geri alınır); ret hiçbir şeyi değiştirmez
+- **Dört göz ilkesi**: kimse kendi talebine karar veremez ve bir talep yalnızca bir kez karara bağlanabilir. Aynı anda tıklayan iki müdür, iyimser kilitleme (`@Version`) ile yakalanır; ikincisi anlaşılır bir 409 yanıtı alır
+- Bekleyen bir iptal talebi olan sipariş, bir müdür karar verene kadar gönderilemez
+- Sahip, limitleri onay kuralları sayfasında belirler; her değişiklik eski ve yeni değerleriyle denetim kaydına yazılır
+
+**Sahip konsolu**
+- Ekibe, bekleyen kararlara, son etkinliklere ve kimin ne zaman giriş yaptığına genel bakış
+- Ekip ve roller: komuta zinciri, kişi ekleme, rol değiştirme, şifre sıfırlama, hesapları devre dışı bırakma ve bir yetki matrisi. Mağazada her zaman en az bir sahip kalır, kimse kendini düşüremez veya devre dışı bırakamaz
+- Her girişin ve her değişikliğin tutulduğu, alana göre filtrelenebilen ve aranabilen denetim kaydı
+- **Güvenlik sayfası**: şu anda kimin aktif olduğu, IP adresiyle birlikte oturum açık her cihaz, başarısız denemeler dahil tüm giriş geçmişi, şu anda engelli adresler ve herhangi bir oturumu sonlandırma yetkisi
+
+**Yönetim paneli**
+- 30 günlük gelir ve sipariş eğilimleri, 14 günlük satış grafiği, düşük stok uyarıları ve en çok satanlarla genel bakış
+- Durum filtreleri, arama, sıralama ve sayfalama ile siparişler; stoğun otomatik iadesiyle gönderme veya iptal etme
+- Fotoğraf yüklemeli ve tam fiyat geçmişli ürünler; kategori ağacı
+- Yeniden sipariş göstergeleriyle stok seviyeleri, düzeltmeler ve eksiksiz hareket geçmişi
+- Durumlarıyla (teslim alındı, onay bekliyor, reddedildi) tedarikçi alımları
+- Siparişlerin, ürünlerin, müşterilerin, satın almaların, raporların ve denetim kaydının CSV dışa aktarımı
+- Birden fazla adresli müşteriler; liste her müşterinin siparişlerini, toplam harcamasını ve son siparişini gösterir
+- Herhangi bir dönem için raporlar: aylara ve kategorilere göre gelir, satılan adet, en iyi müşteriler; CSV dışa aktarımı
+- Üst çubukta **genel arama** (<kbd>/</kbd> veya <kbd>Ctrl K</kbd>, Mac'te <kbd>⌘K</kbd>): sunucudan siparişler, ürünler ve müşteriler, ayrıca sayfalar ve işlemler; sonuçlar role göre süzülür
+- **Bildirimler**: karar verenler yeni taleplerden, talep edenler kararlardan haberdar olur
+- **Raf haritası**: deponun kuşbakışı görünümü; her kategori için bir koridor, her göz stok seviyesine göre dolu
+- Tek adımda yeniden sipariş: azalan ürünleri seçin (ya da genel bakıştaki "Hepsini sipariş et"e tıklayın), yeniden sipariş seviyesinin üç katına kadar önceden doldurulmuş bir satın alma oluşsun
+- Anlık satır toplamları ve stok aşımı uyarılarıyla aranabilir ürün seçici; toplu "gönderildi olarak işaretle"
+- Müşteri geçmişi (toplam harcama, ortalama sipariş, tüm siparişler), ürün stok ve fiyat geçmişi, yazdırılabilir sevk irsaliyeleri
+- Kaydedilmemiş değişiklikler asla sessizce kaybolmaz; <kbd>Ctrl Enter</kbd> (Mac'te <kbd>⌘ Enter</kbd>) kaydeder, <kbd>?</kbd> tüm klavye kısayollarını listeler
+- Kendi şifrenizi değiştirebileceğiniz ve oturum açık cihazlarınızı görebileceğiniz ("diğer cihazlardan çıkış yap") Hesabım sayfası; açık ve koyu tema
+- **Telefona hazır**: listeler kartlara dönüşür, paneller tam ekran açılır ve uygulama yerel bir uygulama gibi ana ekrana eklenebilir
+- **Beş dil**: İngilizce, Lehçe, Türkçe, Almanca ve İspanyolca. Üst çubuktaki veya giriş sayfasındaki dünya düğmesinden seçilir, tarayıcıda hatırlanır ve varsayılan olarak tarayıcının dilini kullanır. Tarihler, para birimi ve sayılar yerel ayarlara uyar, çoğul biçimler her dilde doğrudur (Lehçede üç tane vardır) ve hatalar ile onay özetleri gibi sunucu mesajları da çevrilir
+
+**Arka planda**
+- **Sunucu tarafı oturumlarla JWT kimlik doğrulama**: token, her istekte kişinin güncel rolüyle birlikte denetlenen bir oturum kimliği taşır. Çıkış yapmak, şifre değiştirmek veya sıfırlamak, hesabın devre dışı bırakılması ya da sahibin bir oturumu sonlandırması, token'ın süresinin dolmasını beklemeden hemen etkili olur
+- **Varsayılan olarak güçlendirilmiş**: güç politikasına sahip BCrypt şifreler, e-posta ve IP adresi başına giriş kilidi, IP başına istek sınırı, Content Security Policy ve diğer güvenlik başlıkları, yanıtlarda stack trace yok. Ayrıntılar [SECURITY.md](SECURITY.md) dosyasında
+- **Takip edilebilir günlük kayıtları**: her istek bir kimlik alır (`X-Request-Id` olarak döner); bu kimlik, kullanıcı kimliğiyle birlikte her günlük satırında yer alır, ayrıca her API çağrısı için bir erişim satırı yazılır; tek bir ortam değişkeniyle log platformları için JSON günlükler
+- Üretime hazır kurulum: sağlık denetimli Docker imajı, ortam değişkenlerinden yapılandırma, tek tıkla Render blueprint'i, gzip ve demo hesaplarını koruyan herkese açık demo modu; Dependabot ve CodeQL bağımlılıkları ve kodu izler
+- **Stok bütünlüğü**: her değişiklik tek bir servisten geçer, bir hareket satırı yazar ve iyimser kilitleme kullanır; böylece aynı anda yapılan iki satış stoktan fazlasını satamaz
+- Siparişler, verildikleri andaki fiyatı korur
+- Her yerde **soft delete**, böylece geçmiş bozulmadan kalır
+- Şema **Flyway** migration'larına aittir (`V1` ilk şema, `V2` roller, onaylar, denetim, ayarlar, `V3` bildirimler, `V4` karar kilitleme ve bildirim türleri, `V5` oturumlar ve giriş geçmişi); Hibernate yalnızca doğrular
+- Alan düzeyinde doğrulama mesajlarıyla tutarlı JSON hataları (RFC 9457 problem details)
+
+## Ekran görüntüleri
+
+Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alınmıştır. Her biri tam boyutlu görsele bağlanır.
+
+### Satış
+
+| | |
+|---|---|
+| ![Filtreleme, sıralama ve toplu gönderimle siparişler](docs/screenshots/tr/orders.jpg)<br>**Filtreleme, sıralama ve toplu gönderimle siparişler** | ![İlerleme durumu ve yazdırılabilir sevk irsaliyesiyle sipariş ayrıntısı](docs/screenshots/tr/order.jpg)<br>**İlerleme durumu ve yazdırılabilir sevk irsaliyesiyle sipariş ayrıntısı** |
+| ![Aranabilir ürün seçiciyle yeni sipariş](docs/screenshots/tr/new-order.jpg)<br>**Aranabilir ürün seçiciyle yeni sipariş** | ![Müşteri geçmişi ve toplam harcama](docs/screenshots/tr/customer-detail.jpg)<br>**Müşteri geçmişi ve toplam harcama** |
+
+### Envanter
+
+| | |
+|---|---|
+| ![Yeniden sipariş göstergeleriyle stok seviyeleri](docs/screenshots/tr/stock.jpg)<br>**Yeniden sipariş göstergeleriyle stok seviyeleri** | ![Deponun raf haritası](docs/screenshots/tr/stock-map.jpg)<br>**Deponun raf haritası** |
+| ![Nedeniyle birlikte her stok hareketi](docs/screenshots/tr/stock-history.jpg)<br>**Nedeniyle birlikte her stok hareketi** | ![Tedarikçi alımları ve durumları](docs/screenshots/tr/purchases.jpg)<br>**Tedarikçi alımları ve durumları** |
+| ![Ürünler (açık tema)](docs/screenshots/tr/products.jpg)<br>**Ürünler (açık tema)** | ![Bir ürünün fiyat geçmişi](docs/screenshots/tr/product-price-history.jpg)<br>**Bir ürünün fiyat geçmişi** |
+| ![Mal kabul: limitin üzerindeki alım onaya gider](docs/screenshots/tr/receive-goods.jpg)<br>**Mal kabul: limitin üzerindeki alım onaya gider** | ![Kategori ağacı](docs/screenshots/tr/categories.jpg)<br>**Kategori ağacı** |
+
+### Onaylar ve sahip konsolu
+
+| | |
+|---|---|
+| ![Dört göz ilkesiyle onay kutusu](docs/screenshots/tr/approvals.jpg)<br>**Dört göz ilkesiyle onay kutusu** | ![Talepler ve kararlar için bildirimler](docs/screenshots/tr/notifications.jpg)<br>**Talepler ve kararlar için bildirimler** |
+| ![Sahip konsoluna genel bakış](docs/screenshots/tr/console.jpg)<br>**Sahip konsoluna genel bakış** | ![Ekip, komuta zinciri ve yetki matrisi](docs/screenshots/tr/team.jpg)<br>**Ekip, komuta zinciri ve yetki matrisi** |
+| ![Sahibin belirlediği onay limitleri](docs/screenshots/tr/approval-rules.jpg)<br>**Sahibin belirlediği onay limitleri** | ![Denetim kaydı](docs/screenshots/tr/audit.jpg)<br>**Denetim kaydı** |
+| ![Güvenlik sayfası: oturum açık cihazlar ve tüm giriş denemeleri](docs/screenshots/tr/security.jpg)<br>**Güvenlik sayfası: oturum açık cihazlar ve tüm giriş denemeleri** | ![Oturum açık cihazlarla Hesabım sayfası](docs/screenshots/tr/my-account.jpg)<br>**Oturum açık cihazlarla Hesabım sayfası** |
+
+### Günlük kullanım kolaylıkları
+
+| | |
+|---|---|
+| ![Siparişler, ürünler, müşteriler ve sayfalarda genel arama](docs/screenshots/tr/search.jpg)<br>**Siparişler, ürünler, müşteriler ve sayfalarda genel arama** | ![Klavye kısayolları](docs/screenshots/tr/shortcuts.jpg)<br>**Klavye kısayolları** |
+| ![Üst çubuktan değiştirilen beş dil (açık tema)](docs/screenshots/tr/languages.jpg)<br>**Üst çubuktan değiştirilen beş dil (açık tema)** | ![Herhangi bir dönem için CSV dışa aktarımlı satış raporu](docs/screenshots/tr/reports-light.jpg)<br>**Herhangi bir dönem için CSV dışa aktarımlı satış raporu** |
+| ![Depo rolünün gördükleri](docs/screenshots/tr/warehouse-view.jpg)<br>**Depo rolünün gördükleri** | ![Demo hesaplarıyla giriş sayfası](docs/screenshots/tr/sign-in.jpg)<br>**Demo hesaplarıyla giriş sayfası** |
+
+### Telefonda
+
+<p>
+  <img src="docs/screenshots/tr/mobile.jpg" alt="Telefonda genel bakış" width="250">
+  <img src="docs/screenshots/tr/mobile-orders.jpg" alt="Telefonda siparişler" width="250">
+  <img src="docs/screenshots/tr/mobile-menu.jpg" alt="Telefonda gezinme menüsü" width="250">
+  <img src="docs/screenshots/tr/mobile-security.jpg" alt="Telefonda güvenlik sayfası" width="250">
+</p>
+
+## Teknoloji yığını
+
+| Katman | Teknoloji |
+|---|---|
+| Dil ve çatı | Java 21, Spring Boot 4 (Web MVC, Data JPA, Validation, Security) |
+| Veritabanı | PostgreSQL, Flyway migration'ları, Hibernate |
+| Güvenlik | Spring Security OAuth2 Resource Server (JWT), metot güvenliği, BCrypt |
+| API belgeleri | springdoc-openapi (Swagger UI) |
+| Ön yüz | Spring Boot tarafından sunulan, bağımlılıksız HTML, CSS ve JavaScript (derleme adımı yok) |
+| Test | JUnit 5, Mockito, AssertJ, H2 üzerinde MockMvc entegrasyon testleri |
+| Teslimat | Docker çok aşamalı derleme, Docker Compose, GitHub Actions CI |
+
+## Mimari
+
+```
+Browser (back office single page app)
+        │  JSON, JWT in the Authorization header
+        ▼
+Spring Security ── POST /api/auth/login is public, everything else needs a token
+        │          role in the token  →  permissions  →  @PreAuthorize per endpoint
+        ▼
+Controllers → Services (rules, transactions, audit) → Repositories → PostgreSQL
+                  │
+                  └─ over a limit? → ApprovalService.submit() → approval_requests
+                                     ApprovalDecisionService.approve() runs the action later
+```
+
+Kod, özelliklere göre düzenlenmiştir:
+
+```
+src/main/java/com/araskos/ecommerce
+├── auth        # sign-in and the current user with their permissions
+├── security    # JWT, access rules, Actor (who is doing this request)
+├── user        # users, roles, permissions, customers API
+├── staff       # team management for the owner
+├── approval    # approval requests and decisions
+├── audit       # audit log
+├── settings    # approval rules (owner settings)
+├── console     # owner console overview
+├── notification # personal notifications
+├── search      # global search
+├── category    # category tree
+├── product     # products, price history, photos, CSV export
+├── stock       # quantities and the movement history
+├── purchase    # supplier purchases (stock in)
+├── order       # orders (stock out, ship, cancel)
+├── address     # delivery addresses
+├── report      # sales reports and CSV
+├── dashboard   # overview figures
+├── file        # image storage
+├── common      # base entity (timestamps, soft delete), paging, errors
+└── config      # OpenAPI, web config, demo data
+```
+
+### Veri modeli
+
+| Tablo | Amaç |
+|---|---|
+| `users`, `addresses` | Personel ve müşteriler (hangisi olduğunu rol belirler), teslimat adresleri |
+| `categories` | `parent_category_id` ile kategori ağacı |
+| `products`, `product_prices` | Katalog ve bir ürünün sahip olduğu her fiyat |
+| `stocks`, `stock_movements` | Ürün başına eldeki miktar ve bu miktardaki her değişiklik |
+| `buying`, `buying_detail` | Durumları ve satırlarıyla tedarikçi alımları |
+| `orders`, `orders_detail` | Müşteri siparişleri ve satırları |
+| `approval_requests` | Bir müdürün kararını bekleyen ya da karara bağlanmış talepler |
+| `audit_logs` | Kimin neyi ne zaman yaptığı (yalnızca ekleme yapılır) |
+| `app_settings` | Onay limitleri gibi sahip ayarları |
+| `notifications` | Personel için kişisel bildirimler |
+
+## Başlarken
+
+### Seçenek 1: Docker (başka bir şey kurmanız gerekmez)
+
+```bash
+docker compose up --build
+```
+
+### Seçenek 2: Yerel Java ve PostgreSQL
+
+Gereksinimler: Java 21 ve PostgreSQL.
+
+1. Bir veritabanı oluşturun: `createdb -U postgres ecommerce`
+2. Veritabanı şifrenizi uygulamaya ya `export DB_PASSWORD=...` ile ya da proje kökünde git tarafından yok sayılan bir `local.properties` dosyasıyla verin:
+   ```properties
+   spring.datasource.password=your-password
+   ```
+3. Çalıştırın: `./mvnw spring-boot:run`
+
+Flyway, ilk çalıştırmada `depotly` şemasını ve tablolarını oluşturur.
+
+### Seçenek 3: Yayına alın (Render, ücretsiz)
+
+Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://render.com) üzerinde **New › Blueprint**'i seçin, bu depoyu seçip onaylayın: PostgreSQL veritabanını ve web servisini oluşturur, ikisini birbirine bağlar, `JWT_SECRET` üretir ve demo modunu açar. İlk derleme birkaç dakika sürer; sonrasında `main` dalına yapılan her push yeniden dağıtım başlatır.
+
+Ücretsiz planda uygulama 15 dakika boşta kaldıktan sonra uykuya geçer (bir sonraki ziyaret onu yaklaşık bir dakikada uyandırır), ücretsiz veritabanının süresi 30 gün sonra dolar ve yüklenen ürün fotoğrafları yeniden dağıtımdan sonra korunmaz.
+
+Ücretsiz veritabanını yenilemek iki dakika sürer, çünkü demo verisini boş bir veritabanında uygulamanın kendisi oluşturur: Render panelinde `depotly-db`'yi silin, Blueprint'i açıp **Manual sync**'e tıklayın (aynı adla yeni bir ücretsiz veritabanı oluşturur), ardından web servisinde **Manual Deploy** çalıştırın. Uygulama migration'ları çalıştırır ve demo mağazayı yeniden yükler.
+
+### Yapılandırma
+
+| Değişken | Varsayılan | Amaç |
+|---|---|---|
+| `PORT` | `8080` | HTTP portu (barındırma platformları ayarlar) |
+| `DB_URL` | `DB_HOST`, `DB_PORT`, `DB_NAME` değerlerinden oluşturulur | Tek bir değer tercih ederseniz tam JDBC URL'si |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `ecommerce` | Veritabanının konumu |
+| `DB_USERNAME` / `DB_PASSWORD` | `postgres` / boş | Veritabanı kimlik bilgileri |
+| `JWT_SECRET` | başlangıçta rastgele | Token imzalama anahtarı, en az 32 karakter. Verilmezse rastgele bir anahtar kullanılır; bu güvenlidir ama her yeniden başlatmada herkesin oturumu kapanır |
+| `UPLOAD_DIR` | `uploads` | Ürün fotoğraflarının saklandığı yer |
+| `DEMO_DATA` | `true` | Boş bir veritabanında demo geçmişini ve demo ekibini yükler |
+| `DEMO_MODE` | `false` | Herkese açık demo: dört demo hesabına yeni şifre ya da yeni rol verilemez, hesaplar devre dışı bırakılamaz |
+| `RATE_LIMIT_PER_MINUTE` | `300` | IP adresi başına dakikada izin verilen API çağrısı sayısı |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | ayarlı değil | JSON günlükler için `ecs` veya `logstash` olarak ayarlayın |
+
+`GET /api/health`, uygulama veritabanına ulaşabildiğinde `{"status":"UP"}` yanıtını verir; barındırma platformları ve Docker sağlık denetimi bunu kullanır.
+
+## API'ye genel bakış
+
+Her şey `/swagger-ui.html` adresindeki Swagger UI'da belgelenmiştir ve buradan denenebilir.
+
+| Alan | Uç noktalar | Yetki |
+|---|---|---|
+| Kimlik doğrulama | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others` | Herkese açık / giriş yapmış |
+| Katalog | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | `PRODUCTS_*`, `CATEGORIES_*` |
+| Envanter | `/api/stock`, `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` | `STOCK_*`, `PURCHASES_*` |
+| Satış | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`) | `ORDERS_*`, `CUSTOMERS_*` |
+| Analiz | `/api/dashboard`, `/api/reports/sales`, `/api/reports/sales.csv` | `DASHBOARD_VIEW`, `REPORTS_VIEW` |
+| Onaylar | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Giriş yapmış / `APPROVALS_DECIDE` |
+| Herkes | `GET /api/search?q=`, `GET /api/notifications`, `POST /api/auth/password` | Giriş yapmış (sonuçlar role göre süzülür) |
+| Sahip | `/api/staff`, `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
+| Güvenlik | `GET /api/security/overview`, `GET /api/security/sign-ins`, `DELETE /api/security/sessions/{id}`, `POST /api/security/users/{id}/end-sessions` | `AUDIT_VIEW` / `STAFF_MANAGE` |
+
+Onay gerektirebilecek işlemler sonucu *ya da* talebi döndürür, örneğin:
+
+```bash
+TOKEN=$(curl -s -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"warehouse@ecommerce.local","password":"Warehouse123!"}' | jq -r .token)
+
+curl -X POST localhost:8080/api/stock/adjustments -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"productId": 3, "quantityChange": -20, "reason": "Water damage"}'
+# → {"movement": null, "approval": {"status": "PENDING", "summary": "Adjust ... by -20", ...}}
+```
+
+## Günlük kayıtları ve izleme
+
+Her istek kısa bir kimlik alır. Bu kimlik `X-Request-Id` başlığında döner, o isteğin her günlük satırına giriş yapmış kullanıcının kimliğiyle birlikte yazılır ve beklenmeyen bir hatanın gövdesinde `reference` olarak yer alır; böylece bir destek mesajı tam olarak ilgili günlük satırlarıyla eşleştirilebilir:
+
+```
+INFO  [3f9c1a2b7e4d] [user 5] depotly.access : POST /api/stock/adjustments 200 18ms user=5 ip=203.0.113.7
+WARN  [91be0c44d210] [user -] depotly.access : POST /api/auth/login 401 212ms user=- ip=198.51.100.23
+```
+
+Aynı bilgileri bir log platformu için JSON olarak yazmak için `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` ayarlayın. `GET /api/health` veritabanına ulaşılıp ulaşılamadığını bildirir; sahibin Güvenlik sayfası da giriş etkinliğini doğrudan uygulamanın içinde gösterir.
+
+## Testler
+
+```bash
+./mvnw test
+```
+
+- Stok kuralları (negatif stok yok, her değişiklik kaydedilir), kullanıcı oluşturma (şifre hash'leme, e-posta normalleştirme, mükerrer kayıt denetimi), giriş kısıtlayıcısı, şifre politikası, istek sınırlayıcı, cihaz tanıma ve demo hesabı koruması için **birim testleri**
+- Gerçek HTTP katmanı, güvenlik filtreleri ve veritabanı üzerinden **entegrasyon testleri**: her rolün nelere erişebildiği, müşterilerin giriş yapamaması, büyük bir düzeltmenin onay beklemesi ve onaylanınca uygulanması, pahalı bir satın almanın bekletilmesi, reddedilmesi ve onaylanması, satış personelinin iptallerinin onay gerektirmesi ama müdürlerin doğrudan iptal edebilmesi, bildirimlerin talep edene ulaşması, aramanın rollere uyması, kendi şifreni değiştirme, son sahip koruması, rol değişikliklerinin ve devre dışı bırakmanın bir sonraki istekte etkili olması, bir iptal beklerken gönderimin engellenmesi, müşteri sipariş istatistikleri, herkese açık sağlık denetimi, giriş kısıtlayıcısı, tek bir cihazda ya da tüm cihazlarda oturumları sonlandırma, giriş geçmişi, şifre politikası, güvenlik başlıkları ve doğrulama hataları (aşağıdaki PostgreSQL testi dahil toplam 33 test)
+
+Testlerin çoğu bellek içi bir H2 veritabanı kullanır, bu yüzden her yerde saniyeler içinde çalışır. `PostgresIntegrationTests`, **Testcontainers** ile Docker'da gerçek bir PostgreSQL 17 başlatır, tüm Flyway migration'larını çalıştırır, Hibernate'in her entity'yi ortaya çıkan şemaya karşı doğrulamasını sağlar ve tüm demo mağazayı servisler üzerinden yükler; böylece üretim veritabanı yolu da test edilmiş olur. Her push'ta GitHub Actions üzerinde çalışır, Docker olmayan makinelerde atlanır.
+
+## Yol haritası
+
+- Aynı API üzerinde depo personeli için Flutter mobil uygulaması (barkod okutma, sayım, mal kabul)
+- Bildirimlerin e-posta veya Slack ile iletilmesi
+
+## Yazar
+
+**Aras Kos**, Collegium Da Vinci (Poznań) bilişim öğrencisi. [LinkedIn](https://www.linkedin.com/in/araskos) · [GitHub](https://github.com/araskos07)

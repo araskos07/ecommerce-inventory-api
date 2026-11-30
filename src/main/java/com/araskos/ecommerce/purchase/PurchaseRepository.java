@@ -16,14 +16,14 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
     @Query(value = """
             select p from Purchase p
             where p.deletedAt is null and (:status is null or p.status = :status)
-              and (:since is null or p.purchaseDate >= :since)
+              and (cast(:since as LocalDate) is null or p.purchaseDate >= :since)
               and (:search = '' or p.supplierName ilike concat('%', :search, '%')
                                or p.invoiceNumber ilike concat('%', :search, '%'))
             """,
             countQuery = """
             select count(p) from Purchase p
             where p.deletedAt is null and (:status is null or p.status = :status)
-              and (:since is null or p.purchaseDate >= :since)
+              and (cast(:since as LocalDate) is null or p.purchaseDate >= :since)
               and (:search = '' or p.supplierName ilike concat('%', :search, '%')
                                or p.invoiceNumber ilike concat('%', :search, '%'))
             """)

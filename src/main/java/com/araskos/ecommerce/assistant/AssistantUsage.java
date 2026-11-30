@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -28,7 +29,7 @@ import java.util.UUID;
  * one for the person) are held, so calls running at the same time on any instance cannot together spend more
  * than the budgets allow. Settling deletes the row and counts what was used, on the reservation's day. A
  * reservation whose call never settled (the process died) is released once its own expiry has passed, by any
- * instance: on the next reservation and by the nightly clean-up.
+ * instance, on the next reservation and by the nightly clean-up, and its whole reservation is counted as used.
  */
 @Component
 public class AssistantUsage {
@@ -125,7 +126,26 @@ public class AssistantUsage {
     /** Releases reservations whose own expiry has passed; their calls cannot still be running. */
     public int releaseStale() {
         LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
-        int released = jdbc.update("delete from " + reservations + " where expires_at < ?", Timestamp.valueOf(now));
+        record Expired(String id, Date day, long userId, String model, long tokens) {
+        }
+        List<Expired> expired = jdbc.query("select id, budget_day, user_id, model, tokens from " + reservations
+                        + " where expires_at < ?",
+                (rs, n) -> new Expired(rs.getString(1), rs.getDate(2), rs.getLong(3), rs.getString(4), rs.getLong(5)),
+                Timestamp.valueOf(now));
+        int released = 0;
+        for (Expired e : expired) {
+            // The call may have run to its end: count the whole reservation as used (only once, by whoever deletes it)
+            Boolean done = tx.execute(status -> {
+                lock(e.day(), EVERYONE);
+                lock(e.day(), person(e.userId()));
+                if (jdbc.update("delete from " + reservations + " where id = ?", e.id()) == 0) {
+                    return false;
+                }
+                add(e.day(), e.userId(), e.model(), 0, e.tokens(), 0, 0);
+                return true;
+            });
+            released += Boolean.TRUE.equals(done) ? 1 : 0;
+        }
         if (released > 0) {
             log.warn("Released {} assistant token reservations left by calls that never finished", released);
         }

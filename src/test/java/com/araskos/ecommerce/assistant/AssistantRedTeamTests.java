@@ -517,6 +517,20 @@ class AssistantRedTeamTests {
         assertThat(jdbc.queryForObject("select count(*) from assistant_reservation where user_id = ?", Long.class, sales.id)).isZero();
     }
 
+    @Test
+    void anExpiredReservationIsCountedAsUsedInFull() {
+        Staff sales = staff(Role.SALES);
+        MovableClock clock = new MovableClock(java.time.Instant.parse("2026-11-30T10:00:00Z"));
+        AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", 90, clock);
+        assertThat(usage.reserve(sales.id, SCRIPTED, 30_000, 50_000, 10_000_000)).isNotNull();
+        clock.now = clock.now.plus(java.time.Duration.ofMinutes(10));
+        assertThat(usage.releaseStale()).isEqualTo(1);
+        // The call may have run to the end: its whole reservation counts, on the reservation's day and model
+        assertThat(usage.reservedToday(sales.id)).isZero();
+        assertThat(usage.usedToday(sales.id)).isEqualTo(30_000);
+        assertThat(usage.reserve(sales.id, SCRIPTED, 30_000, 50_000, 10_000_000)).isNull();
+    }
+
     /** A clock the test can move across midnight. */
     static final class MovableClock extends java.time.Clock {
         java.time.Instant now;

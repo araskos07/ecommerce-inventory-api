@@ -14,7 +14,10 @@ import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.zone.ZoneOffsetTransition;
+import java.time.zone.ZoneRules;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -46,11 +49,24 @@ public class ApprovalWindow {
 
     /**
      * The oldest moment that still counts, as a timestamp in the server's zone (the zone creation times are
-     * written in). The 24 hours are taken on the instant time line, so a daylight saving change never makes
-     * the window shorter; in the repeated hour of autumn it can be up to an hour longer.
+     * written in). The 24 hours are taken on the instant time line. Because stored times carry no offset, the
+     * wall clock goes back after an autumn change: a row written in the repeated hour can show an earlier time
+     * than the cutoff although it is younger. The cutoff is therefore the earliest wall time of any moment
+     * between it and now, so the window is never shorter than 24 hours; around an autumn change it can be up
+     * to an hour longer.
      */
     public LocalDateTime start() {
-        return LocalDateTime.ofInstant(clock.instant().minus(LENGTH), clock.getZone());
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(LENGTH);
+        ZoneRules rules = clock.getZone().getRules();
+        LocalDateTime earliest = LocalDateTime.ofInstant(cutoff, clock.getZone());
+        for (ZoneOffsetTransition t = rules.nextTransition(cutoff); t != null && !t.getInstant().isAfter(now);
+             t = rules.nextTransition(t.getInstant())) {
+            if (t.isOverlap() && t.getDateTimeAfter().isBefore(earliest)) {
+                earliest = t.getDateTimeAfter();
+            }
+        }
+        return earliest;
     }
 
     /**

@@ -41,4 +41,22 @@ class ApprovalWindowTest {
         assertThat(ApprovalWindow.supplierKey("...")).isEqualTo(ApprovalWindow.supplierKey("．．．"))
                 .isEqualTo(ApprovalWindow.supplierKey(" .	. . ")).isNotEqualTo(ApprovalWindow.supplierKey("!!!"));
     }
+
+    @Test
+    void aRowWrittenInTheRepeatedAutumnHourStaysInsideTheWindow() {
+        // 00:30 UTC on 26 October 2026: 24 hours back is 00:30 UTC on 25 October, the first 02:30 in Berlin
+        var window = new ApprovalWindow(null, null, Clock.fixed(Instant.parse("2026-10-26T00:30:00Z"), BERLIN));
+        // 01:15 UTC the same night is the second 02:15, only 23 h 15 min ago, stored as wall time 02:15
+        LocalDateTime repeated = LocalDateTime.ofInstant(Instant.parse("2026-10-25T01:15:00Z"), BERLIN);
+
+        assertThat(repeated).isEqualTo(LocalDateTime.of(2026, 10, 25, 2, 15));
+        assertThat(window.start()).isEqualTo(LocalDateTime.of(2026, 10, 25, 2, 0)).isBefore(repeated);
+    }
+
+    @Test
+    void zonesWithoutDaylightSavingUseThePlainCutoff() {
+        var window = new ApprovalWindow(null, null, Clock.fixed(Instant.parse("2026-10-26T00:30:00Z"), ZoneId.of("UTC")));
+
+        assertThat(window.start()).isEqualTo(LocalDateTime.of(2026, 10, 25, 0, 30));
+    }
 }

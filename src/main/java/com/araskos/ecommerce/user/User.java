@@ -36,6 +36,11 @@ public class User extends BaseEntity {
     @Column(name = "last_login_datetime")
     private java.time.LocalDateTime lastLoginAt;
 
+    // Optimistic locking: a write based on an outdated copy of the account fails instead of
+    // restoring an old password hash or role
+    @Version
+    private Long version;
+
     public String getFullName() {
         return firstName + " " + lastName;
     }

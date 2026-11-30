@@ -63,16 +63,23 @@ public class AuthService {
             // Same message for every reason, so nobody can find out which emails have an account
             throw new AuthenticationFailedException("Invalid email or password");
         }
-        loginThrottle.succeeded(email);
         User user = found;
-        user.setLastLoginAt(LocalDateTime.now());
+        // Only the sign-in time is written, and only if the account is unchanged since it was read and
+        // checked above. Writing the whole entity here would put back an old password hash or role when
+        // a reset or role change committed while this sign-in was running.
+        LocalDateTime signedInAt = LocalDateTime.now();
+        if (userRepository.recordLogin(user.getId(), user.getVersion(), signedInAt) == 0) {
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(User.class, user.getId());
+        }
+        loginThrottle.succeeded(email);
         java.time.Instant expiresAt = jwtService.expiryFromNow();
         UserSession session = sessionService.start(user, client,
                 LocalDateTime.ofInstant(expiresAt, java.time.ZoneId.systemDefault()));
         sessionService.recordAttempt(email, user.getId(), SignInAttempt.Result.SUCCESS, client);
         auditService.recordAs(user, "auth.login", "User", user.getId(), "Signed in");
         JwtService.IssuedToken token = jwtService.issue(user, session.getId(), expiresAt);
-        return new AuthResponse(token.value(), token.expiresAt(), UserResponse.from(user), user.getRole().permissions());
+        return new AuthResponse(token.value(), token.expiresAt(), UserResponse.from(user).withLastLoginAt(signedInAt),
+                user.getRole().permissions());
     }
 
     private volatile String dummyHash;

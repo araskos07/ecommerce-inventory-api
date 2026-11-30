@@ -23,7 +23,7 @@ Diğer ekran görüntüleri: [satış](#satış), [envanter](#envanter), [onayla
 
 ## Deneyin
 
-[Canlı demoyu](https://depotly.onrender.com) açın ya da uygulamayı kendiniz başlatın (bkz. [Başlarken](#başlarken)) ve <http://localhost:8080> adresini açın. Giriş sayfası demo ekibini listeler; formu doldurmak için bir role tıklayın. Canlı demoda dört demo hesabı korumalıdır, bu nedenle şifreleri ve rolleri değiştirilemez.
+[Canlı demoyu](https://depotly.onrender.com) açın ya da uygulamayı kendiniz başlatın (bkz. [Başlarken](#başlarken)) ve <http://localhost:8080> adresini açın. Giriş sayfası demo ekibini listeler; formu doldurmak için bir role tıklayın. Canlı demoda dört demo hesabı korumalıdır; şifreleri ve rolleri değiştirilemez ve yalnızca şifreyle giriş yaparlar. Bunların dışındaki her sahip hesabı iki adımlı girişi kurmak zorundadır.
 
 | Rol | E-posta | Şifre | Neler yapabilir |
 |---|---|---|---|
@@ -66,12 +66,14 @@ Diğer ekran görüntüleri: [satış](#satış), [envanter](#envanter), [onayla
 - Anlık satır toplamları ve stok aşımı uyarılarıyla aranabilir ürün seçici; toplu "gönderildi olarak işaretle"
 - Müşteri geçmişi (toplam harcama, ortalama sipariş, tüm siparişler), ürün stok ve fiyat geçmişi, yazdırılabilir sevk irsaliyeleri
 - Kaydedilmemiş değişiklikler asla sessizce kaybolmaz; <kbd>Ctrl Enter</kbd> (Mac'te <kbd>⌘ Enter</kbd>) kaydeder, <kbd>?</kbd> tüm klavye kısayollarını listeler
-- Kendi şifrenizi değiştirebileceğiniz ve oturum açık cihazlarınızı görebileceğiniz ("diğer cihazlardan çıkış yap") Hesabım sayfası; açık ve koyu tema
+- Kendi şifrenizi değiştirebileceğiniz, doğrulama uygulamasıyla iki adımlı girişi açabileceğiniz ve oturum açık cihazlarınızı görebileceğiniz ("diğer cihazlardan çıkış yap") Hesabım sayfası; açık ve koyu tema
 - **Telefona hazır**: listeler kartlara dönüşür, paneller tam ekran açılır ve uygulama yerel bir uygulama gibi ana ekrana eklenebilir
 - **Beş dil**: İngilizce, Lehçe, Türkçe, Almanca ve İspanyolca. Üst çubuktaki veya giriş sayfasındaki dünya düğmesinden seçilir, tarayıcıda hatırlanır ve varsayılan olarak tarayıcının dilini kullanır. Tarihler, para birimi ve sayılar yerel ayarlara uyar, çoğul biçimler her dilde doğrudur (Lehçede üç tane vardır) ve hatalar ile onay özetleri gibi sunucu mesajları da çevrilir
 
 **Arka planda**
-- **Sunucu tarafı oturumlarla JWT kimlik doğrulama**: token, her istekte kişinin güncel rolüyle birlikte denetlenen bir oturum kimliği taşır. Çıkış yapmak, şifre değiştirmek veya sıfırlamak, hesabın devre dışı bırakılması ya da sahibin bir oturumu sonlandırması, token'ın süresinin dolmasını beklemeden hemen etkili olur
+- **Sunucu tarafı oturumlarla kısa ömürlü token'lar**: yalnızca sayfanın belleğinde tutulan 15 dakikalık bir erişim token'ı, HttpOnly ve SameSite=Strict bir çerezdeki dönen yenileme token'ıyla yenilenir; iki kez kullanılan bir yenileme token'ı oturumun tamamını sonlandırır. Her token, her istekte kişinin güncel rolüyle birlikte denetlenen bir oturum kimliği taşır; bu yüzden çıkış yapmak, şifre değiştirmek veya sıfırlamak, hesabın devre dışı bırakılması ya da sahibin bir oturumu sonlandırması hemen etkili olur ([ADR 0010](docs/adr/0010-token-transport-two-step-sign-in-and-reset-links.md))
+- **İki adımlı giriş**: sahipler bir doğrulama uygulaması (TOTP, RFC 6238) kullanmak zorundadır ve tek kullanımlık on kurtarma kodu alır; müdürler isterse açabilir. Kodlar şifreler gibi sınırlandırılır ve tekrar kullanılamaz. Sahip, telefonunu kaybeden bir çalışanın iki adımlı girişini sıfırlayabilir
+- **Şifre sıfırlama bağlantıları**: sahip, bir saat geçerli ve tek kullanımlık bir bağlantı oluşturup çalışana iletir; yeni şifreyi çalışan kendisi seçer, böylece başka kimse bilmez
 - **Varsayılan olarak güçlendirilmiş**: güç politikasına sahip BCrypt şifreler, e-posta ve IP adresi başına giriş kilidi, IP başına istek sınırı, Content Security Policy ve diğer güvenlik başlıkları, yanıtlarda stack trace yok. Ayrıntılar [SECURITY.md](SECURITY.md) dosyasında
 - **Takip edilebilir günlük kayıtları**: her istek bir kimlik alır (`X-Request-Id` olarak döner); bu kimlik, kullanıcı kimliğiyle birlikte her günlük satırında yer alır, ayrıca her API çağrısı için bir erişim satırı yazılır; tek bir ortam değişkeniyle log platformları için JSON günlükler
 - Üretime hazır kurulum: sağlık denetimli Docker imajı, ortam değişkenlerinden yapılandırma, tek tıkla Render blueprint'i, gzip ve demo hesaplarını koruyan herkese açık demo modu; Dependabot ve CodeQL bağımlılıkları ve kodu izler
@@ -143,10 +145,11 @@ Tüm ekran görüntüleri, demo verisiyle yapılmış temiz bir kurulumdan alın
 
 ```
 Browser (back office single page app)
-        │  JSON, JWT in the Authorization header
+        │  JSON, 15-minute JWT in the Authorization header (kept in memory only)
+        │  refresh token in an HttpOnly cookie, sent to /api/auth/session only
         ▼
-Spring Security ── POST /api/auth/login is public, everything else needs a token
-        │          role in the token  →  permissions  →  @PreAuthorize per endpoint
+Spring Security ── sign-in steps, refresh and reset links are public, everything else needs a token
+        │          session and role read from the database  →  permissions  →  @PreAuthorize per endpoint
         ▼
 Controllers → Services (rules, transactions, audit) → Repositories → PostgreSQL
                   │
@@ -206,6 +209,8 @@ src/main/java/com/araskos/ecommerce
 docker compose up --build
 ```
 
+Compose uygulamayı herkese açık demo olarak başlatır (`DEMO_MODE=true`). Başka her kullanım için `DEMO_MODE=false` ile birlikte `JWT_SECRET` ve `TOTP_ENCRYPTION_KEY` verin.
+
 ### Seçenek 2: Yerel Java ve PostgreSQL
 
 Gereksinimler: Java 21 ve PostgreSQL.
@@ -215,13 +220,14 @@ Gereksinimler: Java 21 ve PostgreSQL.
    ```properties
    spring.datasource.password=your-password
    ```
-3. Çalıştırın: `./mvnw spring-boot:run`
+3. Yerel bir demo için `DEMO_MODE=true ./mvnw spring-boot:run` ile çalıştırın. Demo modu dışında uygulama `JWT_SECRET` ve `TOTP_ENCRYPTION_KEY` olmadan başlamayı reddeder; her birine en az 32 rastgele karakter verin, örneğin `openssl rand -base64 32` ile.
+4. `localhost` dışındaki bir adrese düz HTTP ile bağlanırken tarayıcılar Secure yenileme çerezini kabul etmez; orada `SESSION_COOKIE_SECURE=false` ayarlayın (üretimde asla).
 
 Flyway, ilk çalıştırmada `depotly` şemasını ve tablolarını oluşturur.
 
 ### Seçenek 3: Yayına alın (Render, ücretsiz)
 
-Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://render.com) üzerinde **New › Blueprint**'i seçin, bu depoyu seçip onaylayın: PostgreSQL veritabanını ve web servisini oluşturur, ikisini birbirine bağlar, `JWT_SECRET` üretir ve demo modunu açar. İlk derleme birkaç dakika sürer; sonrasında `main` dalına yapılan her push yeniden dağıtım başlatır.
+Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://render.com) üzerinde **New › Blueprint**'i seçin, bu depoyu seçip onaylayın: PostgreSQL veritabanını ve web servisini oluşturur, ikisini birbirine bağlar, `JWT_SECRET` ve `TOTP_ENCRYPTION_KEY` üretir ve demo modunu açar. İlk derleme birkaç dakika sürer; sonrasında `main` dalına yapılan her push yeniden dağıtım başlatır.
 
 Ücretsiz planda uygulama 15 dakika boşta kaldıktan sonra uykuya geçer (bir sonraki ziyaret onu yaklaşık bir dakikada uyandırır), ücretsiz veritabanının süresi 30 gün sonra dolar ve yüklenen ürün fotoğrafları yeniden dağıtımdan sonra korunmaz.
 
@@ -235,10 +241,14 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `DB_URL` | `DB_HOST`, `DB_PORT`, `DB_NAME` değerlerinden oluşturulur | Tek bir değer tercih ederseniz tam JDBC URL'si |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `ecommerce` | Veritabanının konumu |
 | `DB_USERNAME` / `DB_PASSWORD` | `postgres` / boş | Veritabanı kimlik bilgileri |
-| `JWT_SECRET` | başlangıçta rastgele | Token imzalama anahtarı, en az 32 karakter. Verilmezse rastgele bir anahtar kullanılır; bu güvenlidir ama her yeniden başlatmada herkesin oturumu kapanır |
+| `JWT_SECRET` | zorunlu | Erişim token'larının imza anahtarı, en az 32 karakter. Uygulama bu değer olmadan başlamaz; yalnızca demo modu her başlangıçta rastgele bir anahtar kullanır |
+| `TOTP_ENCRYPTION_KEY` | zorunlu | Saklanan doğrulama uygulaması sırlarının anahtarı (AES-256-GCM), en az 32 karakter. `JWT_SECRET` gibi zorunludur; değiştirilirse mevcut doğrulama uygulamaları okunamaz (kurtarma kodları çalışmaya devam eder) |
+| `SESSION_LIFETIME_MINUTES` | `480` | Bir girişin ne kadar süre yenilenebileceği; erişim token'ları bu süre içinde 15 dakika geçerlidir |
+| `SESSION_COOKIE_SECURE` | `true` | Yenileme çerezini yalnızca HTTPS üzerinden gönderir; yalnızca `localhost` dışındaki bir adreste düz HTTP testleri için kapatın |
+| `API_DOCS_ENABLED` | `DEMO_MODE` ile aynı | Swagger UI ve `/v3/api-docs` yayımlanır; üretimde ayarlanmadıkça kapalıdır |
 | `UPLOAD_DIR` | `uploads` | Ürün fotoğraflarının saklandığı yer |
 | `DEMO_DATA` | `true` | Boş bir veritabanında demo geçmişini ve demo ekibini yükler |
-| `DEMO_MODE` | `false` | Herkese açık demo: dört demo hesabına yeni şifre ya da yeni rol verilemez, hesaplar devre dışı bırakılamaz |
+| `DEMO_MODE` | `false` | Herkese açık demo: dört demo hesabına yeni şifre, yeni rol ya da doğrulama uygulaması verilemez, hesaplar devre dışı bırakılamaz ve iki adımlı giriş olmadan giriş yaparlar (her ziyaretçi bu hesapları paylaştığı için ilk ziyaretçi diğerlerini dışarıda bırakabilirdi); eksik anahtarların yerine rastgele anahtarlar kullanılır; API açıklaması yayımlanır |
 | `RATE_LIMIT_PER_MINUTE` | `300` | IP adresi başına dakikada izin verilen API çağrısı sayısı |
 | `INTERNAL_PROXIES` | özel ve loopback ağlar | `X-Forwarded-For` başlığı istemci adresini bildiren proxy'lerin CIDR aralıkları ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `CLIENT_ADDRESS_DIAGNOSTICS_ENABLED` | `false` | Geçici staging kontrolü: bağlanan eşi ve ham `X-Forwarded-For` başlığını günlüğe yazar; `DEMO_MODE=true` iken asla etkin olmaz ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
@@ -284,18 +294,18 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 
 ## API'ye genel bakış
 
-Her şey `/swagger-ui.html` adresindeki Swagger UI'da belgelenmiştir ve buradan denenebilir.
+API açıklaması yayımlandığında (demo modu ya da `API_DOCS_ENABLED=true`) her şey `/swagger-ui.html` adresindeki Swagger UI'da belgelenmiştir ve buradan denenebilir.
 
 | Alan | Uç noktalar | Yetki |
 |---|---|---|
-| Kimlik doğrulama | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others` | Herkese açık / giriş yapmış |
+| Kimlik doğrulama | `POST /api/auth/login`, `POST /api/auth/login/two-factor` (+ `/setup`), `POST /api/auth/session/refresh`, `POST /api/auth/session/logout` (çerez, `X-Requested-By: depotly` başlığı), `POST /api/auth/password-reset` (+ `/check`), `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others`, `/api/auth/two-factor` (+ `/setup`, `/confirm`, `/recovery-codes`, `/disable`) | Herkese açık / giriş yapmış |
 | Katalog | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | `PRODUCTS_*`, `CATEGORIES_*` |
 | Envanter | `/api/stock` (+ `/summary`), `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` (+ `/suppliers`); listeler sayfalıdır (`page`, en fazla 500 `size`, `sort`) | `STOCK_*`, `PURCHASES_*` |
 | Satış | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`, `/stats`, `/top`) | `ORDERS_*`, `CUSTOMERS_*` |
 | Analiz | `/api/dashboard`, `/api/reports/sales`, `/api/reports/sales.csv` | `DASHBOARD_VIEW`, `REPORTS_VIEW` |
 | Onaylar | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Giriş yapmış / `APPROVALS_DECIDE` |
 | Herkes | `GET /api/search?q=`, `GET /api/notifications`, `POST /api/auth/password` | Giriş yapmış (sonuçlar role göre süzülür) |
-| Sahip | `/api/staff`, `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
+| Sahip | `/api/staff` (+ `/{id}/password-reset-link`, `/{id}/two-factor/reset`, `/two-factor`), `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
 | Güvenlik | `GET /api/security/overview`, `GET /api/security/sign-ins`, `DELETE /api/security/sessions/{id}`, `POST /api/security/users/{id}/end-sessions` | `AUDIT_VIEW` / `STAFF_MANAGE` |
 
 Onay gerektirebilecek işlemler sonucu *ya da* talebi döndürür, örneğin:

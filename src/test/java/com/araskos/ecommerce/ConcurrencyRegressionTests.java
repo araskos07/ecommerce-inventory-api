@@ -2,8 +2,14 @@ package com.araskos.ecommerce;
 
 import com.araskos.ecommerce.auth.AuthService;
 import com.araskos.ecommerce.auth.dto.LoginRequest;
+import com.araskos.ecommerce.order.OrderRepository;
+import com.araskos.ecommerce.order.OrderService;
+import com.araskos.ecommerce.order.dto.OrderRequest;
+import com.araskos.ecommerce.product.ProductService;
+import com.araskos.ecommerce.product.dto.ProductRequest;
 import com.araskos.ecommerce.session.ClientInfo;
 import com.araskos.ecommerce.staff.StaffService;
+import com.araskos.ecommerce.stock.StockService;
 import com.araskos.ecommerce.user.Role;
 import com.araskos.ecommerce.user.UserRepository;
 import com.araskos.ecommerce.user.UserService;
@@ -17,6 +23,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -48,6 +56,18 @@ class ConcurrencyRegressionTests {
 
     @Autowired
     private StaffService staffService;
+
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private ProductService productService;
+
+    @Autowired
+    private StockService stockService;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -96,7 +116,80 @@ class ConcurrencyRegressionTests {
                 Long.class, id)).isZero();
     }
 
+    @Test
+    void secondCancelWorkingOnAnOutdatedOrderDoesNotReturnTheStockTwice() throws Exception {
+        long productId = productWithStock(10);
+        long orderId = order(productId, 4);
+        Future<?> late = runAfterReading(orderId, () -> orderService.cancel(orderId));
+        orderService.cancel(orderId);
+        release();
+
+        assertThatThrownBy(() -> late.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
+        assertThat(stockOf(productId)).isEqualTo(10);
+        assertThat(orderStatus(orderId)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("select count(*) from stock_movements where product_id = ? and type = 'SALE_CANCEL'",
+                Long.class, productId)).isEqualTo(1);
+    }
+
+    @Test
+    void completeWorkingOnAnOutdatedOrderCannotMarkACancelledOrderCompleted() throws Exception {
+        long productId = productWithStock(10);
+        long orderId = order(productId, 4);
+        Future<?> late = runAfterReading(orderId, () -> orderService.complete(orderId));
+        orderService.cancel(orderId);
+        release();
+
+        assertThatThrownBy(() -> late.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
+        assertThat(orderStatus(orderId)).isEqualTo("CANCELLED");
+        assertThat(stockOf(productId)).isEqualTo(10);
+    }
+
     // ---------- helpers ----------
+
+    private CountDownLatch lateRead;
+    private CountDownLatch lateGo;
+
+    /** Starts a transaction that loads the order, then waits for {@link #release} before running the action. */
+    private Future<?> runAfterReading(long orderId, Runnable action) throws InterruptedException {
+        lateRead = new CountDownLatch(1);
+        lateGo = new CountDownLatch(1);
+        Future<?> future = pool.submit(() -> tx.execute(status -> {
+            orderRepository.findActiveWithDetails(orderId).orElseThrow();
+            lateRead.countDown();
+            await(lateGo);
+            action.run();
+            return null;
+        }));
+        assertThat(lateRead.await(30, TimeUnit.SECONDS)).isTrue();
+        return future;
+    }
+
+    private void release() {
+        lateGo.countDown();
+    }
+
+    private long productWithStock(int quantity) {
+        String sku = "C-" + UUID.randomUUID().toString().substring(0, 8);
+        long id = productService.create(new ProductRequest("Item " + sku, sku, null, null, new BigDecimal("10.00"), null)).id();
+        if (quantity > 0) {
+            stockService.applyAdjustment(id, quantity, "Opening stock");
+        }
+        return id;
+    }
+
+    private long order(long productId, int quantity) {
+        String email = unique("customer");
+        Long customerId = userService.create(new CreateUserRequest("Some", "Customer", email, null, "Customer123!", Role.CUSTOMER)).id();
+        return orderService.create(new OrderRequest(customerId, null, null, List.of(new OrderRequest.Item(productId, quantity)))).id();
+    }
+
+    private int stockOf(long productId) {
+        return jdbc.queryForObject("select quantity from stocks where product_id = ?", Integer.class, productId);
+    }
+
+    private String orderStatus(long orderId) {
+        return jdbc.queryForObject("select status from orders where id = ?", String.class, orderId);
+    }
 
     private String column(String name, Long userId) {
         return jdbc.queryForObject("select " + name + " from users where id = ?", String.class, userId);

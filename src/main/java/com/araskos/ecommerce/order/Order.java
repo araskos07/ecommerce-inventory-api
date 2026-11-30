@@ -41,6 +41,11 @@ public class Order extends BaseEntity {
     @Column(length = 500)
     private String note;
 
+    // Optimistic locking: cancelling and completing check the status they read, so a second cancel or a
+    // complete working on an outdated copy fails instead of returning the stock twice
+    @Version
+    private Long version;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OrderItem> items = new ArrayList<>();
 

@@ -2,8 +2,6 @@
 import { $, $$ } from './dom.js';
 import { t } from './format.js';
 import { esc } from './helpers.js';
-import { refreshCounts } from './nav.js';
-import { toast } from './ui.js';
 
 // ---------- Building blocks ----------
 
@@ -131,9 +129,4 @@ export function grid(container, opts) {
   };
   draw();
   return { redraw: draw };
-}
-
-export function sentForApproval(approval) {
-  toast(t('Sent to a manager for approval: {s}', { s: I18N.server(approval.summary) }), 'wait');
-  refreshCounts();
 }

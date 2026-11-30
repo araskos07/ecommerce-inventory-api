@@ -77,6 +77,8 @@ public class ProductService {
     public ProductResponse setImage(Long id, String imageUrl) {
         Product product = findActive(id);
         product.setImageUrl(imageUrl);
+        auditService.record(imageUrl == null ? "product.image.remove" : "product.image.set", "Product", id,
+                imageUrl == null ? "Removed product image" : "Set product image");
         return toResponse(product);
     }
 
@@ -130,6 +132,7 @@ public class ProductService {
         if (request.lowStockThreshold() != null) {
             stockService.updateThreshold(id, request.lowStockThreshold());
         }
+        auditService.record("product.update", "Product", id, "Updated " + product.getName() + " (" + product.getSku() + ")");
         return toResponse(product);
     }
 

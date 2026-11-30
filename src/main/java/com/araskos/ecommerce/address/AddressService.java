@@ -16,6 +16,7 @@ public class AddressService {
 
     private final AddressRepository addressRepository;
     private final UserService userService;
+    private final com.araskos.ecommerce.audit.AuditService auditService;
 
     @Transactional(readOnly = true)
     public List<AddressResponse> getAll(Long userId) {
@@ -30,19 +31,23 @@ public class AddressService {
         Address address = new Address();
         address.setUser(userService.findCustomer(userId));
         apply(address, request);
-        return AddressResponse.from(addressRepository.save(address));
+        addressRepository.save(address);
+        auditService.record("address.create", "Address", address.getId(), "Added address for customer #" + userId);
+        return AddressResponse.from(address);
     }
 
     @Transactional
     public AddressResponse update(Long userId, Long addressId, AddressRequest request) {
         Address address = findActive(userId, addressId);
         apply(address, request);
+        auditService.record("address.update", "Address", addressId, "Updated address for customer #" + userId);
         return AddressResponse.from(address);
     }
 
     @Transactional
     public void delete(Long userId, Long addressId) {
         findActive(userId, addressId).markDeleted();
+        auditService.record("address.delete", "Address", addressId, "Removed address for customer #" + userId);
     }
 
     public Address findActive(Long userId, Long addressId) {

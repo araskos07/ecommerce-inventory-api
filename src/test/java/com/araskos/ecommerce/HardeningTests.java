@@ -224,6 +224,41 @@ class HardeningTests {
         }
     }
 
+    @Test
+    void productEditsAndImageChangesAreAudited() throws Exception {
+        long product = product();
+        call(owner, put("/api/products/" + product, productBody("Updated", "SKU-" + UUID.randomUUID())))
+                .andExpect(status().isOk());
+        call(owner, multipart("/api/products/" + product + "/image").file(image())).andExpect(status().isOk());
+        call(owner, delete("/api/products/" + product + "/image")).andExpect(status().isOk());
+        assertAudit("Product", product, "product.update", "product.image.set", "product.image.remove");
+    }
+
+    @Test
+    void addressChangesAreAuditedAndRemainAvailableForActiveCustomers() throws Exception {
+        long customer = customer();
+        String path = "/api/customers/" + customer + "/addresses";
+        long address = id(call(sales, post(path, addressBody())).andExpect(status().isCreated()), "$.id");
+        call(sales, get(path)).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(address));
+        call(sales, put(path + "/" + address, addressBody())).andExpect(status().isOk());
+        call(sales, delete(path + "/" + address)).andExpect(status().isNoContent());
+        call(sales, get(path)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        assertAudit("Address", address, "address.create", "address.update", "address.delete");
+    }
+
+    @Test
+    void signOutAndSignOutOfOtherDevicesAreAudited() throws Exception {
+        String email = unique("sessions");
+        long user = userService.create(new CreateUserRequest("Test", "Staff", email, null, "Secret123!", Role.SALES)).id();
+        String first = token(login(email, "Secret123!", clientIp()));
+        String second = token(login(email, "Secret123!", clientIp()));
+        call(first, post("/api/auth/sessions/end-others", "{}")).andExpect(status().isOk()).andExpect(jsonPath("$.ended").value(1));
+        call(second, get("/api/auth/me")).andExpect(status().isUnauthorized());
+        call(first, post("/api/auth/logout", "{}")).andExpect(status().isNoContent());
+        call(first, get("/api/auth/me")).andExpect(status().isUnauthorized());
+        assertAudit("User", user, "auth.logout.others", "auth.logout");
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

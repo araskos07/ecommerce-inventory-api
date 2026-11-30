@@ -241,8 +241,40 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `INTERNAL_PROXIES` | özel ve loopback ağlar | `X-Forwarded-For` başlığı istemci adresini bildiren proxy'lerin CIDR aralıkları ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `FORWARD_HEADERS_STRATEGY` | `native` | Uygulamanın önünde proxy yoksa `none` |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | ayarlı değil | JSON günlükler için `ecs` veya `logstash` olarak ayarlayın |
+| `ASSISTANT_ENABLED` | `true` | Uygulama içi asistanın kapatma anahtarı; asistan yalnızca aşağıdaki sağlayıcılardan biri yapılandırıldığında vardır, `DEMO_MODE=true` iken hiçbir zaman ([Asistan](#asistan)) |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | ayarlı değil | Asistan için Claude veya OpenAI modellerini açar |
+| `OLLAMA_BASE_URL` / `OPENAI_COMPATIBLE_BASE_URL` | ayarlı değil | Asistan için yerel bir Ollama sunucusunu veya OpenAI uyumlu herhangi bir sunucuyu açar |
 
 `GET /api/health`, uygulama veritabanına ulaşabildiğinde `{"status":"UP"}` yanıtını verir; barındırma platformları ve Docker sağlık denetimi bunu kullanır.
+
+## Asistan
+
+İsteğe bağlı bir yan panel (üst çubuktaki parıltı düğmesi veya `Ctrl/⌘ J`) *stoğu azalan ne var*, *hangi siparişler gönderilmeyi bekliyor* ya da *geçen ay satışlar nasıldı* gibi soruları yanıtlar. Yalnızca okur: verilere sekiz salt okunur araçla bakar; hiçbir şeyi oluşturamaz, değiştiremez, onaylayamaz veya silemez.
+
+- **Yapılandırılmadıkça kapalı.** Bir sağlayıcı anahtarı veya adresi yoksa panel gizlidir ve `/api/assistant/*` "yapılandırılmamış" yanıtı verir. `DEMO_MODE=true` asistanı her zaman kapatır; `ASSISTANT_ENABLED=false` bir kapatma anahtarıdır.
+- **Her sağlayıcı.** Anthropic (Claude), OpenAI, yerel bir Ollama sunucusu (örneğin Qwen) ve OpenAI uyumlu her sunucu (LM Studio, vLLM, OpenCode ve benzeri ağ geçitleri). Yapılandırılan her sağlayıcı, sahibin listelediği modelleri sunar; kullanıcı panelde birini seçer, tarayıcı seçimi hatırlar.
+- **Kendi yetkileriniz.** Tüm personel rolleri soru sorabilir (`ASSISTANT_USE`) ve her araç, soran kişi olarak, onun yetkileriyle çalışır: satış rolündeki biri, soru nasıl sorulursa sorulsun satın alma veya rapor rakamlarını göremez.
+- **Sınırlar.** Kişi başına ve herkes için günlük token bütçesi, dakikada birkaç soru, soru başına en fazla dört model çağrısı ve sekiz sorgu.
+
+| Değişken | Varsayılan | Amaç |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | ayarlı değil | Anthropic API üzerinden Claude modelleri |
+| `ASSISTANT_ANTHROPIC_MODELS` | `claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5` | Sunulan Claude modelleri; ilki varsayılandır |
+| `ASSISTANT_ANTHROPIC_EFFORT` | `low` | Modelin yanıt vermeden önce ne kadar düşüneceği (`low`, `medium`, `high`) |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Yalnızca Anthropic API önünde bir ağ geçidi için |
+| `OPENAI_API_KEY` / `ASSISTANT_OPENAI_MODELS` | ayarlı değil | OpenAI ve sunulacak modeller (ikisi de gerekli) |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Yalnızca OpenAI API önünde bir ağ geçidi için |
+| `OLLAMA_BASE_URL` / `ASSISTANT_OLLAMA_MODELS` | ayarlı değil / `qwen3` | Yerel bir Ollama sunucusu, ör. `http://localhost:11434`, ve modelleri |
+| `OPENAI_COMPATIBLE_BASE_URL` / `ASSISTANT_OPENAI_COMPATIBLE_MODELS` | ayarlı değil | OpenAI uyumlu herhangi bir sunucu, ör. `http://localhost:1234/v1`, ve modelleri |
+| `OPENAI_COMPATIBLE_API_KEY` / `OPENAI_COMPATIBLE_LABEL` | ayarlı değil / `OpenAI-compatible` | Gerekiyorsa anahtarı ve model seçicide gösterilen adı |
+| `ASSISTANT_DEFAULT_MODEL` | ilk model | Kişi henüz seçmediğinde kullanılan model, `sağlayıcı:model` biçiminde (ör. `ollama:qwen3`) |
+| `ASSISTANT_DAILY_TOKENS_PER_USER` / `ASSISTANT_DAILY_TOKENS_TOTAL` | `200000` / `2000000` | Kişi başına ve herkes için toplam günlük token bütçesi (UTC günleri) |
+| `ASSISTANT_REQUESTS_PER_MINUTE` | `6` | Kişi başına dakikada soru sayısı |
+| `ASSISTANT_MAX_STEPS` / `ASSISTANT_MAX_OUTPUT_TOKENS` / `ASSISTANT_TIMEOUT_SECONDS` | `4` / `4096` / `90` | Soru başına model çağrısı, çağrı başına yanıt uzunluğu, en uzun yanıt süresi |
+
+**Gizlilik: sağlayıcıya ne gönderilir.** Soru, panelde görünen konuşmanın son birkaç mesajı, sabit bir talimat metni, kişinin kullanabildiği araçların listesi ve modelin istediği sorguların sonuçları: ürün, kategori ve tedarikçi adları, stok rakamları, fiyatlar, müşteri *adlarıyla* sipariş numaraları ve tutarları, satış ve satın alma rakamları, bekleyen onay özetleri. **Asla gönderilmez:** müşteri e-posta adresleri, telefon numaraları veya adresleri, personel hesapları, şifreler, tokenlar, denetim kaydı, ayarlar ya da API anahtarları (anahtar yalnızca kendi sağlayıcısına giden isteğin başlığına konur). Ollama veya kendi ağınızdaki bir sunucuyla hiçbir veri ağınızın dışına çıkmaz.
+
+**Ne saklanır.** Konuşmalar saklanmaz: yazışma tarayıcı sekmesinde durur ve sayfa yenilenince kaybolur. Sunucu yalnızca bütçeler için kişi, model ve gün başına token sayılarını ve her soru için model, kullanılan araçlar ve sonucu içeren bir denetim kaydı tutar; soru veya yanıt asla tutulmaz. Anahtarlar yalnızca ortam değişkenlerinden okunur; saklanmaz, günlüğe yazılmaz ve tarayıcıya gönderilmez. Tasarım için [ADR 0007](docs/adr/0007-provider-agnostic-assistant.md) belgesine bakın.
 
 ## API'ye genel bakış
 

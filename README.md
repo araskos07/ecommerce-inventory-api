@@ -241,8 +241,40 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `INTERNAL_PROXIES` | private and loopback networks | CIDR ranges of the proxies whose `X-Forwarded-For` names the client address ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `FORWARD_HEADERS_STRATEGY` | `native` | `none` when the application is reached without a proxy in front |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | not set | Set to `ecs` or `logstash` for JSON logs |
+| `ASSISTANT_ENABLED` | `true` | Kill switch for the in-app assistant; it exists only when a provider below is configured, and never with `DEMO_MODE=true` ([Assistant](#assistant)) |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | not set | Turn on Claude or OpenAI models for the assistant |
+| `OLLAMA_BASE_URL` / `OPENAI_COMPATIBLE_BASE_URL` | not set | Turn on a local Ollama server or any OpenAI-compatible server for the assistant |
 
 `GET /api/health` answers `{"status":"UP"}` when the app can reach its database; hosting platforms and the Docker health check use it.
+
+## Assistant
+
+An optional side panel (the sparkle button in the top bar, or `Ctrl/⌘ J`) answers questions such as *what is low on stock*, *which orders are waiting to ship* or *how were sales last month*. It only reads: it looks things up through eight read-only tools and can never create, change, approve or delete anything.
+
+- **Off unless configured.** Without a provider key or endpoint the panel is hidden and `/api/assistant/*` answers "not configured". `DEMO_MODE=true` always turns it off, and `ASSISTANT_ENABLED=false` is a kill switch.
+- **Any provider.** Anthropic (Claude), OpenAI, a local Ollama server (for example Qwen) and any OpenAI-compatible server (LM Studio, vLLM, OpenCode and similar gateways). Each configured provider offers the models the owner lists; people pick one in the panel and the browser remembers the choice.
+- **Your permissions.** Every staff role may ask (`ASSISTANT_USE`), and each tool runs as the person asking with their own permissions: someone in sales gets no purchase or report figures, however the question is phrased.
+- **Limits.** A daily token budget per person and for everyone, a few questions per minute, at most four model calls and eight lookups per question.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | not set | Claude models through the Anthropic API |
+| `ASSISTANT_ANTHROPIC_MODELS` | `claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5` | Claude models offered, the first is the default |
+| `ASSISTANT_ANTHROPIC_EFFORT` | `low` | How much the model thinks before answering (`low`, `medium`, `high`) |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Only for a gateway in front of the Anthropic API |
+| `OPENAI_API_KEY` / `ASSISTANT_OPENAI_MODELS` | not set | OpenAI and the models to offer (both needed) |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Only for a gateway in front of the OpenAI API |
+| `OLLAMA_BASE_URL` / `ASSISTANT_OLLAMA_MODELS` | not set / `qwen3` | A local Ollama server, e.g. `http://localhost:11434`, and its models |
+| `OPENAI_COMPATIBLE_BASE_URL` / `ASSISTANT_OPENAI_COMPATIBLE_MODELS` | not set | Any OpenAI-compatible server, e.g. `http://localhost:1234/v1`, and its models |
+| `OPENAI_COMPATIBLE_API_KEY` / `OPENAI_COMPATIBLE_LABEL` | not set / `OpenAI-compatible` | Its key, if it needs one, and the name shown in the model picker |
+| `ASSISTANT_DEFAULT_MODEL` | first model | Model chosen when the person has not picked one, as `provider:model` (e.g. `ollama:qwen3`) |
+| `ASSISTANT_DAILY_TOKENS_PER_USER` / `ASSISTANT_DAILY_TOKENS_TOTAL` | `200000` / `2000000` | Daily token budgets (UTC days) per person and for everyone together |
+| `ASSISTANT_REQUESTS_PER_MINUTE` | `6` | Questions per person and minute |
+| `ASSISTANT_MAX_STEPS` / `ASSISTANT_MAX_OUTPUT_TOKENS` / `ASSISTANT_TIMEOUT_SECONDS` | `4` / `4096` / `90` | Model calls per question, answer length per call, longest answer time |
+
+**Privacy: what is sent to the provider.** The question, the last few messages of the conversation shown in the panel, a fixed instruction text, the list of tools the person may use, and the results of the lookups the model asks for: product, category and supplier names, stock figures, prices, order numbers with customer *names* and amounts, sales and purchase figures, and pending approval summaries. **Never sent:** customer email addresses, phone numbers or addresses, staff accounts, passwords, tokens, the audit log, settings, or API keys (a key goes only into the request header to its own provider). With Ollama or a server on your own network nothing leaves it.
+
+**What is kept.** No conversations: the thread lives in the browser tab and is gone on reload. The server stores only token counts per person, model and day (for the budgets) and one audit entry per question with the model, the tools used and the outcome, never the question or the answer. Keys come from environment variables only and are never stored, logged or sent to the browser. See [ADR 0007](docs/adr/0007-provider-agnostic-assistant.md) for the design.
 
 ## API overview
 

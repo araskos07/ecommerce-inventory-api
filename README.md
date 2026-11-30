@@ -286,8 +286,8 @@ Everything is documented and testable in Swagger UI at `/swagger-ui.html`.
 |---|---|---|
 | Auth | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others` | Public / signed in |
 | Catalogue | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | `PRODUCTS_*`, `CATEGORIES_*` |
-| Inventory | `/api/stock`, `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` | `STOCK_*`, `PURCHASES_*` |
-| Sales | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`) | `ORDERS_*`, `CUSTOMERS_*` |
+| Inventory | `/api/stock` (+ `/summary`), `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` (+ `/suppliers`); lists are paged (`page`, `size` up to 500, `sort`) | `STOCK_*`, `PURCHASES_*` |
+| Sales | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`, `/stats`, `/top`) | `ORDERS_*`, `CUSTOMERS_*` |
 | Insight | `/api/dashboard`, `/api/reports/sales`, `/api/reports/sales.csv` | `DASHBOARD_VIEW`, `REPORTS_VIEW` |
 | Approvals | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Signed in / `APPROVALS_DECIDE` |
 | Everyone | `GET /api/search?q=`, `GET /api/notifications`, `POST /api/auth/password` | Signed in (results filtered by role) |

@@ -35,6 +35,10 @@ public class SessionMaintenance {
     @Scheduled(cron = "0 30 3 * * *")
     @SchedulerLock(name = "session-maintenance", lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
     public void cleanUp() {
+        com.araskos.ecommerce.security.Actor.runAsSystem(this::cleanUpAsSystem);
+    }
+
+    private void cleanUpAsSystem() {
         LocalDateTime now = LocalDateTime.now();
         int[] removed = transactions.execute(status -> new int[]{
                 sessions.deleteOlderThan(now.minus(SESSIONS_KEPT)),

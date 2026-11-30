@@ -74,6 +74,10 @@ public class DemoDataSeeder implements ApplicationRunner {
     // so one rejected demo order does not roll back everything else.
     @Override
     public void run(ApplicationArguments args) {
+        com.araskos.ecommerce.security.Actor.runAsSystem(this::seed);
+    }
+
+    private void seed() {
         if (productRepository.countByDeletedAtIsNull() == 0) {
             simulateShop();
         }

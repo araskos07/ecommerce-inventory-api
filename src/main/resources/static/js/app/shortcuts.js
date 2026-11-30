@@ -7,22 +7,31 @@ import { FLOOR_NAV } from './nav.js';
 import { newOrder } from './pages/orders.js';
 import { searchInput } from './search.js';
 import { can, session } from './session.js';
-import { closePop, drawer, openPop } from './ui.js';
+import { closePop, drawer, keepFocusIn, openPop } from './ui.js';
 
 export function showHelp() {
   const keys = [['/', 'Search everything'], [`${MOD} K`, 'Search everything'], ['g then d', 'Overview'], ['g then o', 'Orders'], ['g then c', 'Customers'],
     ['g then s', 'Stock'], ['g then u', 'Purchases'], ['g then p', 'Products'], ['g then a', 'Approvals'], ['g then r', 'Reports'],
     ['n', 'New order'], [`${MOD} Enter`, 'Save the open form'], ...(assistant.status?.available ? [[`${MOD} J`, 'Ask the assistant']] : []),
     ['Esc', 'Close panel or menu'], ['?', 'This list']].map(([k, d]) => [k, t(d)]);
+  if ($('.help')) return;
+  const opener = document.activeElement;
   const el = document.createElement('div');
   el.className = 'help';
-  el.innerHTML = `<div role="dialog" aria-label="${t('Keyboard shortcuts')}"><div class="pop-head" style="border-radius:6px 6px 0 0">${t('Keyboard shortcuts')}<button type="button" data-x>${t('Close')}</button></div>
+  el.innerHTML = `<div role="dialog" aria-modal="true" aria-label="${t('Keyboard shortcuts')}"><div class="pop-head" style="border-radius:6px 6px 0 0">${t('Keyboard shortcuts')}<button type="button" data-x>${t('Close')}</button></div>
     <dl>${keys.map(([k, d]) => `<dt>${k.split(' ').map((p) => (p === 'then' ? ` ${t('then')} ` : `<kbd>${p}</kbd>`)).join('')}</dt><dd>${esc(d)}</dd>`).join('')}</dl></div>`;
   document.body.appendChild(el);
-  const close = () => el.remove();
+  // A modal dialog: the focus stays on it while it is open and goes back where it was when it closes
+  const close = () => {
+    el.remove();
+    if (opener && document.contains(opener) && opener !== document.body) opener.focus();
+  };
   el.onclick = (e) => { if (e.target === el || e.target.dataset.x !== undefined) close(); };
-  el.tabIndex = -1; el.focus();
-  el.onkeydown = (e) => { if (e.key === 'Escape') close(); };
+  el.querySelector('[data-x]').focus();
+  el.onkeydown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+    keepFocusIn(el, e);
+  };
 }
 
 // Keyboard shortcuts

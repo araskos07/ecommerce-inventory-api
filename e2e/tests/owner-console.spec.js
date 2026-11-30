@@ -10,24 +10,30 @@ test('the owner sees the team and creates a reset link that sets a new password'
   await expect(page.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
 
   await openPage(page, 'Team & roles');
-  const accounts = page.locator('#accounts');
+  // The chain of command lists everyone; the account table below pages through them by role and name
   for (const person of [OWNER, MANAGER, WAREHOUSE, SALES]) {
-    await expect(accounts.getByRole('cell', { name: person.email, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp(`^${person.fullName}`) })).toBeVisible();
   }
+  const accounts = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Last sign-in' }) });
+  await expect(accounts.getByRole('cell', { name: MANAGER.email, exact: true })).toBeVisible();
+  await expect(accounts.getByRole('cell', { name: OWNER.email, exact: true })).toBeVisible();
 
   // A new staff member, then a reset link for them
-  const email = `staff-${unique()}@e2e.local`;
+  const id = unique();
+  const email = `staff-${id}@e2e.local`;
+  const name = `Reset Tester${id}`;
   await page.getByRole('button', { name: 'Add staff' }).click();
   const form = page.getByRole('dialog', { name: 'Add team member' });
   await form.getByLabel('First name').fill('Reset');
-  await form.getByLabel('Last name').fill('Tester');
+  await form.getByLabel('Last name').fill(`Tester${id}`);
   await form.getByLabel('Work email').fill(email);
   await form.getByLabel('Starting password').fill('Starting-pass-1');
   await form.getByRole('button', { name: 'Add to the team' }).click();
-  await expect(toast(page, 'Reset Tester added as Warehouse')).toBeVisible();
+  await expect(toast(page, `${name} added as Warehouse`)).toBeVisible();
 
-  await accounts.getByRole('row', { name: new RegExp(email) }).click();
-  const panel = page.getByRole('dialog', { name: 'Reset Tester' });
+  // Earlier runs leave their own test accounts behind, so the person is picked from the chain of command
+  await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  const panel = page.getByRole('dialog', { name });
   await panel.getByRole('button', { name: 'Create reset link' }).click();
   const link = panel.getByRole('textbox', { name: 'Password reset link' });
   await expect(link).toHaveValue(/\/#\/reset\/[A-Za-z0-9_-]{20,}$/);

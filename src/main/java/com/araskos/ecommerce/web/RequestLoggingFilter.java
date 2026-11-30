@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.web;
 
+import com.araskos.ecommerce.common.LogSanitizer;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,8 +48,8 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
                 long millis = (System.nanoTime() - started) / 1_000_000;
                 int status = response.getStatus();
                 String line = "{} {} {} {}ms user={} ip={}";
-                Object[] args = {request.getMethod(), path, status, millis,
-                        MDC.get("userId") == null ? "-" : MDC.get("userId"), request.getRemoteAddr()};
+                Object[] args = {LogSanitizer.sanitize(request.getMethod()), LogSanitizer.sanitize(path), status, millis,
+                        LogSanitizer.sanitize(MDC.get("userId")), LogSanitizer.sanitize(request.getRemoteAddr())};
                 if (status >= 500) {
                     ACCESS.error(line, args);
                 } else if (status == 401 || status == 403 || status == 429) {

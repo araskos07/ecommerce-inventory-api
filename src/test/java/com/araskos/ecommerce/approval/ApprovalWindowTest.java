@@ -29,4 +29,10 @@ class ApprovalWindowTest {
 
         assertThat(window.start()).isEqualTo(LocalDateTime.of(2026, 10, 24, 13, 0));
     }
+
+    @Test
+    void supplierNamesAreFoldedFullyNotOnlyLowerCased() {
+        assertThat(ApprovalWindow.supplierKey("Straße Logistik")).isEqualTo(ApprovalWindow.supplierKey("STRASSE LOGISTIK"));
+        assertThat(ApprovalWindow.supplierKey("ΟΔΟΣ")).isEqualTo(ApprovalWindow.supplierKey("οδοσ"));
+    }
 }

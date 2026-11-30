@@ -74,8 +74,8 @@ public class ApprovalWindow {
 
     /**
      * A supplier name as it is grouped, the same in every server language: compatibility forms unified (NFKC,
-     * so full-width "Ａcme" is "Acme"), look-alike letters replaced by their Latin twins, lower case with the
-     * Greek final sigma folded to σ, and everything but letters and digits removed (spaces, punctuation and
+     * so full-width "Ａcme" is "Acme"), look-alike letters replaced by their Latin twins, case folded (upper,
+     * then lower case, so "Straße" is "STRASSE") with the Greek final sigma folded to σ, and everything but letters and digits removed (spaces, punctuation and
      * combining marks), so "Acme Ltd", "ACME  ltd." and "ΟΣ"/"οσ" each group together. Stored as the
      * SHA-256 of that text in hex: always 64 characters, however much NFKC expands a valid name.
      */
@@ -92,13 +92,18 @@ public class ApprovalWindow {
 
     static String groupedName(String supplierName) {
         String compatible = Normalizer.normalize(supplierName, Normalizer.Form.NFKC);
-        String lower = lookalikes(compatible).toLowerCase(Locale.ROOT);
+        String lower = fold(lookalikes(compatible));
         StringBuilder key = new StringBuilder(lower.length());
         lookalikes(lower).codePoints()
                 .map(c -> c == 'ς' ? 'σ' : c)
                 .filter(Character::isLetterOrDigit)
                 .forEach(key::appendCodePoint);
         return key.toString();
+    }
+
+    // Full case folding: upper case first, so "ß" and "SS" (and other one-to-many letters) end up the same
+    private static String fold(String text) {
+        return text.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT);
     }
 
     private static String lookalikes(String text) {

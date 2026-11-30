@@ -190,6 +190,40 @@ class HardeningTests {
         assertStock(product, 16);
     }
 
+    @Test
+    void unsupportedAndUnreadableImageSignaturesReturnClientErrors() throws Exception {
+        long product = product();
+        for (String content : List.of("<svg onload='alert(1)'/>", "<html>bad</html>", "x")) {
+            call(owner, multipart("/api/products/" + product + "/image")
+                    .file(new MockMultipartFile("file", "image.png", "image/png", content.getBytes(StandardCharsets.UTF_8))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("Only JPG, PNG and WebP images are supported"));
+        }
+        MockMultipartFile unreadable = new MockMultipartFile("file", "x.png", "image/png", new byte[]{1}) {
+            @Override public java.io.InputStream getInputStream() throws IOException { throw new IOException("Unreadable"); }
+        };
+        assertThatThrownBy(() -> imageStorage.storeProductImage(product, unreadable))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Only JPG, PNG and WebP images are supported");
+        call(owner, multipart("/api/products/" + product + "/image").file(unreadable))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Only JPG, PNG and WebP images are supported"));
+        call(owner, get("/api/products/" + product)).andExpect(jsonPath("$.imageUrl").isEmpty());
+    }
+
+    @Test
+    void supportedImagesAreServedWithSafeNamesAndHeaders() throws Exception {
+        long product = product();
+        String url = JsonPath.read(body(call(owner, multipart("/api/products/" + product + "/image")
+                .file(image())).andExpect(status().isOk())), "$.imageUrl");
+        try {
+            assertThat(url).matches("/uploads/products/" + product + "-[0-9a-f]{8}\\.png");
+            mvc.perform(get(url)).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("image/png"))
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+        } finally {
+            call(owner, delete("/api/products/" + product + "/image")).andExpect(status().isOk());
+        }
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

@@ -154,6 +154,8 @@ Controllers → Services (rules, transactions, audit) → Repositories → Postg
                                      ApprovalDecisionService.approve() runs the action later
 ```
 
+Tasarım kararları [docs/adr](docs/adr/README.md) altında, ele aldıkları riskler ise [tehdit modelinde](docs/threat-model.md) kayıtlıdır.
+
 Kod, özelliklere göre düzenlenmiştir:
 
 ```

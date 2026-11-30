@@ -6,6 +6,12 @@ If you find a security problem, please do not open a public issue. Email the mai
 address on [his GitHub profile](https://github.com/araskos07) with the steps to reproduce it. You will
 get an answer within a few days.
 
+## Design and threat model
+
+The [threat model](docs/threat-model.md) lists the actors, assets, trust boundaries, controls and remaining
+risks. The [architecture decision records](docs/adr/README.md) explain why the main security mechanisms
+(sessions, locking, throttling, proxy trust) work the way they do.
+
 ## How the application protects itself
 
 | Area | Measure |

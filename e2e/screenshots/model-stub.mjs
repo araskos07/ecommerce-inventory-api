@@ -5,6 +5,8 @@
 // tool result the app sends back, so it matches the demo data on screen. No dependencies: node model-stub.mjs
 import { createServer } from 'node:http';
 
+// Only this computer can reach it unless HOST says otherwise (the compose service listens inside its network)
+const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8090);
 const MODEL = 'local-model';
 
@@ -84,4 +86,4 @@ createServer((req, res) => {
       res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: String(err.message), code: 500 } }));
     }
   });
-}).listen(PORT, () => console.log(`Model stub listening on ${PORT}`));
+}).listen(PORT, HOST, () => console.log(`Model stub listening on ${HOST}:${PORT}`));

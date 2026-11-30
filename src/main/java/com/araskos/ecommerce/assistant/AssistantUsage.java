@@ -23,11 +23,12 @@ import java.util.UUID;
  * counts are shared by every instance; the same portable SQL runs on PostgreSQL and on the test database.
  * <p>
  * Before every model call the worst case it can cost is reserved: one row in assistant_reservation with an id,
- * the day and the time it was made, written while the day's lock rows in assistant_budget (one for everyone,
+ * the day, the model and an expiry fixed when it is made (this instance's answer time limit plus a margin),
+ * written while the day's lock rows in assistant_budget (one for everyone,
  * one for the person) are held, so calls running at the same time on any instance cannot together spend more
  * than the budgets allow. Settling deletes the row and counts what was used, on the reservation's day. A
- * reservation whose call never settled (the process died) is released once it is older than the answer time
- * limit plus a margin: on the next reservation and by the nightly clean-up.
+ * reservation whose call never settled (the process died) is released once its own expiry has passed, by any
+ * instance: on the next reservation and by the nightly clean-up.
  */
 @Component
 public class AssistantUsage {
@@ -82,7 +83,7 @@ public class AssistantUsage {
      * Reserves {@code tokens} for one model call when the person's and everyone's use plus reservations stay
      * within the limits. Returns null, reserving nothing, when they would not.
      */
-    public Reservation reserve(long userId, long tokens, long perUser, long total) {
+    public Reservation reserve(long userId, String model, long tokens, long perUser, long total) {
         releaseStale();
         LocalDate today = day();
         return tx.execute(status -> {
@@ -94,8 +95,10 @@ public class AssistantUsage {
                 return null;
             }
             String id = UUID.randomUUID().toString();
-            jdbc.update("insert into " + reservations + " (id, budget_day, user_id, tokens, created_at) values (?, ?, ?, ?, ?)",
-                    id, day, userId, tokens, Timestamp.valueOf(LocalDateTime.now(clock.withZone(ZoneOffset.UTC))));
+            LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
+            jdbc.update("insert into " + reservations + " (id, budget_day, user_id, model, tokens, created_at, expires_at)"
+                            + " values (?, ?, ?, ?, ?, ?, ?)", id, day, userId, modelKey(model), tokens,
+                    Timestamp.valueOf(now), Timestamp.valueOf(now.plus(staleAfter)));
             return new Reservation(id, today, tokens);
         });
     }
@@ -119,14 +122,18 @@ public class AssistantUsage {
         });
     }
 
-    /** Releases reservations older than the answer time limit plus a margin; their calls cannot still be running. */
+    /** Releases reservations whose own expiry has passed; their calls cannot still be running. */
     public int releaseStale() {
-        LocalDateTime before = LocalDateTime.now(clock.withZone(ZoneOffset.UTC)).minus(staleAfter);
-        int released = jdbc.update("delete from " + reservations + " where created_at < ?", Timestamp.valueOf(before));
+        LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
+        int released = jdbc.update("delete from " + reservations + " where expires_at < ?", Timestamp.valueOf(now));
         if (released > 0) {
             log.warn("Released {} assistant token reservations left by calls that never finished", released);
         }
         return released;
+    }
+
+    private static String modelKey(String model) {
+        return model.length() > 120 ? model.substring(0, 120) : model;
     }
 
     private static String person(long userId) {

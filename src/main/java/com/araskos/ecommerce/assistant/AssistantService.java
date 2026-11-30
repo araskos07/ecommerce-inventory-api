@@ -387,7 +387,7 @@ public class AssistantService {
     private ChatResponse call(Ticket ticket, String modelId, ModelCatalog.Selected selected, ChatRequest request,
                               CallGuard guard, long[] tokens) {
         long userId = ticket.userId();
-        AssistantUsage.Reservation reserved = usage.reserve(userId, request.maxTokens() + estimateTokens(request),
+        AssistantUsage.Reservation reserved = usage.reserve(userId, modelId, request.maxTokens() + estimateTokens(request),
                 properties.dailyTokensPerUser(), properties.dailyTokensTotal());
         if (reserved == null) {
             return null;

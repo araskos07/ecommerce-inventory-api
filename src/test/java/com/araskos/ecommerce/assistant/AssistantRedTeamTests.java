@@ -410,7 +410,7 @@ class AssistantRedTeamTests {
             for (int i = 0; i < threads; i++) {
                 results.add(pool.submit(() -> {
                     start.await();
-                    return usage.reserve(sales.id, 10_000, 50_000, 10_000_000);
+                    return usage.reserve(sales.id, SCRIPTED, 10_000, 50_000, 10_000_000);
                 }));
             }
             start.countDown();
@@ -463,9 +463,9 @@ class AssistantRedTeamTests {
         Staff sales = staff(Role.SALES);
         MovableClock clock = new MovableClock(java.time.Instant.parse("2026-11-30T23:59:30Z"));
         AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", 90, clock);
-        AssistantUsage.Reservation beforeMidnight = usage.reserve(sales.id, 7_000, 50_000, 10_000_000);
+        AssistantUsage.Reservation beforeMidnight = usage.reserve(sales.id, SCRIPTED, 7_000, 50_000, 10_000_000);
         clock.now = java.time.Instant.parse("2026-12-01T00:00:30Z");
-        AssistantUsage.Reservation afterMidnight = usage.reserve(sales.id, 4_000, 50_000, 10_000_000);
+        AssistantUsage.Reservation afterMidnight = usage.reserve(sales.id, SCRIPTED, 4_000, 50_000, 10_000_000);
         usage.settle(beforeMidnight, sales.id, SCRIPTED, 300, 200);
 
         // The new day keeps its own reservation; the old day's is gone and its use is counted on that day
@@ -488,28 +488,31 @@ class AssistantRedTeamTests {
         assertThat(AssistantService.estimateTokens(3000)).isGreaterThanOrEqualTo(1500);
 
         Staff sales = staff(Role.SALES);
-        AssistantUsage.Reservation r = usage.reserve(sales.id, 10_000, 50_000, 10_000_000);
+        AssistantUsage.Reservation r = usage.reserve(sales.id, SCRIPTED, 10_000, 50_000, 10_000_000);
         // The provider reports more than was reserved: it is counted in full, and once over the cap nothing more starts
         usage.settle(r, sales.id, SCRIPTED, 40_000, 15_000);
         assertThat(usage.usedToday(sales.id)).isEqualTo(55_000);
-        assertThat(usage.reserve(sales.id, 1, 50_000, 10_000_000)).isNull();
+        assertThat(usage.reserve(sales.id, SCRIPTED, 1, 50_000, 10_000_000)).isNull();
     }
 
     @Test
-    void reservationsOfCallsThatNeverFinishedAreReleased() {
+    void reservationsExpireByTheirOwnDeadlineWhicheverInstanceSweeps() {
         Staff sales = staff(Role.SALES);
         MovableClock clock = new MovableClock(java.time.Instant.now());
-        AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", 90, clock);
-        // A call reserves and its process dies: nothing ever settles it
-        assertThat(usage.reserve(sales.id, 30_000, 50_000, 10_000_000)).isNotNull();
-        assertThat(usage.reserve(sales.id, 30_000, 50_000, 10_000_000)).isNull();
-        // After the answer time limit plus a margin, the next reservation releases it
+        // An instance with a long answer time limit reserves; one with a short limit sweeps later
+        AssistantUsage patient = new AssistantUsage(jdbc, transactionManager, "", 900, clock);
+        AssistantUsage hasty = new AssistantUsage(jdbc, transactionManager, "", 90, clock);
+        assertThat(patient.reserve(sales.id, SCRIPTED, 30_000, 50_000, 10_000_000)).isNotNull();
         clock.now = clock.now.plus(java.time.Duration.ofMinutes(7));
-        assertThat(usage.reserve(sales.id, 30_000, 50_000, 10_000_000)).isNotNull();
-        assertThat(usage.reservedToday(sales.id)).isEqualTo(30_000);
-        // The nightly clean-up does the same for reservations nobody touches again
-        jdbc.update("update assistant_reservation set created_at = ? where user_id = ?",
-                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(2)), sales.id);
+        hasty.releaseStale();
+        assertThat(hasty.reservedToday(sales.id)).isEqualTo(30_000);
+        // Past its own deadline (15 minutes plus the margin) any instance releases it
+        clock.now = clock.now.plus(java.time.Duration.ofMinutes(14));
+        assertThat(hasty.reserve(sales.id, SCRIPTED, 1_000, 50_000, 10_000_000)).isNotNull();
+        assertThat(hasty.reservedToday(sales.id)).isEqualTo(1_000);
+        // The nightly clean-up releases reservations nobody touches again
+        jdbc.update("update assistant_reservation set expires_at = ? where user_id = ?",
+                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1)), sales.id);
         sessionMaintenance.cleanUp();
         assertThat(jdbc.queryForObject("select count(*) from assistant_reservation where user_id = ?", Long.class, sales.id)).isZero();
     }

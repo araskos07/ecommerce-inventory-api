@@ -9,10 +9,11 @@ import { newStaff } from './pages/console.js';
 import { editCustomer } from './pages/customers.js';
 import { newOrder, openOrder } from './pages/orders.js';
 import { editProduct } from './pages/products.js';
+import { openProfile } from './pages/profile.js';
 import { newPurchase } from './pages/purchases.js';
 import { adjustStock } from './pages/stock.js';
 import { can } from './session.js';
-import { openProfile, setLanguage, toggleTheme } from './shell.js';
+import { setLanguage, toggleTheme } from './shell.js';
 import { closePop } from './ui.js';
 
 // ---------- Global search ----------

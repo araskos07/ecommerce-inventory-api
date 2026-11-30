@@ -939,6 +939,7 @@
   const REFUSAL_LABEL = {
     out_of_scope: 'I can only help with questions about this shop: stock, products, orders, sales, purchases, approvals and customer figures, and with using Depotly.',
     blocked: 'This answer was withheld because it contained something the assistant does not give out, such as code or its own instructions.',
+    no_answer: 'The assistant could not find an answer to this question. Try asking it differently.',
   };
   const NOTICE_LABEL = {
     step_limit: 'The question needed more lookups than allowed. Try asking something narrower.',

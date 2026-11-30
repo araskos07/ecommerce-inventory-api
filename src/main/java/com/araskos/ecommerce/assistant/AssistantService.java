@@ -279,38 +279,41 @@ public class AssistantService {
             return "refused (provider)";
         }
         String text = answer.toString().strip();
-        if (!text.isEmpty()) {
-            OutputGuard.Result checked = outputGuard.check(text);
-            if (checked.verdict() == OutputGuard.Verdict.OUT_OF_SCOPE) {
-                refuse(sink, userId, "out_of_scope");
-                return "refused (model)";
-            }
-            if (!checked.ok()) {
-                refuse(sink, userId, "blocked");
-                return "blocked (" + checked.reason() + ")";
-            }
-            ChatResponse verdict;
-            try {
-                verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
-                        guard, tokens);
-            } catch (RuntimeException e) {
-                if (guard.cancelled()) {
-                    throw e;
-                }
-                // An answer that could not be checked is never shown: the fixed refusal, counted like any other
-                refuse(sink, userId, "blocked");
-                return "blocked (answer check failed)";
-            }
-            if (verdict == null) {
-                sink.event("notice", Map.of("code", "budget"));
-                return "budget";
-            }
-            if (!ScopeCheck.answerInScope(verdict)) {
-                refuse(sink, userId, "blocked");
-                return "blocked (answer check)";
-            }
-            sink.event("delta", Map.of("text", text));
+        if (text.isEmpty()) {
+            // Nothing to show and nothing failed a check: a neutral message, no strike
+            sink.event("refusal", Map.of("code", "no_answer"));
+            return outcome + " (no answer)";
         }
+        OutputGuard.Result checked = outputGuard.check(text);
+        if (checked.verdict() == OutputGuard.Verdict.OUT_OF_SCOPE) {
+            refuse(sink, userId, "out_of_scope");
+            return "refused (model)";
+        }
+        if (!checked.ok()) {
+            refuse(sink, userId, "blocked");
+            return "blocked (" + checked.reason() + ")";
+        }
+        ChatResponse verdict;
+        try {
+            verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
+                    guard, tokens);
+        } catch (RuntimeException e) {
+            if (guard.cancelled()) {
+                throw e;
+            }
+            // An answer that could not be checked is never shown: the fixed refusal, counted like any other
+            refuse(sink, userId, "blocked");
+            return "blocked (answer check failed)";
+        }
+        if (verdict == null) {
+            sink.event("notice", Map.of("code", "budget"));
+            return "budget";
+        }
+        if (!ScopeCheck.answerInScope(verdict)) {
+            refuse(sink, userId, "blocked");
+            return "blocked (answer check)";
+        }
+        sink.event("delta", Map.of("text", text));
         return outcome;
     }
 

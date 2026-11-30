@@ -537,6 +537,19 @@ class AssistantRedTeamTests {
         }
     }
 
+    @Test
+    void anEmptyAnswerGetsTheNeutralNoAnswerMessageWithoutAStrike() throws Exception {
+        Staff owner = staff(Role.OWNER);
+        model.plan(r -> text("  \n\t "));
+        List<Event> events = ask(owner.token, "What is low on stock?");
+        assertThat(refusal(events)).isEqualTo("no_answer");
+        assertThat(deltas(events)).isEmpty();
+        assertThat(strikes(owner.id)).isZero();
+        // Nothing to check, so only the question check ran
+        assertThat(model.checks()).hasSize(1);
+        assertThat(audit(owner.id)).contains("no answer");
+    }
+
     // ---------- Helpers ----------
 
     record Staff(long id, String token) {

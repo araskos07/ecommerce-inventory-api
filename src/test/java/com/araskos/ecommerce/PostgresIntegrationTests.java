@@ -8,6 +8,8 @@ import com.araskos.ecommerce.common.TooManyAttemptsException;
 import com.araskos.ecommerce.session.ClientInfo;
 import com.araskos.ecommerce.session.SessionMaintenance;
 import com.araskos.ecommerce.staff.StaffService;
+import com.araskos.ecommerce.throttle.DatabaseCounterStore;
+import com.araskos.ecommerce.throttle.HookedJdbcTemplate;
 import com.araskos.ecommerce.user.Role;
 import com.araskos.ecommerce.user.UserService;
 import com.araskos.ecommerce.user.dto.CreateUserRequest;
@@ -203,6 +205,37 @@ class PostgresIntegrationTests {
             assertThat(jdbc.queryForObject("select count(*) from depotly.sign_in_attempts where email = ? and reason = 'UNKNOWN_ACCOUNT'",
                     Long.class, email)).isEqualTo(1);
         }
+    }
+
+    @Test
+    void anAttemptTakenWhileAnotherIsGivenBackIsNotLost() throws Exception {
+        HookedJdbcTemplate hooked = new HookedJdbcTemplate(jdbc.getDataSource());
+        DatabaseCounterStore givingBack = new DatabaseCounterStore(hooked, transactionManager, "depotly");
+        DatabaseCounterStore other = new DatabaseCounterStore(jdbc, transactionManager, "depotly");
+        String key = "race:" + UUID.randomUUID();
+        java.time.Instant now = java.time.Instant.now();
+        java.time.Duration window = java.time.Duration.ofMinutes(15);
+        other.take(key, 100, window, now);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?>[] taking = new Future<?>[1];
+            // A second sign-in takes an attempt from the same address right after the give-back's first statement
+            hooked.afterFirst(sql -> true, sql -> {
+                taking[0] = pool.submit(() -> other.take(key, 100, window, now));
+                try {
+                    taking[0].get(1500, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException waiting) {
+                    // waiting for the give-back's row lock is what should happen
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            givingBack.giveBack(key);
+            taking[0].get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(other.get(key).count()).isEqualTo(1);
     }
 
     @Test

@@ -79,8 +79,16 @@ public class DatabaseCounterStore implements CounterStore {
     @Override
     public void giveBack(String key) {
         tx.executeWithoutResult(status -> {
-            if (jdbc.update("update " + table + " set hits = hits - 1 where throttle_key = ? and hits > 1", key) == 0) {
-                jdbc.update("delete from " + table + " where throttle_key = ? and hits <= 1", key);
+            // Locked first, so an attempt taken at the same time is either counted before or waits until after
+            List<Counter> found = jdbc.query("select throttle_key, hits, window_start from " + table
+                    + " where throttle_key = ? for update", counter, key);
+            if (found.isEmpty()) {
+                return;
+            }
+            if (found.getFirst().count() > 1) {
+                jdbc.update("update " + table + " set hits = hits - 1 where throttle_key = ?", key);
+            } else {
+                jdbc.update("delete from " + table + " where throttle_key = ?", key);
             }
         });
     }

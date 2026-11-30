@@ -687,7 +687,8 @@
   function showHelp() {
     const keys = [['/', 'Search everything'], [`${MOD} K`, 'Search everything'], ['g then d', 'Overview'], ['g then o', 'Orders'], ['g then c', 'Customers'],
       ['g then s', 'Stock'], ['g then u', 'Purchases'], ['g then p', 'Products'], ['g then a', 'Approvals'], ['g then r', 'Reports'],
-      ['n', 'New order'], [`${MOD} Enter`, 'Save the open form'], ['Esc', 'Close panel or menu'], ['?', 'This list']].map(([k, d]) => [k, t(d)]);
+      ['n', 'New order'], [`${MOD} Enter`, 'Save the open form'], ...(assistant.status?.available ? [[`${MOD} J`, 'Ask the assistant']] : []),
+      ['Esc', 'Close panel or menu'], ['?', 'This list']].map(([k, d]) => [k, t(d)]);
     const el = document.createElement('div');
     el.className = 'help';
     el.innerHTML = `<div role="dialog" aria-label="${t('Keyboard shortcuts')}"><div class="pop-head" style="border-radius:6px 6px 0 0">${t('Keyboard shortcuts')}<button type="button" data-x>${t('Close')}</button></div>
@@ -808,6 +809,329 @@
 
   $('#menu-toggle').addEventListener('click', () => document.body.classList.toggle('nav-open'));
   $('#nav').addEventListener('click', (e) => { if (e.target.closest('a')) document.body.classList.remove('nav-open'); });
+
+  // ---------- Assistant ----------
+  // A side panel that answers questions with read-only lookups. It exists only when the server has a model
+  // provider configured; the answer streams over a POST (fetch + ReadableStream), because EventSource cannot
+  // send the Authorization header. Nothing is kept on the server: the conversation lives in this page only.
+
+  /** Splits a text/event-stream into events. Handles LF, CRLF and CR line ends and chunks cut anywhere. */
+  const sseParser = () => {
+    let buffer = '';
+    const parse = (block) => {
+      let name = 'message';
+      const data = [];
+      for (const line of block.split('\n')) {
+        if (!line || line.startsWith(':')) continue;
+        const at = line.indexOf(':');
+        const field = at < 0 ? line : line.slice(0, at);
+        let value = at < 0 ? '' : line.slice(at + 1);
+        if (value.startsWith(' ')) value = value.slice(1);
+        if (field === 'event') name = value;
+        else if (field === 'data') data.push(value);
+      }
+      return data.length ? { event: name, data: data.join('\n') } : null;
+    };
+    const drain = (final) => {
+      const events = [];
+      let at = buffer.indexOf('\n\n');
+      while (at >= 0) {
+        const ev = parse(buffer.slice(0, at));
+        if (ev) events.push(ev);
+        buffer = buffer.slice(at + 2);
+        at = buffer.indexOf('\n\n');
+      }
+      if (final && buffer.trim()) {
+        const ev = parse(buffer);
+        if (ev) events.push(ev);
+        buffer = '';
+      }
+      return events;
+    };
+    return {
+      push(chunk) {
+        buffer += chunk;
+        // A CR at the very end may be the first half of a CRLF split across two chunks
+        const tail = buffer.endsWith('\r') ? '\r' : '';
+        buffer = buffer.slice(0, buffer.length - tail.length).replace(/\r\n?/g, '\n');
+        if (buffer.length > 1000000) throw new Error('Answer too large');
+        const events = drain(false);
+        buffer += tail;
+        return events;
+      },
+      flush() {
+        buffer = buffer.replace(/\r\n?/g, '\n');
+        return drain(true);
+      },
+    };
+  };
+
+  /**
+   * Renders the small Markdown subset the assistant writes (paragraphs, bold, italics, code, lists, tables,
+   * links to pages of this app). Everything is escaped first; only tags made here are ever added, and links
+   * can only point to known #/ pages, so model text can never inject markup or send someone elsewhere.
+   */
+  const mdToHtml = (src) => {
+    const escape = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const pages = ['dashboard', 'orders', 'customers', 'products', 'stock', 'purchases', 'categories', 'reports', 'approvals'];
+    const inline = (raw) => {
+      const codes = [];
+      let s = escape(raw).replace(/`([^`]+)`/g, (m, code) => { codes.push(code); return `\u0000${codes.length - 1}\u0000`; });
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*/g, '$1<em>$2</em>')
+        .replace(/\[([^\]]+)\]\(([^\s\x29]+)\x29/g, (m, label, href) => {
+          const page = /^#\/([a-z]+)(\/[A-Za-z0-9-]+)?$/.exec(href);
+          return page && pages.includes(page[1]) ? `<a href="${href}">${label}</a>` : label;
+        });
+      return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${codes[Number(i)]}</code>`);
+    };
+    const out = [];
+    let para = [];
+    let list = '';
+    let table = null;
+    let code = null;
+    const flushPara = () => { if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; };
+    const flushList = () => { if (list) out.push(`</${list}>`); list = ''; };
+    const flushTable = () => {
+      if (!table) return;
+      const [head, ...rows] = table;
+      out.push(`<div class="md-table"><table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      table = null;
+    };
+    const lines = String(src ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').split('\n');
+    for (const line of lines) {
+      const text = line.trim();
+      if (text.startsWith('```')) {
+        if (code) { out.push(`<pre>${escape(code.join('\n'))}</pre>`); code = null; } else { flushPara(); flushList(); flushTable(); code = []; }
+        continue;
+      }
+      if (code) { code.push(line); continue; }
+      if (/^\|.*\|$/.test(text)) {
+        flushPara(); flushList();
+        if (!/^\|[\s:|-]+\|$/.test(text)) (table = table || []).push(text.slice(1, -1).split('|').map((c) => c.trim()));
+        continue;
+      }
+      flushTable();
+      const heading = /^#{1,6}\s+(.*)$/.exec(text);
+      const bullet = /^[-*•]\s+(.*)$/.exec(text);
+      const numbered = /^\d+[.\x29]\s+(.*)$/.exec(text);
+      if (!text) { flushPara(); flushList(); } else if (heading) {
+        flushPara(); flushList(); out.push(`<p class="md-h">${inline(heading[1])}</p>`);
+      } else if (bullet || numbered) {
+        const kind = bullet ? 'ul' : 'ol';
+        flushPara();
+        if (list !== kind) { flushList(); out.push(`<${kind}>`); list = kind; }
+        out.push(`<li>${inline((bullet || numbered)[1])}</li>`);
+      } else { flushList(); para.push(text); }
+    }
+    if (code) out.push(`<pre>${escape(code.join('\n'))}</pre>`);
+    flushTable(); flushPara(); flushList();
+    return out.join('');
+  };
+
+  const ASSISTANT_MODEL_KEY = 'depotly.assistant.model';
+  const TOOL_LABEL = {
+    stock_lookup: 'Looking up stock…', low_stock: 'Checking low stock…', product_search: 'Searching products…',
+    order_lookup: 'Looking up orders…', sales_report: 'Reading the sales report…', pending_approvals: 'Checking pending approvals…',
+    purchases_summary: 'Reading purchases…', customer_stats: 'Reading customer figures…',
+  };
+  const NOTICE_LABEL = {
+    step_limit: 'The question needed more lookups than allowed. Try asking something narrower.',
+    cut_off: 'The answer was cut off because it got too long.',
+    refused: 'The model declined to answer this question.',
+    budget: 'The daily limit was reached while answering.',
+  };
+
+  const assistant = {
+    status: null,
+    turns: [],
+    busy: null,
+    el: $('#assistant'),
+    btn: $('#assistant-btn'),
+    lastFocus: null,
+
+    async load() {
+      assistant.reset();
+      try { assistant.status = await get('/api/assistant/status'); } catch { assistant.status = null; }
+      assistant.btn.hidden = !assistant.status?.available;
+    },
+    reset() {
+      assistant.busy?.abort();
+      assistant.busy = null;
+      assistant.status = null;
+      assistant.turns = [];
+      assistant.el.hidden = true;
+      assistant.el.innerHTML = '';
+      assistant.btn.hidden = true;
+      assistant.btn.setAttribute('aria-expanded', 'false');
+    },
+    get open_() { return !assistant.el.hidden; },
+    model() {
+      const models = assistant.status?.models || [];
+      let saved = null;
+      try { saved = localStorage.getItem(ASSISTANT_MODEL_KEY); } catch { /* private mode */ }
+      return models.some((m) => m.id === saved) ? saved : assistant.status?.defaultModel;
+    },
+    toggle() { if (assistant.open_) assistant.close(); else assistant.open(); },
+    open() {
+      if (!assistant.status?.available) return;
+      closePop();
+      assistant.lastFocus = document.activeElement;
+      assistant.render();
+      assistant.el.hidden = false;
+      assistant.btn.setAttribute('aria-expanded', 'true');
+      assistant.el.querySelector('textarea').focus();
+    },
+    close() {
+      assistant.el.hidden = true;
+      assistant.btn.setAttribute('aria-expanded', 'false');
+      const back = assistant.lastFocus && document.contains(assistant.lastFocus) ? assistant.lastFocus : assistant.btn;
+      back.focus();
+    },
+    render() {
+      const models = assistant.status.models;
+      const groups = [...new Set(models.map((m) => m.providerLabel))];
+      const current = assistant.model();
+      const suggestions = [
+        can('STOCK_VIEW') && 'What is low on stock?',
+        can('ORDERS_VIEW') && 'Which orders are waiting to ship?',
+        can('REPORTS_VIEW') && 'How were sales last month?',
+        'What is waiting for approval?',
+      ].filter(Boolean).slice(0, 3);
+      assistant.el.innerHTML = `
+        <header class="drawer-head">
+          <h2 id="assistant-title">${t('Assistant')}</h2>
+          <label class="assistant-model" title="${t('Model')}"><span class="sr-only">${t('Model')}</span>
+            <select data-model aria-label="${t('Model')}">${groups.map((g) => `<optgroup label="${esc(g)}">${models.filter((m) => m.providerLabel === g).map((m) => `<option value="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.model)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+          <button class="icon-btn" type="button" data-clear title="${t('New conversation')}" aria-label="${t('New conversation')}">${I.plus}</button>
+          <button class="icon-btn" type="button" data-close title="${t('Close (Esc)')}" aria-label="${t('Close panel')}">${I.x}</button>
+        </header>
+        <div class="assistant-log" data-log aria-live="polite" aria-relevant="additions"></div>
+        <form class="assistant-ask" data-ask novalidate>
+          <textarea name="question" rows="2" maxlength="${assistant.status.maxQuestionChars || 1000}" placeholder="${t('Ask about stock, orders, sales…')}" aria-label="${t('Your question')}"></textarea>
+          <div class="assistant-bar"><span class="small muted">${t('Answers can be wrong. It only reads what your role can see.')}</span>
+            <button type="submit" class="btn btn-primary btn-sm" data-send>${t('Ask')}</button></div>
+        </form>`;
+      const log = assistant.el.querySelector('[data-log]');
+      if (!assistant.turns.length) {
+        log.innerHTML = `<div class="assistant-empty"><p>${t('Ask a question about your shop. The assistant looks things up with your permissions and cannot change anything.')}</p>
+          ${suggestions.map((s) => `<button type="button" class="btn btn-sm" data-suggest="${esc(s)}">${esc(t(s))}</button>`).join('')}</div>`;
+      } else {
+        assistant.turns.forEach((turn) => assistant.paintTurn(turn));
+      }
+      assistant.el.querySelector('[data-model]').onchange = (e) => {
+        try { localStorage.setItem(ASSISTANT_MODEL_KEY, e.target.value); } catch { /* private mode */ }
+      };
+      assistant.el.querySelector('[data-close]').onclick = () => assistant.close();
+      assistant.el.querySelector('[data-clear]').onclick = () => { assistant.busy?.abort(); assistant.turns = []; assistant.render(); assistant.el.querySelector('textarea').focus(); };
+      $$('[data-suggest]', log).forEach((b) => b.onclick = () => assistant.ask(t(b.dataset.suggest)));
+      const form = assistant.el.querySelector('[data-ask]');
+      const area = form.question;
+      area.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        if (assistant.busy) { assistant.busy.abort(); return; }
+        const q = area.value.trim();
+        if (q) { area.value = ''; assistant.ask(q); }
+      };
+      assistant.syncBusy();
+    },
+    syncBusy() {
+      const send = assistant.el.querySelector('[data-send]');
+      if (send) send.textContent = assistant.busy ? t('Stop') : t('Ask');
+      assistant.el.querySelector('[data-log]')?.setAttribute('aria-busy', assistant.busy ? 'true' : 'false');
+    },
+    paintTurn(turn) {
+      const log = assistant.el.querySelector('[data-log]');
+      if (!log) return;
+      log.querySelector('.assistant-empty')?.remove();
+      if (!turn.el || !log.contains(turn.el)) {
+        turn.el = document.createElement('div');
+        turn.el.className = `assistant-msg from-${turn.role}`;
+        log.appendChild(turn.el);
+      }
+      if (turn.role === 'user') {
+        turn.el.textContent = turn.text;
+      } else {
+        const steps = turn.steps.map((s) => `<li>${esc(s)}</li>`).join('');
+        turn.el.innerHTML = `${steps ? `<ul class="assistant-steps">${steps}</ul>` : ''}<div class="md">${mdToHtml(turn.text)}</div>
+          ${turn.pending && !turn.text ? `<div class="skeleton" style="width:60%"></div>` : ''}
+          ${turn.notice ? `<p class="assistant-note">${esc(turn.notice)}</p>` : ''}
+          ${turn.error ? `<p class="assistant-note danger-text">${esc(turn.error)}</p>` : ''}`;
+      }
+      log.scrollTop = log.scrollHeight;
+    },
+    history() {
+      return assistant.turns.filter((x) => !x.pending && !x.error && x.text).slice(-12).map((x) => ({ role: x.role, text: x.text }));
+    },
+    async ask(question) {
+      if (assistant.busy) return;
+      const history = assistant.history();
+      const mine = { role: 'user', text: question };
+      const answer = { role: 'assistant', text: '', steps: [], pending: true, notice: '', error: '' };
+      assistant.turns.push(mine, answer);
+      assistant.paintTurn(mine);
+      assistant.paintTurn(answer);
+      const controller = new AbortController();
+      assistant.busy = controller;
+      assistant.syncBusy();
+      let frame = 0;
+      const repaint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; assistant.paintTurn(answer); }); };
+      try {
+        const res = await fetch('/api/assistant/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/problem+json', Authorization: 'Bearer ' + session.token },
+          body: JSON.stringify({ question, model: assistant.model(), history }),
+          signal: controller.signal,
+        });
+        if (res.status === 401) { session.token = null; showLogin(t('Your session has ended. Please sign in again.')); return; }
+        if (!res.ok || !res.body) {
+          let detail = '';
+          try { detail = (await res.json()).detail || ''; } catch { /* not JSON */ }
+          answer.error = detail ? I18N.server(detail) : t('Request failed ({n})', { n: res.status });
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        const parser = sseParser();
+        const handle = (ev) => {
+          let data = {};
+          try { data = JSON.parse(ev.data); } catch { return; }
+          if (ev.event === 'delta') { answer.text += String(data.text ?? ''); repaint(); }
+          else if (ev.event === 'tool') { answer.steps.push(data.allowed === false ? t('Not available for your role') : t(TOOL_LABEL[data.name] || 'Looking things up…')); repaint(); }
+          else if (ev.event === 'notice') { answer.notice = t(NOTICE_LABEL[data.code] || 'The answer may be incomplete.'); }
+          else if (ev.event === 'error') { answer.error = data.code === 'stopped' ? t('Stopped.') : I18N.server(String(data.message || t('The assistant could not answer.'))); }
+          else if (ev.event === 'done' && assistant.status) { assistant.status.remainingToday = data.remainingToday; }
+        };
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          parser.push(decoder.decode(value, { stream: true })).forEach(handle);
+        }
+        parser.push(decoder.decode());
+        parser.flush().forEach(handle);
+      } catch (err) {
+        answer.error = err.name === 'AbortError' ? t('Stopped.') : t('The assistant could not answer.');
+      } finally {
+        if (frame) cancelAnimationFrame(frame);
+        answer.pending = false;
+        if (!answer.text && !answer.error && !answer.notice) answer.error = t('The assistant could not answer.');
+        if (assistant.busy === controller) assistant.busy = null;
+        assistant.paintTurn(answer);
+        assistant.syncBusy();
+      }
+    },
+  };
+  assistant.btn.addEventListener('click', () => assistant.toggle());
+  assistant.el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); assistant.close(); }
+  });
+  // Links in answers go to pages of the app: open the page and keep the panel open beside it
+  assistant.el.addEventListener('click', (e) => { if (e.target.closest('.md a')) document.body.classList.remove('nav-open'); });
+  document.addEventListener('keydown', (e) => {
+    if (!session.user || !assistant.status?.available) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'j') { e.preventDefault(); assistant.toggle(); }
+  });
 
   // ---------- Overview ----------
 
@@ -1655,14 +1979,14 @@
     'category.update': 'Edited a category', 'category.delete': 'Deleted a category', 'customer.create': 'Added a customer',
     'customer.update': 'Edited a customer', 'customer.delete': 'Removed a customer', 'staff.create': 'Added a team member',
     'staff.role': 'Changed a role', 'staff.deactivate': 'Deactivated an account', 'staff.password': 'Reset a password',
-    'settings.update': 'Changed approval rules', 'security.session': 'Ended sessions',
+    'settings.update': 'Changed approval rules', 'security.session': 'Ended sessions', 'assistant.ask': 'Asked the assistant',
   };
   const PERM_LABEL = {
     DASHBOARD_VIEW: 'Overview', ORDERS_VIEW: 'See orders', ORDERS_CREATE: 'Take orders', ORDERS_FULFIL: 'Ship orders', ORDERS_CANCEL: 'Cancel orders',
     CUSTOMERS_VIEW: 'See customers', CUSTOMERS_MANAGE: 'Edit customers', PRODUCTS_VIEW: 'See products', PRODUCTS_MANAGE: 'Edit products & prices',
     CATEGORIES_VIEW: 'See categories', CATEGORIES_MANAGE: 'Edit categories', STOCK_VIEW: 'See stock', STOCK_ADJUST: 'Adjust stock',
     PURCHASES_VIEW: 'See purchases', PURCHASES_CREATE: 'Receive goods', REPORTS_VIEW: 'Reports', APPROVALS_DECIDE: 'Decide approvals',
-    STAFF_MANAGE: 'Manage team', AUDIT_VIEW: 'Audit log', SETTINGS_MANAGE: 'Approval rules',
+    STAFF_MANAGE: 'Manage team', AUDIT_VIEW: 'Audit log', SETTINGS_MANAGE: 'Approval rules', ASSISTANT_USE: 'Ask the assistant',
   };
   const auditColumns = [
     { key: 'when', label: 'When', render: (e) => `<span class="muted nowrap">${dateTime(e.createdAt)}</span>` },
@@ -1919,6 +2243,7 @@
     session.user = null;
     session.permissions = new Set();
     session.rules = null;
+    assistant.reset();
     appEl.hidden = true;
     drawerEl.hidden = true; backdrop.hidden = true;
     closePop();
@@ -1970,6 +2295,7 @@
     if (MOD !== 'Ctrl/⌘') $('#gsearch-key').textContent = MOD === '⌘' ? '⌘K' : 'Ctrl K';
     current = ''; space = '';
     refreshCounts();
+    assistant.load();
     route();
   }
 

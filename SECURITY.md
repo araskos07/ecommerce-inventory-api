@@ -63,7 +63,8 @@ or question can do.
 - **Data sent to the provider.** The question, the last few messages of the panel, a fixed instruction text,
   the tools the person may use, and the lookup results (product data, stock and prices, order numbers with
   customer names and amounts, sales and purchase figures, approval summaries). Customer email, phone and
-  address, staff accounts, passwords, tokens, settings and the audit log are never part of a tool result.
+  address, staff accounts, passwords, tokens, settings and the audit log are never part of a tool result;
+  email addresses and phone numbers typed into free text (order notes, reasons, names) are replaced first.
   Use Ollama or a server on your own network to keep everything in-house; check the retention terms of a
   hosted provider before enabling it.
 - **Keys and records.** Keys are read from environment variables only and go only into the request header for

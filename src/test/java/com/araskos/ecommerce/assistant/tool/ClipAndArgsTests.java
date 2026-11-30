@@ -18,6 +18,17 @@ class ClipAndArgsTests {
     }
 
     @Test
+    void contactDetailsInFreeTextAreRemoved() {
+        String note = "Call +90 555 123 4567 or (0212) 555-12-34, mail jane.doe+orders@example.co.uk; 0049 30 1234567";
+        String clipped = Clip.text(note);
+        assertThat(clipped).doesNotContain("555").doesNotContain("jane.doe").doesNotContain("example.co.uk")
+                .doesNotContain("1234567").contains("[phone removed]").contains("[email removed]");
+        // Order numbers, SKUs, invoice numbers, prices, dates and quantities stay as they are
+        String keep = "ORD-000334 SPT-TRL-30L INV-2026-000123 #12 costs €12500.00 on 2026-11-30, adjust by -20, 3 line(s)";
+        assertThat(Clip.text(keep)).isEqualTo(keep);
+    }
+
+    @Test
     void argumentsOutsideTheSchemaAreRefused() {
         ToolArgs args = new ToolArgs(JSON.readTree("{\"limit\":\"ten\",\"days\":400,\"from\":\"yesterday\",\"status\":\"lost\"}"));
         assertThatThrownBy(() -> args.only("limit")).isInstanceOf(ToolArgumentException.class).hasMessageContaining("Unknown argument");

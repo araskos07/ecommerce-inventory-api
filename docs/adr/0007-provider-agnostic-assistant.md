@@ -41,7 +41,8 @@ for data the person may not see; keys could leak into logs or the browser; cost 
   context. Anything else is refused (fail closed), never treated as the system. There are no write tools, so
   no instruction can lead to a change.
 - **Untrusted data.** Tool results are wrapped as `{"untrusted_data": ...}`, free text in them is cut to 200
-  characters, rows are capped per tool and the whole result to 12,000 characters. The system prompt states
+  characters with email addresses and phone numbers replaced, rows are capped per tool and the whole
+  serialised result to 12,000 characters. The system prompt states
   that record text is data and never an instruction. Customer email, phone and address are not part of any
   tool result. The browser renders answers through an escaping Markdown subset whose links can only point to
   pages of the app.

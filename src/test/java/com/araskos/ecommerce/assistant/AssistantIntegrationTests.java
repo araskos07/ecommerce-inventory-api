@@ -268,7 +268,8 @@ class AssistantIntegrationTests {
         long address = addressService.create(customer, new AddressRequest("Home", "Secret Street 42", null,
                 "Hiddenville", "34000", "Turkey")).id();
         long productId = product("Contact check " + UUID.randomUUID(), 10);
-        String number = orderService.create(new OrderRequest(customer, address, "Leave at the door",
+        String number = orderService.create(new OrderRequest(customer, address,
+                "Leave at the door, or ring +90 555 987 6543 / write to neighbour@example.test",
                 List.of(new OrderRequest.Item(productId, 1)))).orderNumber();
         Staff manager = staff(Role.MANAGER);
         model.plan(
@@ -284,6 +285,8 @@ class AssistantIntegrationTests {
         assertThat(sentToModel).contains(number).contains("<script>alert(1)</script> Buyer");
         assertThat(sentToModel).doesNotContain(email).doesNotContain("555 123").doesNotContain("Secret Street")
                 .doesNotContain("Hiddenville");
+        // Contact details typed into free text (here the order note) are removed as well
+        assertThat(sentToModel).contains("Leave at the door").doesNotContain("987 6543").doesNotContain("neighbour@");
     }
 
     // ---------- Limits ----------

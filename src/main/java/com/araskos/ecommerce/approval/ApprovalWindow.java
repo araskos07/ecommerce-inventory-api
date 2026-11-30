@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.approval;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
@@ -29,15 +31,26 @@ public class ApprovalWindow {
 
     private final JdbcTemplate jdbc;
     private final String table;
+    private final Clock clock;
 
+    @Autowired
     public ApprovalWindow(JdbcTemplate jdbc, @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema) {
-        this.jdbc = jdbc;
-        this.table = schema == null || schema.isBlank() ? "approval_window_locks" : schema.trim() + ".approval_window_locks";
+        this(jdbc, schema, Clock.systemDefaultZone());
     }
 
-    /** The oldest moment that still counts. */
+    ApprovalWindow(JdbcTemplate jdbc, String schema, Clock clock) {
+        this.jdbc = jdbc;
+        this.table = schema == null || schema.isBlank() ? "approval_window_locks" : schema.trim() + ".approval_window_locks";
+        this.clock = clock;
+    }
+
+    /**
+     * The oldest moment that still counts, as a timestamp in the server's zone (the zone creation times are
+     * written in). The 24 hours are taken on the instant time line, so a daylight saving change never makes
+     * the window shorter; in the repeated hour of autumn it can be up to an hour longer.
+     */
     public LocalDateTime start() {
-        return LocalDateTime.now().minus(LENGTH);
+        return LocalDateTime.ofInstant(clock.instant().minus(LENGTH), clock.getZone());
     }
 
     /**

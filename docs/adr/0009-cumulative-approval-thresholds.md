@@ -24,6 +24,9 @@ page.
     lower case (`Locale.ROOT`), so "Acme Ltd" and " ACME  ltd" are one supplier
     ([`ApprovalWindow.supplierKey`](../../src/main/java/com/araskos/ecommerce/approval/ApprovalWindow.java)).
 - **The window** is the last 24 hours before the new action, measured on the creation time of the rows.
+  The 24 hours are subtracted on the instant time line and only then expressed in the server's zone, in
+  which creation times are written, so a daylight saving change never shortens the window; in the repeated
+  autumn hour it can be up to an hour longer.
 - **What counts**: actions that were applied, approved, or are still waiting for a decision. Waiting
   requests count so that small requests cannot be queued past the limit. Rejected requests and rejected
   purchases do not count. An approved adjustment is recorded as made by the person who asked for it, so it

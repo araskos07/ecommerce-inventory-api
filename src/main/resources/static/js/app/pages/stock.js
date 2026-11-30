@@ -134,7 +134,15 @@ export async function adjustStock(productId) {
     const result = body.querySelector('[data-result]');
     const update = () => {
       const p = picker.value, ch = Number(form.quantityChange.value || 0);
-      result.innerHTML = p ? `${p.stockQuantity} → <strong class="${p.stockQuantity + ch < 0 ? 'danger-text' : ''}">&nbsp;${p.stockQuantity + ch}&nbsp;</strong> ${t('on hand')}` : t('Choose a product');
+      // Built from nodes: the number comes from what was typed, so it never passes through HTML
+      if (p) {
+        const after = document.createElement('strong');
+        if (p.stockQuantity + ch < 0) after.className = 'danger-text';
+        after.textContent = ` ${p.stockQuantity + ch} `;
+        result.replaceChildren(`${p.stockQuantity} → `, after, ` ${t('on hand')}`);
+      } else {
+        result.textContent = t('Choose a product');
+      }
       btn.textContent = limited && Math.abs(ch) > r.stockAdjustmentThreshold ? t('Send for approval') : t('Save adjustment');
     };
     picker.addEventListener('pick', () => { update(); form.quantityChange.focus(); });

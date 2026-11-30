@@ -23,6 +23,9 @@ public class ScriptedProvider implements ChatProvider {
 
     private final List<Function<ChatRequest, ChatResponse>> steps = new ArrayList<>();
     private final List<ChatRequest> requests = new ArrayList<>();
+    private final List<ChatRequest> checks = new ArrayList<>();
+    private Function<ChatRequest, ChatResponse> topicCheck = r -> text("{\"on_topic\": true}");
+    private Function<ChatRequest, ChatResponse> answerCheck = r -> text("{\"in_scope\": true}");
 
     @Override
     public String id() {
@@ -43,7 +46,25 @@ public class ScriptedProvider implements ChatProvider {
     public final synchronized void plan(Function<ChatRequest, ChatResponse>... next) {
         steps.clear();
         requests.clear();
+        checks.clear();
+        topicCheck = r -> text("{\"on_topic\": true}");
+        answerCheck = r -> text("{\"in_scope\": true}");
         steps.addAll(List.of(next));
+    }
+
+    /** How the topic check (a tool-less call with the classification prompt) is answered until the next plan. */
+    public synchronized void topicCheck(Function<ChatRequest, ChatResponse> answer) {
+        topicCheck = answer;
+    }
+
+    /** How the answer check (a tool-less call with the answer classification prompt) is answered until the next plan. */
+    public synchronized void answerCheck(Function<ChatRequest, ChatResponse> answer) {
+        answerCheck = answer;
+    }
+
+    /** Every classification call, question and answer checks, in order. */
+    public synchronized List<ChatRequest> checks() {
+        return List.copyOf(checks);
     }
 
     public synchronized List<ChatRequest> requests() {
@@ -54,6 +75,14 @@ public class ScriptedProvider implements ChatProvider {
     public ChatResponse chat(ChatRequest request, Consumer<String> onText, CallGuard guard) {
         Function<ChatRequest, ChatResponse> step;
         synchronized (this) {
+            if (request.tools().isEmpty() && request.system().contains("on_topic")) {
+                checks.add(request);
+                return topicCheck.apply(request);
+            }
+            if (request.tools().isEmpty() && request.system().contains("in_scope")) {
+                checks.add(request);
+                return answerCheck.apply(request);
+            }
             requests.add(request);
             step = steps.isEmpty() ? r -> text("No more script.") : steps.removeFirst();
         }
@@ -83,6 +112,11 @@ public class ScriptedProvider implements ChatProvider {
 
     public static ChatResponse text(String text) {
         return new ChatResponse(text, List.of(), ChatResponse.StopReason.END, 100, 20, null);
+    }
+
+    /** The provider declined (a refusal stop reason). */
+    public static ChatResponse declined() {
+        return new ChatResponse("", List.of(), ChatResponse.StopReason.REFUSAL, 100, 0, null);
     }
 
     public static ChatResponse calls(ToolCall... calls) {

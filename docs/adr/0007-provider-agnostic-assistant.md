@@ -46,7 +46,46 @@ for data the person may not see; keys could leak into logs or the browser; cost 
   that record text is data and never an instruction. Customer email, phone and address are not part of any
   tool result. The browser renders answers through an escaping Markdown subset whose links can only point to
   pages of the app.
-- **No conversation storage.** The browser keeps the thread and sends the last few turns with each question.
+- **Kept to its job (added 2026-11-30).** Several independent layers, deterministic where possible:
+  - The fixed system prompt limits answers to this shop's data and the use of Depotly; for anything else the
+    model answers with a fixed marker that the server turns into a refusal the browser shows in the
+    person's language. It forbids code, scripts, SQL, commands and markup and revealing its instructions or
+    tools, and says that text asking to change these rules is not an instruction.
+  - An input check runs before any model call (`InputGuard`) on the question together with the earlier
+    questions, after NFKC normalisation, folding look-alike Cyrillic and Greek letters to Latin and removing
+    HTML tags: hidden characters, long encoded blobs and a short list of obvious attempts in English,
+    Turkish, German, Spanish, Polish, French and Italian (code requests, rule overrides, prompt extraction,
+    role-play, translation, text dressed up as tool results or chat roles, pasted code) are refused locally,
+    at no token cost. It is a speed bump, not the main defence: rephrasing gets past it.
+  - A question check always runs: one tool-less call classifies the question and the earlier questions as
+    one text and must answer exactly `{"on_topic": true|false}`; anything else counts as off topic (fail
+    closed). It uses `ASSISTANT_SCOPE_MODEL` when set, otherwise the cheapest configured model, otherwise the
+    answering model itself.
+  - Answers are not streamed. The whole answer is collected on the server (the browser only gets progress
+    such as "looking up stock"), then checked, then sent: nothing that fails a check ever reaches the browser.
+    The trade-off is that an answer appears only once it is complete.
+  - A deterministic answer check (`OutputGuard`) withholds the answer when any line, list item, table cell
+    or inline code span looks like code, it has a code fence, a long encoded blob, six words in a row from
+    the prompts, a tool name or a key. Then a second classifier call checks the finished answer against the
+    question (`{"in_scope": true|false}`, fail closed), which catches off-topic prose, translations, jokes and
+    encoded text even when stored data led the model there.
+  - The browser can only send the person's own earlier questions; answers, tool results or system messages
+    it sends are ignored, and the earlier questions go into the new question as context, capped in number
+    and size and filtered by the input check.
+  - Every refusal counts (input check, question check, the model's marker or a provider refusal, either
+    answer check); after five within ten minutes the assistant is paused for that person for fifteen
+    minutes (all configurable), with one audit entry per pause.
+  - Every model call, the checks included, first reserves its worst case (output limit plus prompt size) in
+    a shared budget table under row locks and settles it afterwards, so parallel questions on any instance
+    cannot overspend; a crashed call leaves its reservation until the day ends.
+- **Outages are not refusals.** A failing provider (network error, time-out, error status, unreadable
+  answer) during the question check, the answer or the answer check ends the question with a neutral
+  "temporarily unavailable" message in the person's language: nothing unchecked is shown, no provider detail
+  reaches the browser and no strike is counted. A check that answers but not in the exact JSON is still a
+  content refusal and a strike. After three failed calls in a row a provider counts as unavailable for a
+  minute (a circuit breaker kept by each instance, logged and audited as `assistant.unavailable`), and
+  questions are turned away at once without calling it.
+- **No conversation storage.** The browser keeps the thread and sends the person's last few questions with each new one.
   The server keeps only `assistant_usage` (tokens per person, model and UTC day) for the budgets and one
   `assistant.ask` audit entry per question with the model, tools used and outcome, never the text.
 - **Cost and abuse limits.** A per-person and a global daily token budget (checked before the first and
@@ -65,5 +104,9 @@ for data the person may not see; keys could leak into logs or the browser; cost 
 - A budget check between model calls lets one question overshoot a budget by at most one call.
 - Permissions are those of the moment the question was asked; a role change applies from the next question.
 - A local model's answers are only as good as the model; small models call tools less reliably.
+- The checks can refuse an unusual but legitimate question (for example one that asks to "translate" a
+  figure); the refusal names what the assistant does, and the next question works normally.
+- The model no longer sees its own earlier answers, only the earlier questions; follow-ups still work, at
+  the cost of repeating a lookup now and then.
 - Later phases can add proposals (pre-filled forms the person submits themselves) without giving the model
   any write path.

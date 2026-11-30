@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 /**
  * Keeps the security tables small: ended sessions go after 30 days, failed sign-ins that name no account
  * after 30, every other sign-in attempt after 90, and sign-in and request counters a day after their last
- * window. With several instances only one of them runs it each night (a lock row in the shedlock table).
+ * window, and assistant token reservations whose calls never finished. With several instances only one of them runs it each night (a lock row in the shedlock table).
  */
 @Slf4j
 @Component
@@ -31,6 +31,7 @@ public class SessionMaintenance {
     private final SignInAttemptRepository attempts;
     private final CounterStore counters;
     private final TransactionTemplate transactions;
+    private final com.araskos.ecommerce.assistant.AssistantUsage assistantUsage;
 
     @Scheduled(cron = "0 30 3 * * *")
     @SchedulerLock(name = "session-maintenance", lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
@@ -45,6 +46,8 @@ public class SessionMaintenance {
                 attempts.deleteAnonymousFailuresOlderThan(now.minus(ANONYMOUS_FAILURES_KEPT)),
                 attempts.deleteOlderThan(now.minus(ATTEMPTS_KEPT))});
         int oldCounters = counters.removeOlderThan(Instant.now().minus(COUNTERS_KEPT));
+        // Assistant token reservations of calls that never finished
+        assistantUsage.releaseStale();
         log.info("Security clean-up: removed {} old sessions, {} old sign-in attempts and {} old counters",
                 removed[0], removed[1] + removed[2], oldCounters);
     }

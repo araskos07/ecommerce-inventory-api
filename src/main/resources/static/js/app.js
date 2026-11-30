@@ -935,11 +935,19 @@
     order_lookup: 'Looking up orders…', sales_report: 'Reading the sales report…', pending_approvals: 'Checking pending approvals…',
     purchases_summary: 'Reading purchases…', customer_stats: 'Reading customer figures…',
   };
+  // Fixed refusals: the server only sends a code, so they always read the same in the chosen language
+  const REFUSAL_LABEL = {
+    out_of_scope: 'I can only help with questions about this shop: stock, products, orders, sales, purchases, approvals and customer figures, and with using Depotly.',
+    blocked: 'This answer was withheld because it contained something the assistant does not give out, such as code or its own instructions.',
+    no_answer: 'The assistant could not find an answer to this question. Try asking it differently.',
+    unavailable: 'The assistant is temporarily unavailable. Please try again in a little while.',
+  };
   const NOTICE_LABEL = {
     step_limit: 'The question needed more lookups than allowed. Try asking something narrower.',
     cut_off: 'The answer was cut off because it got too long.',
     refused: 'The model declined to answer this question.',
     budget: 'The daily limit was reached while answering.',
+    paused: 'You asked several questions the assistant could not answer, so it is paused for you for a while.',
   };
 
   const assistant = {
@@ -1061,8 +1069,9 @@
       }
       log.scrollTop = log.scrollHeight;
     },
+    // Only the person's own earlier questions go back as context; the server ignores anything else
     history() {
-      return assistant.turns.filter((x) => !x.pending && !x.error && x.text).slice(-12).map((x) => ({ role: x.role, text: x.text }));
+      return assistant.turns.filter((x) => x.role === 'user' && !x.refused).slice(-6).map((x) => ({ role: 'user', text: x.text }));
     },
     async ask(question) {
       if (assistant.busy) return;
@@ -1099,6 +1108,7 @@
           try { data = JSON.parse(ev.data); } catch { return; }
           if (ev.event === 'delta') { answer.text += String(data.text ?? ''); repaint(); }
           else if (ev.event === 'tool') { answer.steps.push(data.allowed === false ? t('Not available for your role') : t(TOOL_LABEL[data.name] || 'Looking things up…')); repaint(); }
+          else if (ev.event === 'refusal') { answer.text = t(REFUSAL_LABEL[data.code] || REFUSAL_LABEL.out_of_scope); answer.steps = []; mine.refused = true; repaint(); }
           else if (ev.event === 'notice') { answer.notice = t(NOTICE_LABEL[data.code] || 'The answer may be incomplete.'); }
           else if (ev.event === 'error') { answer.error = data.code === 'stopped' ? t('Stopped.') : I18N.server(String(data.message || t('The assistant could not answer.'))); }
           else if (ev.event === 'done' && assistant.status) { assistant.status.remainingToday = data.remainingToday; }
@@ -1993,6 +2003,8 @@
     'customer.update': 'Edited a customer', 'customer.delete': 'Removed a customer', 'staff.create': 'Added a team member',
     'staff.role': 'Changed a role', 'staff.deactivate': 'Deactivated an account', 'staff.password': 'Reset a password',
     'settings.update': 'Changed approval rules', 'security.session': 'Ended sessions', 'assistant.ask': 'Asked the assistant',
+    'assistant.pause': 'Assistant paused',
+    'assistant.unavailable': 'Assistant provider unavailable',
   };
   const PERM_LABEL = {
     DASHBOARD_VIEW: 'Overview', ORDERS_VIEW: 'See orders', ORDERS_CREATE: 'Take orders', ORDERS_FULFIL: 'Ship orders', ORDERS_CANCEL: 'Cancel orders',

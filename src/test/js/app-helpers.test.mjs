@@ -121,6 +121,14 @@ const checks = {
     assert.match(src, /const parser = sseParser\(\);/);
     assert.doesNotMatch(src, /new EventSource/);
   },
+  'assistant-refusal': () => {
+    // Earlier context is the person's own questions only, never answers the browser could have changed
+    assert.match(src, /return assistant\.turns\.filter\(\(x\) => x\.role === 'user' && !x\.refused\)/);
+    assert.match(src, /map\(\(x\) => \(\{ role: 'user', text: x\.text \}\)\)/);
+    // A refusal replaces whatever was shown with the fixed, translated text and keeps that question out of the context
+    assert.match(src, /ev\.event === 'refusal'\) \{ answer\.text = t\(REFUSAL_LABEL\[data\.code\] \|\| REFUSAL_LABEL\.out_of_scope\); answer\.steps = \[\]; mine\.refused = true;/);
+    for (const code of ['out_of_scope', 'blocked']) assert.match(src, new RegExp(`${code}: '`));
+  },
   'markdown-safe': () => {
     const md = helper('mdToHtml');
     // Everything the model writes is escaped: no tags, attributes or entities survive

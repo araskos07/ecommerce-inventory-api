@@ -257,6 +257,7 @@ An optional side panel (the sparkle button in the top bar, or `Ctrl/⌘ J`) answ
 - **Any provider.** Anthropic (Claude), OpenAI, a local Ollama server (for example Qwen) and any OpenAI-compatible server (LM Studio, vLLM, OpenCode and similar gateways). Each configured provider offers the models the owner lists; people pick one in the panel and the browser remembers the choice.
 - **Your permissions.** Every staff role may ask (`ASSISTANT_USE`), and each tool runs as the person asking with their own permissions: someone in sales gets no purchase or report figures, however the question is phrased.
 - **Limits.** A daily token budget per person and for everyone, a few questions per minute, at most four model calls and eight lookups per question.
+- **Kept to its job.** It refuses anything outside the shop (code, general chat, homework, translation, role-play, questions about its own instructions or keys), checks every finished answer before showing it (answers appear once complete), and pauses for a person after repeated refused questions.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -273,8 +274,10 @@ An optional side panel (the sparkle button in the top bar, or `Ctrl/⌘ J`) answ
 | `ASSISTANT_DAILY_TOKENS_PER_USER` / `ASSISTANT_DAILY_TOKENS_TOTAL` | `200000` / `2000000` | Daily token budgets (UTC days) per person and for everyone together |
 | `ASSISTANT_REQUESTS_PER_MINUTE` | `6` | Questions per person and minute |
 | `ASSISTANT_MAX_STEPS` / `ASSISTANT_MAX_OUTPUT_TOKENS` / `ASSISTANT_TIMEOUT_SECONDS` | `4` / `4096` / `90` | Model calls per question, answer length per call, longest answer time |
+| `ASSISTANT_SCOPE_MODEL` | cheapest configured model | Model (`provider:model`) for the checks of every question and answer; without it the cheapest configured one (nano, Haiku, mini, flash…), otherwise the answering model |
+| `ASSISTANT_REFUSAL_LIMIT` / `ASSISTANT_REFUSAL_WINDOW_MINUTES` / `ASSISTANT_PAUSE_MINUTES` | `5` / `10` / `15` | Refused questions allowed per person within the window before the assistant pauses for them, and how long |
 
-**Privacy: what is sent to the provider.** The question, the last few messages of the conversation shown in the panel, a fixed instruction text, the list of tools the person may use, and the results of the lookups the model asks for: product, category and supplier names, stock figures, prices, order numbers with customer *names* and amounts, sales and purchase figures, and pending approval summaries. **Never sent:** customer email addresses, phone numbers or addresses, staff accounts, passwords, tokens, the audit log, settings, or API keys (a key goes only into the request header to its own provider). With Ollama or a server on your own network nothing leaves it.
+**Privacy: what is sent to the provider.** The question, the person's own last few questions in the panel, a fixed instruction text, the list of tools the person may use, and the results of the lookups the model asks for: product, category and supplier names, stock figures, prices, order numbers with customer *names* and amounts, sales and purchase figures, and pending approval summaries. **Never sent:** customer email addresses, phone numbers or addresses, staff accounts, passwords, tokens, the audit log, settings, or API keys (a key goes only into the request header to its own provider). With Ollama or a server on your own network nothing leaves it.
 
 **What is kept.** No conversations: the thread lives in the browser tab and is gone on reload. The server stores only token counts per person, model and day (for the budgets) and one audit entry per question with the model, the tools used and the outcome, never the question or the answer. Keys come from environment variables only and are never stored, logged or sent to the browser. See [ADR 0007](docs/adr/0007-provider-agnostic-assistant.md) for the design.
 

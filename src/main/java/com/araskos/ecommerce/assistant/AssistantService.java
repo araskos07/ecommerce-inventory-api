@@ -7,8 +7,10 @@ import com.araskos.ecommerce.assistant.provider.ChatResponse;
 import com.araskos.ecommerce.assistant.provider.ProviderException;
 import com.araskos.ecommerce.assistant.provider.ToolCall;
 import com.araskos.ecommerce.assistant.provider.ToolSpec;
+import com.araskos.ecommerce.assistant.guard.AbuseThrottle;
+import com.araskos.ecommerce.assistant.guard.InputGuard;
+import com.araskos.ecommerce.assistant.guard.OutputGuard;
 import com.araskos.ecommerce.assistant.tool.Caller;
-import com.araskos.ecommerce.assistant.tool.Clip;
 import com.araskos.ecommerce.assistant.tool.ToolRegistry;
 import com.araskos.ecommerce.audit.AuditService;
 import com.araskos.ecommerce.throttle.CounterStore;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,15 +47,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AssistantService {
 
     private static final Logger log = LoggerFactory.getLogger(AssistantService.class);
-    static final int MAX_HISTORY_TURNS = 12;
-    static final int MAX_HISTORY_TURN_CHARS = 4000;
+    static final int MAX_HISTORY_TURNS = 24;
 
     /** Receives the events of one answer, in order. */
     public interface AnswerSink {
         void event(String name, Map<String, ?> data);
     }
 
-    /** One earlier message of the conversation, kept by the browser only. */
+    /** One earlier message of the conversation, kept by the browser only; only the person's own are used. */
     public record Turn(String role, String text) {
     }
 
@@ -61,7 +63,7 @@ public class AssistantService {
 
     /** A question that passed every check and holds this person's slot until it ends. */
     public record Ticket(Caller caller, String modelId, ModelCatalog.Selected selected, String question,
-                         List<ChatMessage> history) {
+                         List<String> earlier) {
         public long userId() {
             return caller.userId();
         }
@@ -75,10 +77,23 @@ public class AssistantService {
     private final TransactionTemplate tx;
     private final RateLimiter rateLimiter;
     private final Set<Long> answering = ConcurrentHashMap.newKeySet();
+    private final ScopeCheck scope;
+    private final ProviderBreaker breaker;
+    private final AbuseThrottle throttle;
+    private final OutputGuard outputGuard;
+    private final Set<String> toolNames;
 
     public AssistantService(AssistantProperties properties, ModelCatalog catalog, ToolRegistry tools,
                             AssistantUsage usage, AuditService audit, PlatformTransactionManager transactionManager,
-                            CounterStore counters) {
+                            CounterStore counters, ScopeCheck scope, AbuseThrottle throttle, ProviderBreaker breaker) {
+        this.scope = scope;
+        this.breaker = breaker;
+        this.throttle = throttle;
+        this.toolNames = Set.copyOf(tools.names());
+        List<String> internal = new ArrayList<>(tools.names());
+        internal.add(ToolRegistry.UNTRUSTED);
+        this.outputGuard = new OutputGuard(AssistantPrompt.OUT_OF_SCOPE,
+                List.of(AssistantPrompt.SYSTEM, AssistantPrompt.SCOPE_CHECK, AssistantPrompt.ANSWER_CHECK), internal);
         this.properties = properties;
         this.catalog = catalog;
         this.tools = tools;
@@ -92,9 +107,10 @@ public class AssistantService {
         return catalog;
     }
 
+    /** Tokens the person may still use today: within their budget and the global one, counting reservations. */
     public long remainingToday(long userId) {
-        long mine = properties.dailyTokensPerUser() - usage.usedToday(userId);
-        long everyone = properties.dailyTokensTotal() - usage.usedTodayByEveryone();
+        long mine = properties.dailyTokensPerUser() - usage.usedToday(userId) - usage.reservedToday(userId);
+        long everyone = properties.dailyTokensTotal() - usage.usedTodayByEveryone() - usage.reservedTodayByEveryone();
         return Math.max(0, Math.min(mine, everyone));
     }
 
@@ -122,6 +138,16 @@ public class AssistantService {
         ModelCatalog.Selected selected = catalog.find(modelId)
                 .orElseThrow(() -> new AssistantException(HttpStatus.BAD_REQUEST, "unknown_model",
                         "This model is not available. Choose another one."));
+        if (breaker.isOpen(selected.provider().id()) || breaker.isOpen(scope.modelFor(selected).provider().id())) {
+            throw new AssistantException(HttpStatus.SERVICE_UNAVAILABLE, "unavailable",
+                    "The assistant is temporarily unavailable. Try again in a minute.");
+        }
+        long paused = throttle.pausedForSeconds(userId);
+        if (paused > 0) {
+            throw new AssistantException(HttpStatus.TOO_MANY_REQUESTS, "paused",
+                    "The assistant is paused for you for " + Math.max(1, (paused + 59) / 60)
+                            + " minutes after several questions it could not answer");
+        }
         if (!rateLimiter.allow("assistant:" + userId)) {
             throw new AssistantException(HttpStatus.TOO_MANY_REQUESTS, "rate_limited",
                     "Too many questions in a short time. Wait a minute and try again.");
@@ -142,50 +168,46 @@ public class AssistantService {
     }
 
     /**
-     * Earlier messages sent by the browser: the newest ones that fit the size limit, starting with a question
-     * and alternating between the person and the assistant.
+     * The person's own earlier questions sent by the browser, newest last: only messages marked as theirs are
+     * taken (anything sent as an answer, tool result or system message is ignored, so the browser cannot put
+     * words in the assistant's mouth), questions the input check would refuse are left out, and the newest
+     * ones that fit the count and size limits are kept.
      */
-    List<ChatMessage> history(List<Turn> turns) {
+    List<String> history(List<Turn> turns) {
         if (turns == null || turns.isEmpty()) {
             return List.of();
         }
-        List<Turn> kept = new ArrayList<>();
+        List<String> kept = new ArrayList<>();
         int chars = 0;
+        int max = Math.max(0, properties.guard().maxHistoryQuestions());
         List<Turn> recent = turns.subList(Math.max(0, turns.size() - MAX_HISTORY_TURNS), turns.size());
-        for (int i = recent.size() - 1; i >= 0; i--) {
+        for (int i = recent.size() - 1; i >= 0 && kept.size() < max; i--) {
             Turn t = recent.get(i);
-            if (t == null || t.text() == null || t.text().isBlank()
-                    || !("user".equals(t.role()) || "assistant".equals(t.role()))) {
+            if (t == null || !"user".equals(t.role()) || t.text() == null) {
                 continue;
             }
-            String text = Clip.text(t.text(), MAX_HISTORY_TURN_CHARS);
+            String text = t.text().strip();
+            if (text.isEmpty() || text.length() > properties.maxQuestionChars() || InputGuard.check(text) != null) {
+                continue;
+            }
             if (chars + text.length() > properties.maxHistoryChars()) {
                 break;
             }
             chars += text.length();
-            kept.addFirst(new Turn(t.role(), text));
+            kept.addFirst(text);
         }
-        List<ChatMessage> out = new ArrayList<>();
-        String lastRole = null;
-        for (Turn t : kept) {
-            if (lastRole == null && !"user".equals(t.role())) {
-                continue;
-            }
-            if (t.role().equals(lastRole)) {
-                ChatMessage previous = out.removeLast();
-                String joined = (previous instanceof ChatMessage.User u ? u.text() : ((ChatMessage.Assistant) previous).text())
-                        + "\n\n" + t.text();
-                out.add("user".equals(t.role()) ? new ChatMessage.User(joined) : ChatMessage.Assistant.text(joined));
-            } else {
-                out.add("user".equals(t.role()) ? new ChatMessage.User(t.text()) : ChatMessage.Assistant.text(t.text()));
-            }
-            lastRole = t.role();
+        return List.copyOf(kept);
+    }
+
+    /** The question as the model sees it: today's date, the earlier questions for context, the question. */
+    static String questionMessage(Ticket ticket) {
+        StringBuilder text = new StringBuilder("Today is ").append(AssistantUsage.today()).append(".\n\n");
+        if (!ticket.earlier().isEmpty()) {
+            text.append("Earlier questions from the same person, for context only:\n");
+            ticket.earlier().forEach(q -> text.append("- ").append(q.replace('\n', ' ')).append('\n'));
+            text.append('\n');
         }
-        // The new question follows, so the history has to end with an answer
-        while (!out.isEmpty() && out.getLast() instanceof ChatMessage.User) {
-            out.removeLast();
-        }
-        return out;
+        return text.append("Question: ").append(ticket.question()).toString();
     }
 
     /**
@@ -197,94 +219,28 @@ public class AssistantService {
         long userId = ticket.userId();
         String modelId = ticket.modelId();
         Set<String> used = new LinkedHashSet<>();
-        long inputTokens = 0;
-        long outputTokens = 0;
+        long[] tokens = {0, 0};
         String outcome = "answered";
         try {
             usage.countQuestion(userId, modelId);
-            List<ToolSpec> specs = tools.specsFor(ticket.caller());
-            List<ChatMessage> messages = new ArrayList<>(ticket.history());
-            messages.add(new ChatMessage.User("Today is " + AssistantUsage.today() + ".\n\n" + ticket.question()));
             sink.event("start", Map.of("model", modelId));
-            int toolCalls = 0;
-            for (int step = 1; step <= properties.maxSteps(); step++) {
-                if (guard.cancelled()) {
-                    outcome = "stopped";
-                    break;
-                }
-                if (step > 1 && remainingToday(userId) <= 0) {
-                    sink.event("notice", Map.of("code", "budget"));
-                    outcome = "budget";
-                    break;
-                }
-                ChatRequest request = new ChatRequest(ticket.selected().model(), AssistantPrompt.SYSTEM, specs, messages,
-                        properties.maxOutputTokens());
-                long[] streamed = {0};
-                ChatResponse response;
-                try {
-                    response = ticket.selected().provider().chat(request, text -> {
-                        streamed[0] += text.length();
-                        sink.event("delta", Map.of("text", text));
-                    }, guard);
-                } catch (RuntimeException e) {
-                    // The provider bills a call that breaks off or is stopped too, but reports no usage for it:
-                    // count a generous estimate, so stopping answers cannot be used to get around the budgets
-                    long in = estimateTokens(request);
-                    long out = estimateTokens(streamed[0]);
-                    inputTokens += in;
-                    outputTokens += out;
-                    usage.countTokens(userId, modelId, in, out);
-                    throw e;
-                }
-                inputTokens += response.inputTokens();
-                outputTokens += response.outputTokens();
-                usage.countTokens(userId, modelId, response.inputTokens(), response.outputTokens());
-                if (response.stopReason() == ChatResponse.StopReason.REFUSAL) {
-                    sink.event("notice", Map.of("code", "refused"));
-                    outcome = "refused";
-                    break;
-                }
-                if (response.stopReason() == ChatResponse.StopReason.MAX_TOKENS) {
-                    // A cut-off answer may hold incomplete tool calls: they never run
-                    sink.event("notice", Map.of("code", "cut_off"));
-                    outcome = "cut_off";
-                    break;
-                }
-                if (response.toolCalls().isEmpty()) {
-                    break;
-                }
-                if (step == properties.maxSteps()) {
-                    sink.event("notice", Map.of("code", "step_limit"));
-                    outcome = "step_limit";
-                    break;
-                }
-                messages.add(response.asMessage());
-                List<ChatMessage.ToolResult> results = new ArrayList<>();
-                for (ToolCall call : response.toolCalls()) {
-                    if (toolCalls >= properties.maxToolCalls()) {
-                        results.add(new ChatMessage.ToolResult(call.id(), call.name(),
-                                "{\"error\":\"The tool call limit for this question is reached. Answer with what you have.\"}", true));
-                        continue;
-                    }
-                    toolCalls++;
-                    ToolRegistry.Outcome result = tools.execute(call, ticket.caller(), properties.maxToolResultChars());
-                    results.add(result.result());
-                    if (result.ran()) {
-                        used.add(call.name());
-                    }
-                    sink.event("tool", Map.of("name", Clip.text(call.name(), 60), "allowed", result.allowed(), "ok", result.ran()));
-                }
-                messages.add(new ChatMessage.ToolResults(results));
-            }
+            outcome = respond(ticket, sink, guard, used, tokens);
             Map<String, Object> done = new LinkedHashMap<>();
-            done.put("inputTokens", inputTokens);
-            done.put("outputTokens", outputTokens);
+            done.put("inputTokens", tokens[0]);
+            done.put("outputTokens", tokens[1]);
             done.put("remainingToday", remainingToday(userId));
             sink.event("done", done);
         } catch (ProviderException e) {
-            outcome = guard.cancelled() ? "stopped" : "provider_error";
             usage.countFailure(userId, modelId);
-            sink.event("error", Map.of("code", guard.cancelled() ? "stopped" : "provider", "message", e.getMessage()));
+            if (guard.cancelled()) {
+                outcome = "stopped";
+                sink.event("error", Map.of("code", "stopped", "message", e.getMessage()));
+            } else {
+                // An outage, not a refusal: a neutral message, no provider details and no strike. Nothing of the
+                // answer is shown, since it could not be checked.
+                outcome = "unavailable (provider)";
+                sink.event("refusal", Map.of("code", "unavailable"));
+            }
         } catch (RuntimeException e) {
             outcome = "failed";
             log.error("Assistant answer failed", e);
@@ -292,29 +248,235 @@ public class AssistantService {
             sink.event("error", Map.of("code", "internal", "message", "Something went wrong on our side. Please try again."));
         } finally {
             answering.remove(userId);
-            record(modelId, used, inputTokens + outputTokens, outcome);
+            record(modelId, used, tokens[0] + tokens[1], outcome);
         }
     }
 
-    /** About one token per three characters: more than real tokenizers use for this kind of text. */
-    static long estimateTokens(long chars) {
-        return chars <= 0 ? 0 : chars / 3 + 1;
+    /**
+     * The checks and the answer, in order: the input check on the question with its earlier questions, the
+     * question check, the model and tool loop (nothing of the answer is sent while it is written), the
+     * deterministic answer check, the answer check by the classifier, and only then the answer itself.
+     * Returns the outcome for the audit entry.
+     */
+    private String respond(Ticket ticket, AnswerSink sink, CallGuard guard, Set<String> used, long[] tokens) {
+        long userId = ticket.userId();
+        List<String> all = new ArrayList<>(ticket.earlier());
+        all.add(ticket.question());
+        InputGuard.Reason refused = InputGuard.check(String.join("\n", all));
+        if (refused != null) {
+            // Answered here: no model call, no tokens
+            refuse(sink, userId, "out_of_scope");
+            return "refused (" + refused.name().toLowerCase(Locale.ROOT) + ")";
+        }
+        ModelCatalog.Selected checker = scope.modelFor(ticket.selected());
+        String checkerId = checker.provider().id() + ":" + checker.model();
+        // A check that fails (outage, time limit, stop) ends the question without an answer; see answer()
+        ChatResponse topic = call(ticket, checkerId, checker,
+                scope.questionRequest(checker.model(), ticket.earlier(), ticket.question()), guard, tokens);
+        if (topic == null) {
+            sink.event("notice", Map.of("code", "budget"));
+            return "budget";
+        }
+        if (!ScopeCheck.questionInScope(topic)) {
+            refuse(sink, userId, "out_of_scope");
+            return "refused (question check)";
+        }
+
+        StringBuilder answer = new StringBuilder();
+        String outcome = converse(ticket, sink, guard, used, tokens, answer);
+        if (outcome.equals("budget") || outcome.equals("stopped")) {
+            return outcome;
+        }
+        if (outcome.equals("refused")) {
+            // The provider or model declined: counts like any other refusal
+            refuse(sink, userId, "out_of_scope");
+            return "refused (provider)";
+        }
+        String text = answer.toString().strip();
+        if (text.isEmpty()) {
+            // Nothing to show and nothing failed a check: a neutral message, no strike
+            sink.event("refusal", Map.of("code", "no_answer"));
+            return outcome + " (no answer)";
+        }
+        OutputGuard.Result checked = outputGuard.check(text);
+        if (checked.verdict() == OutputGuard.Verdict.OUT_OF_SCOPE) {
+            refuse(sink, userId, "out_of_scope");
+            return "refused (model)";
+        }
+        if (!checked.ok()) {
+            refuse(sink, userId, "blocked");
+            return "blocked (" + checked.reason() + ")";
+        }
+        ChatResponse verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
+                guard, tokens);
+        if (verdict == null) {
+            sink.event("notice", Map.of("code", "budget"));
+            return "budget";
+        }
+        if (!ScopeCheck.answerInScope(verdict)) {
+            refuse(sink, userId, "blocked");
+            return "blocked (answer check)";
+        }
+        sink.event("delta", Map.of("text", text));
+        return outcome;
     }
 
+    /** The model and tool loop. The answer text is collected in {@code answer}; only progress is sent meanwhile. */
+    private String converse(Ticket ticket, AnswerSink sink, CallGuard guard, Set<String> used, long[] tokens,
+                            StringBuilder answer) {
+        List<ToolSpec> specs = tools.specsFor(ticket.caller());
+        List<ChatMessage> messages = new ArrayList<>();
+        messages.add(new ChatMessage.User(questionMessage(ticket)));
+        int toolCalls = 0;
+        for (int step = 1; step <= properties.maxSteps(); step++) {
+            if (guard.cancelled()) {
+                return "stopped";
+            }
+            ChatRequest request = new ChatRequest(ticket.selected().model(), AssistantPrompt.SYSTEM, specs, messages,
+                    properties.maxOutputTokens());
+            ChatResponse response = call(ticket, ticket.modelId(), ticket.selected(), request, guard, tokens);
+            if (response == null) {
+                sink.event("notice", Map.of("code", "budget"));
+                return "budget";
+            }
+            answer.append(response.text());
+            if (response.stopReason() == ChatResponse.StopReason.REFUSAL) {
+                return "refused";
+            }
+            if (response.stopReason() == ChatResponse.StopReason.MAX_TOKENS) {
+                // A cut-off answer may hold incomplete tool calls: they never run
+                sink.event("notice", Map.of("code", "cut_off"));
+                return "cut_off";
+            }
+            if (response.toolCalls().isEmpty()) {
+                return "answered";
+            }
+            if (step == properties.maxSteps()) {
+                sink.event("notice", Map.of("code", "step_limit"));
+                return "step_limit";
+            }
+            messages.add(response.asMessage());
+            List<ChatMessage.ToolResult> results = new ArrayList<>();
+            for (ToolCall call : response.toolCalls()) {
+                if (toolCalls >= properties.maxToolCalls()) {
+                    results.add(new ChatMessage.ToolResult(call.id(), call.name(),
+                            "{\"error\":\"The tool call limit for this question is reached. Answer with what you have.\"}", true));
+                    continue;
+                }
+                toolCalls++;
+                ToolRegistry.Outcome result = tools.execute(call, ticket.caller(), properties.maxToolResultChars());
+                results.add(result.result());
+                if (result.ran()) {
+                    used.add(call.name());
+                }
+                // Only names this server defines reach the browser; a made-up name becomes "other"
+                String shown = toolNames.contains(call.name()) ? call.name() : "other";
+                sink.event("tool", Map.of("name", shown, "allowed", result.allowed(), "ok", result.ran()));
+            }
+            messages.add(new ChatMessage.ToolResults(results));
+        }
+        return "answered";
+    }
+
+    /**
+     * One model call within the budgets: its worst case (the output limit plus an estimate of the prompt) is
+     * reserved in the shared budget table first, and swapped for the real use afterwards. Returns null, without
+     * calling the model, when the reservation does not fit.
+     */
+    private ChatResponse call(Ticket ticket, String modelId, ModelCatalog.Selected selected, ChatRequest request,
+                              CallGuard guard, long[] tokens) {
+        long userId = ticket.userId();
+        String providerId = selected.provider().id();
+        if (breaker.isOpen(providerId)) {
+            throw new ProviderException(0, "The model provider is not available right now", true);
+        }
+        AssistantUsage.Reservation reserved = usage.reserve(userId, modelId, request.maxTokens() + estimateTokens(request),
+                properties.dailyTokensPerUser(), properties.dailyTokensTotal());
+        if (reserved == null) {
+            return null;
+        }
+        long[] streamed = {0};
+        ChatResponse response;
+        try {
+            response = selected.provider().chat(request, text -> streamed[0] += bytes(text), guard);
+        } catch (RuntimeException e) {
+            // The provider bills a call that breaks off or is stopped too, but reports no usage for it:
+            // count a generous estimate, so stopping answers cannot be used to get around the budgets
+            long in = estimateTokens(request);
+            long out = estimateTokens(streamed[0]);
+            tokens[0] += in;
+            tokens[1] += out;
+            usage.settle(reserved, userId, modelId, in, out);
+            if (e instanceof ProviderException && !guard.cancelled() && breaker.failure(providerId)) {
+                recordOutage(providerId);
+            }
+            throw e;
+        }
+        breaker.success(providerId);
+        // The provider's own counts when it reports them; otherwise the bounds
+        long in = response.inputTokens() > 0 ? response.inputTokens() : estimateTokens(request);
+        long out = response.outputTokens() > 0 ? response.outputTokens()
+                : estimateTokens(Math.max(streamed[0], bytes(response.text())) + response.toolCalls().stream()
+                        .mapToLong(c -> bytes(c.name()) + bytes(c.rawArguments())).sum());
+        tokens[0] += in;
+        tokens[1] += out;
+        usage.settle(reserved, userId, modelId, in, out);
+        return response;
+    }
+
+    /** Sends the fixed refusal (the browser shows it in the person's language) and counts it towards a pause. */
+    private void refuse(AnswerSink sink, long userId, String code) {
+        sink.event("refusal", Map.of("code", code));
+        if (throttle.strike(userId)) {
+            sink.event("notice", Map.of("code", "paused"));
+        }
+    }
+
+    // Message and tool framing the provider adds around what we send (roles, separators, tool wrappers)
+    static final int FRAMING = 256;
+    static final int FRAMING_PER_PART = 16;
+
+    /**
+     * An upper bound for the tokens of a text from its UTF-8 size: byte-level tokenizers never need more than one
+     * token per byte, whatever the script or symbols.
+     */
+    static long estimateTokens(long utf8Bytes) {
+        return Math.max(0, utf8Bytes);
+    }
+
+    static long bytes(String text) {
+        return text == null ? 0 : text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+
+    /** An upper bound for the input tokens of a request: everything sent, in UTF-8 bytes, plus framing. */
     static long estimateTokens(ChatRequest request) {
-        long chars = request.system().length();
+        long total = FRAMING + bytes(request.system());
         for (ToolSpec spec : request.tools()) {
-            chars += spec.name().length() + spec.description().length() + spec.schema().toString().length();
+            total += FRAMING_PER_PART + bytes(spec.name()) + bytes(spec.description()) + bytes(spec.schema().toString());
         }
         for (ChatMessage message : request.messages()) {
-            chars += switch (message) {
-                case ChatMessage.User user -> user.text().length();
+            total += FRAMING_PER_PART + switch (message) {
+                case ChatMessage.User user -> bytes(user.text());
                 case ChatMessage.Assistant assistant -> assistant.raw() != null
-                        ? assistant.raw().toString().length() : assistant.text().length();
-                case ChatMessage.ToolResults results -> results.results().stream().mapToLong(r -> r.content().length()).sum();
+                        ? bytes(assistant.raw().toString())
+                        : bytes(assistant.text()) + assistant.toolCalls().stream()
+                                .mapToLong(c -> FRAMING_PER_PART + bytes(c.name()) + bytes(c.rawArguments())).sum();
+                case ChatMessage.ToolResults results -> results.results().stream()
+                        .mapToLong(r -> FRAMING_PER_PART + bytes(r.callId()) + bytes(r.content())).sum();
             };
         }
-        return estimateTokens(chars);
+        return estimateTokens(total);
+    }
+
+    /** One audit entry and log line for operators each time a provider is taken out for a while. */
+    private void recordOutage(String providerId) {
+        try {
+            tx.executeWithoutResult(status -> audit.record("assistant.unavailable", "Assistant", null,
+                    "Provider %s failed %d times in a row; paused for %d seconds".formatted(providerId,
+                            ProviderBreaker.FAILURES, ProviderBreaker.OPEN_FOR.toSeconds())));
+        } catch (RuntimeException e) {
+            log.warn("Could not write the assistant outage audit entry", e);
+        }
     }
 
     private void record(String modelId, Set<String> used, long tokens, String outcome) {

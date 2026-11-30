@@ -257,6 +257,7 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 - **Her sağlayıcı.** Anthropic (Claude), OpenAI, yerel bir Ollama sunucusu (örneğin Qwen) ve OpenAI uyumlu her sunucu (LM Studio, vLLM, OpenCode ve benzeri ağ geçitleri). Yapılandırılan her sağlayıcı, sahibin listelediği modelleri sunar; kullanıcı panelde birini seçer, tarayıcı seçimi hatırlar.
 - **Kendi yetkileriniz.** Tüm personel rolleri soru sorabilir (`ASSISTANT_USE`) ve her araç, soran kişi olarak, onun yetkileriyle çalışır: satış rolündeki biri, soru nasıl sorulursa sorulsun satın alma veya rapor rakamlarını göremez.
 - **Sınırlar.** Kişi başına ve herkes için günlük token bütçesi, dakikada birkaç soru, soru başına en fazla dört model çağrısı ve sekiz sorgu.
+- **Kendi işinde kalır.** Mağaza dışındaki her şeyi (kod, genel sohbet, ödev, çeviri, rol yapma, kendi talimatları veya anahtarlarıyla ilgili sorular) reddeder, her yanıtı göstermeden önce denetler (yanıtlar tamamlanınca görünür) ve art arda reddedilen sorulardan sonra o kişi için bir süre durur.
 
 | Değişken | Varsayılan | Amaç |
 |---|---|---|
@@ -273,8 +274,10 @@ Depoda bir [`render.yaml`](render.yaml) blueprint'i bulunur. [Render](https://re
 | `ASSISTANT_DAILY_TOKENS_PER_USER` / `ASSISTANT_DAILY_TOKENS_TOTAL` | `200000` / `2000000` | Kişi başına ve herkes için toplam günlük token bütçesi (UTC günleri) |
 | `ASSISTANT_REQUESTS_PER_MINUTE` | `6` | Kişi başına dakikada soru sayısı |
 | `ASSISTANT_MAX_STEPS` / `ASSISTANT_MAX_OUTPUT_TOKENS` / `ASSISTANT_TIMEOUT_SECONDS` | `4` / `4096` / `90` | Soru başına model çağrısı, çağrı başına yanıt uzunluğu, en uzun yanıt süresi |
+| `ASSISTANT_SCOPE_MODEL` | yapılandırılan en ucuz model | Her soru ve yanıtın denetiminde kullanılan model (`sağlayıcı:model`); verilmezse yapılandırılan en ucuz model (nano, Haiku, mini, flash…), o da yoksa yanıtı yazan model |
+| `ASSISTANT_REFUSAL_LIMIT` / `ASSISTANT_REFUSAL_WINDOW_MINUTES` / `ASSISTANT_PAUSE_MINUTES` | `5` / `10` / `15` | Asistan bir kişi için durmadan önce bu süre içinde izin verilen reddedilmiş soru sayısı ve durma süresi |
 
-**Gizlilik: sağlayıcıya ne gönderilir.** Soru, panelde görünen konuşmanın son birkaç mesajı, sabit bir talimat metni, kişinin kullanabildiği araçların listesi ve modelin istediği sorguların sonuçları: ürün, kategori ve tedarikçi adları, stok rakamları, fiyatlar, müşteri *adlarıyla* sipariş numaraları ve tutarları, satış ve satın alma rakamları, bekleyen onay özetleri. **Asla gönderilmez:** müşteri e-posta adresleri, telefon numaraları veya adresleri, personel hesapları, şifreler, tokenlar, denetim kaydı, ayarlar ya da API anahtarları (anahtar yalnızca kendi sağlayıcısına giden isteğin başlığına konur). Ollama veya kendi ağınızdaki bir sunucuyla hiçbir veri ağınızın dışına çıkmaz.
+**Gizlilik: sağlayıcıya ne gönderilir.** Soru, kişinin paneldeki son birkaç sorusu, sabit bir talimat metni, kişinin kullanabildiği araçların listesi ve modelin istediği sorguların sonuçları: ürün, kategori ve tedarikçi adları, stok rakamları, fiyatlar, müşteri *adlarıyla* sipariş numaraları ve tutarları, satış ve satın alma rakamları, bekleyen onay özetleri. **Asla gönderilmez:** müşteri e-posta adresleri, telefon numaraları veya adresleri, personel hesapları, şifreler, tokenlar, denetim kaydı, ayarlar ya da API anahtarları (anahtar yalnızca kendi sağlayıcısına giden isteğin başlığına konur). Ollama veya kendi ağınızdaki bir sunucuyla hiçbir veri ağınızın dışına çıkmaz.
 
 **Ne saklanır.** Konuşmalar saklanmaz: yazışma tarayıcı sekmesinde durur ve sayfa yenilenince kaybolur. Sunucu yalnızca bütçeler için kişi, model ve gün başına token sayılarını ve her soru için model, kullanılan araçlar ve sonucu içeren bir denetim kaydı tutar; soru veya yanıt asla tutulmaz. Anahtarlar yalnızca ortam değişkenlerinden okunur; saklanmaz, günlüğe yazılmaz ve tarayıcıya gönderilmez. Tasarım için [ADR 0007](docs/adr/0007-provider-agnostic-assistant.md) belgesine bakın.
 

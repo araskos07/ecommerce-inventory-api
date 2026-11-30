@@ -58,9 +58,19 @@ or question can do.
   the audit log, and each tool call is checked again against the asking person's own permissions (captured
   when the question arrives, failing closed when that identity is missing). An injected instruction can at
   worst make the answer wrong or misleading, so answers carry a note that they can be wrong.
+- **Staying on task.** The assistant only answers questions about this shop and the use of Depotly. Questions
+  with hidden characters or obvious attempts (requests for code, "ignore previous instructions", asking for
+  its prompt, tools or keys, role-play, translation, text posing as tool results) are refused before any
+  model call, in English, Turkish, German, Spanish, Polish, French and Italian, after normalising look-alike
+  letters and HTML tags; that list is a speed bump, not the defence. A classifier call checks every
+  question with its earlier questions and every finished answer, with a strict yes/no that fails closed.
+  Answers are collected and checked on the server before any of it is sent (they appear once complete);
+  any code-like line, encoded blob, six words of the instructions, tool name or key withholds the answer.
+  The browser can only send the person's own earlier questions. Every refusal counts towards a pause for
+  that person, which is audited.
 - **Rendering.** Answers are rendered from an escaped Markdown subset; model text can never add HTML, and
   links can only point to pages of the app (`#/stock`, `#/orders`, ...).
-- **Data sent to the provider.** The question, the last few messages of the panel, a fixed instruction text,
+- **Data sent to the provider.** The question, the person's last few questions, a fixed instruction text,
   the tools the person may use, and the lookup results (product data, stock and prices, order numbers with
   customer names and amounts, sales and purchase figures, approval summaries). Customer email, phone and
   address, staff accounts, passwords, tokens, settings and the audit log are never part of a tool result;
@@ -71,8 +81,10 @@ or question can do.
   their own provider; they are not stored, not returned by any endpoint and removed from logged error text.
   Conversations are not stored; the server keeps token counts per person and day and one audit entry per
   question without its text.
-- **Cost.** Per-person and global daily token budgets, a per-person rate limit, one answer at a time per
+- **Cost.** Per-person and global daily token budgets, reserved in a shared table before every model call
+  so parallel questions on any instance cannot overspend, a per-person rate limit, one answer at a time per
   person, at most four model calls and eight lookups per question, and a time limit per answer.
 
 Known limits: a budget can be overshot by at most one model call; a role change applies from the next
-question, not in the middle of an answer.
+question, not in the middle of an answer; the checks recognise patterns, so a determined person can still get
+an off-topic answer in prose now and then (never code, never data beyond their role, never a change).

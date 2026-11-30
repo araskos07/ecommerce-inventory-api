@@ -33,7 +33,21 @@ public record AssistantProperties(
         @DefaultValue Anthropic anthropic,
         @DefaultValue OpenAi openai,
         @DefaultValue Ollama ollama,
-        @DefaultValue Compatible compatible) {
+        @DefaultValue Compatible compatible,
+        @DefaultValue Guard guard) {
+
+    /**
+     * Keeping the assistant to its job. The question and answer checks always run, with {@code scopeModel}
+     * ("provider:model") when set, otherwise the cheapest configured model. After {@code refusalLimit} refused or
+     * withheld questions within {@code refusalWindowMinutes} the assistant pauses for that person for
+     * {@code pauseMinutes}. Only the person's own last {@code maxHistoryQuestions} questions are taken as context.
+     */
+    public record Guard(String scopeModel,
+                        @DefaultValue("5") int refusalLimit,
+                        @DefaultValue("10") int refusalWindowMinutes,
+                        @DefaultValue("15") int pauseMinutes,
+                        @DefaultValue("6") int maxHistoryQuestions) {
+    }
 
     public record Anthropic(String apiKey,
                             @DefaultValue("https://api.anthropic.com") String baseUrl,

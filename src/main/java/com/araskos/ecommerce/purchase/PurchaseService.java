@@ -62,7 +62,7 @@ public class PurchaseService {
         ApprovalRules rules = settingsService.approvalRules();
         boolean needsApproval = !Actor.can(Permission.APPROVALS_DECIDE)
                 && (purchase.getTotalAmount().compareTo(rules.purchaseThreshold()) > 0
-                || purchase.getItems().stream().anyMatch(item -> item.getQuantity() > rules.stockAdjustmentThreshold()));
+                || largestQuantityPerProduct(purchase) > rules.stockAdjustmentThreshold());
         purchase.setStatus(needsApproval ? PurchaseStatus.PENDING_APPROVAL : PurchaseStatus.RECEIVED);
         purchaseRepository.save(purchase);
 
@@ -105,6 +105,14 @@ public class PurchaseService {
             throw new com.araskos.ecommerce.common.BusinessException("This purchase is not waiting for approval");
         }
         return purchase;
+    }
+
+    // Lines for the same product are added up, so splitting a large quantity into lines cannot avoid approval
+    private static long largestQuantityPerProduct(Purchase purchase) {
+        return purchase.getItems().stream()
+                .collect(java.util.stream.Collectors.groupingBy(item -> item.getProduct().getId(),
+                        java.util.stream.Collectors.summingLong(PurchaseItem::getQuantity)))
+                .values().stream().mapToLong(Long::longValue).max().orElse(0);
     }
 
     private void addToStock(Purchase purchase) {

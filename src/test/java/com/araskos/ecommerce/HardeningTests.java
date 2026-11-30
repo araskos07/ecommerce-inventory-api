@@ -106,6 +106,17 @@ class HardeningTests {
     }
 
     @Test
+    void quantitiesSplitOverSeveralLinesOfOneProductStillNeedApproval() throws Exception {
+        long product = product();
+        call(warehouse, post("/api/purchases", """
+                {"supplierName":"Supply","items":[{"productId":%d,"quantity":15,"unitCost":0},
+                {"productId":%d,"quantity":15,"unitCost":0}]}
+                """.formatted(product, product)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING_APPROVAL"));
+        assertStock(product, 0);
+    }
+
+    @Test
     void failedSignInsLockOnlyTheEmailAndClientPair() throws Exception {
         String email = unique("victim");
         userService.create(new CreateUserRequest("Test", "Staff", email, null, "Secret123!", Role.SALES));

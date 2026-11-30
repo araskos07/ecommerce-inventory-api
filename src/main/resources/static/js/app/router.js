@@ -17,7 +17,7 @@ import { renderSecurity } from './pages/security.js';
 import { adjustStock, renderStock } from './pages/stock.js';
 import { can, session } from './session.js';
 import { closePop, drawer } from './ui.js';
-import { empty, pageHead } from './widgets.js';
+import { empty, loading, pageHead } from './widgets.js';
 
 export const ROUTES = {
   dashboard: { render: renderDashboard, perm: 'DASHBOARD_VIEW', title: 'Overview' },
@@ -75,6 +75,8 @@ export async function route() {
     view.innerHTML = `<div class="denied"><h1>${t('This page is not part of your role')}</h1><p class="muted">${t('You are signed in as {role}. Ask the owner if you need access.', { role: esc(t(session.user.roleLabel)) })}</p><a class="btn" href="#/dashboard">${t('Back to the overview')}</a></div>`;
     return;
   }
+  // The page being left goes at once, so none of its controls stays on screen while the next page loads
+  if (changed) view.innerHTML = loading();
   try {
     await def.render(live);
     if (!live()) return;

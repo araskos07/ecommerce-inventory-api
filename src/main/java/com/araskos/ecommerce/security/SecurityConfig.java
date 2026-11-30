@@ -48,8 +48,8 @@ public class SecurityConfig {
     static final String CONTENT_SECURITY_POLICY = String.join("; ",
             "default-src 'self'",
             "script-src 'self'",
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-            "font-src 'self' https://fonts.gstatic.com",
+            "style-src 'self' 'unsafe-inline'",
+            "font-src 'self'",
             "img-src 'self' data: blob:",
             "connect-src 'self'",
             "manifest-src 'self'",
@@ -85,7 +85,7 @@ public class SecurityConfig {
                                 "Cross-Origin-Opener-Policy", "same-origin")))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/", "/index.html", "/css/**", "/js/**", "/img/**",
-                                "/uploads/**", "/favicon.ico", "/error", "/manifest.webmanifest", "/icons/**",
+                                "/fonts/**", "/uploads/**", "/favicon.ico", "/error", "/manifest.webmanifest", "/icons/**",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()

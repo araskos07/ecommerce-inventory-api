@@ -34,6 +34,8 @@ export function localizeStatic() {
     const aria = el.dataset.i18nAria || (el.hasAttribute('aria-label') ? (el.dataset.i18nAria = el.getAttribute('aria-label')) : null);
     if (aria) el.setAttribute('aria-label', t(aria));
   });
+  // The language button shows the language code, so its name carries it too
+  document.getElementById('lang-btn')?.setAttribute('aria-label', `${t('Language')}: ${I18N.lang.toUpperCase()}`);
 }
 export const langPicker = () => `<label class="lang-select" title="${t('Language')}">${I.globe}<select data-lang-picker aria-label="${t('Language')}">${I18N.LANGS.map((l) => `<option value="${l.code}" ${l.code === I18N.lang ? 'selected' : ''}>${l.label}</option>`).join('')}</select></label>`;
 export const mountLangPicker = (root) => root.querySelector('[data-lang-picker]')?.addEventListener('change', (e) => setLanguage(e.target.value));

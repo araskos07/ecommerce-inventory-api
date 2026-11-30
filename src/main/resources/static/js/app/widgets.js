@@ -17,7 +17,8 @@ export const statusPill = (s) => { const [l, c] = STATUS[s] || [s, '']; return p
 export const MOVES = { PURCHASE: ['Purchase', 'ok'], SALE: ['Sale', 'info'], SALE_CANCEL: ['Sale cancelled', ''], ADJUSTMENT: ['Adjustment', 'warn'] };
 export const movePill = (m) => { const [l, c] = MOVES[m] || [m, '']; return pill(t(l), c); };
 export const initials = (name) => (name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-export const avatar = (name, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
+// The initials are drawn by CSS: they are decoration, not text that a name next to them has to repeat
+export const avatar = (name, cls = '') => `<span class="avatar ${cls}" aria-hidden="true" data-initials="${esc(initials(name))}"></span>`;
 export const RANK = { OWNER: 3, MANAGER: 2, WAREHOUSE: 1, SALES: 1 };
 export const roleChip = (role, label) => `<span class="role-chip ${role === 'OWNER' ? 'owner' : ''}"><span class="rank" aria-hidden="true">${[1, 2, 3].map((n) => `<i class="${n <= (RANK[role] || 0) ? 'on' : ''}"></i>`).join('')}</span>${esc(t(label || role))}</span>`;
 export const { productImage } = window.DepotlyArt;

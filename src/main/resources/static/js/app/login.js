@@ -179,6 +179,7 @@ export function enterApp(auth) {
 export function paintUser() {
   const user = session.user;
   $('#me-btn').innerHTML = `${avatar(user.fullName)}<span class="name">${esc(user.fullName)}</span>`;
+  $('#me-btn').setAttribute('aria-label', `${t('Your account')}: ${user.fullName}`);
   $('#side-role').innerHTML = `${t('Signed in as')} ${roleChip(user.role, user.roleLabel)}`;
 }
 

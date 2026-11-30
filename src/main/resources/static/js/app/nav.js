@@ -59,6 +59,9 @@ export async function refreshCounts() {
 }
 export function paintCounts() {
   [$('#inbox-count'), ...$$('[data-inbox]')].forEach((b) => { b.hidden = !counts.inbox; b.textContent = counts.inbox; });
+  // The header buttons are named by their label; a count they show is part of the name, as it is on screen
+  $('#inbox-btn').setAttribute('aria-label', counts.inbox ? `${t('Approvals')}: ${counts.inbox}` : t('Approvals'));
   const n = $('#notif-count');
   n.hidden = !counts.notifications; n.textContent = counts.notifications > 9 ? '9+' : counts.notifications;
+  $('#notif-btn').setAttribute('aria-label', counts.notifications ? `${t('Notifications')}: ${n.textContent}` : t('Notifications'));
 }

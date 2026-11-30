@@ -273,6 +273,30 @@ class HardeningTests {
         assertThat(entries.getFirst().getActorRole()).isEqualTo("MANAGER");
     }
 
+    @Test
+    void approvedAdjustmentWithMaximumLengthReasonCanBeApplied() throws Exception {
+        long product = product();
+        long approval = id(call(warehouse, post("/api/stock/adjustments", adjustment(product, 16, "R".repeat(120))))
+                .andExpect(status().isCreated()), "$.approval.id");
+        call(manager, post("/api/approvals/" + approval + "/approve", "{}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"));
+        assertStock(product, 16);
+        assertReferencesFit(product);
+    }
+
+    @Test
+    void purchasesWithMaximumLengthSuppliersCanBeReceivedDirectlyAndAfterApproval() throws Exception {
+        long product = product();
+        call(manager, post("/api/purchases", purchase(product, 1, "1", "S".repeat(120))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("RECEIVED"));
+        long purchase = id(call(warehouse, post("/api/purchases", purchase(product, 16, "0", "\uD83D\uDE00".repeat(60))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING_APPROVAL")), "$.id");
+        call(manager, post("/api/approvals/" + pendingPurchase(purchase) + "/approve", "{}"))
+                .andExpect(status().isOk());
+        assertStock(product, 17);
+        assertReferencesFit(product);
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

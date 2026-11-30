@@ -117,7 +117,12 @@ public class StockService {
         movement.setType(type);
         movement.setQuantityChange(delta);
         movement.setQuantityAfter(newQuantity);
-        movement.setReference(reference);
+        int end = reference == null ? 0 : Math.min(reference.length(), 120);
+        if (reference != null && end < reference.length() && end > 0
+                && Character.isHighSurrogate(reference.charAt(end - 1)) && Character.isLowSurrogate(reference.charAt(end))) {
+            end--;
+        }
+        movement.setReference(reference == null ? null : reference.substring(0, end));
         return movementRepository.save(movement);
     }
 

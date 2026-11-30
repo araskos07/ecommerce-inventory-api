@@ -73,6 +73,8 @@ class AssistantRedTeamTests {
     private JdbcTemplate jdbc;
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired
+    private com.araskos.ecommerce.session.SessionMaintenance sessionMaintenance;
 
     private MockMvc mvc;
 
@@ -85,6 +87,7 @@ class AssistantRedTeamTests {
         // start every test without token counts or refusal counters left behind by them
         jdbc.update("delete from assistant_usage");
         jdbc.update("delete from assistant_budget");
+        jdbc.update("delete from assistant_reservation");
         jdbc.update("delete from auth_throttle where throttle_key like 'assistant-%'");
     }
 
@@ -458,7 +461,7 @@ class AssistantRedTeamTests {
     void aCallThatEndsAfterMidnightIsSettledOnTheDayItReserved() {
         Staff sales = staff(Role.SALES);
         MovableClock clock = new MovableClock(java.time.Instant.parse("2026-11-30T23:59:30Z"));
-        AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", clock);
+        AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", 90, clock);
         AssistantUsage.Reservation beforeMidnight = usage.reserve(sales.id, 7_000, 50_000, 10_000_000);
         clock.now = java.time.Instant.parse("2026-12-01T00:00:30Z");
         AssistantUsage.Reservation afterMidnight = usage.reserve(sales.id, 4_000, 50_000, 10_000_000);
@@ -489,6 +492,25 @@ class AssistantRedTeamTests {
         usage.settle(r, sales.id, SCRIPTED, 40_000, 15_000);
         assertThat(usage.usedToday(sales.id)).isEqualTo(55_000);
         assertThat(usage.reserve(sales.id, 1, 50_000, 10_000_000)).isNull();
+    }
+
+    @Test
+    void reservationsOfCallsThatNeverFinishedAreReleased() {
+        Staff sales = staff(Role.SALES);
+        MovableClock clock = new MovableClock(java.time.Instant.now());
+        AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", 90, clock);
+        // A call reserves and its process dies: nothing ever settles it
+        assertThat(usage.reserve(sales.id, 30_000, 50_000, 10_000_000)).isNotNull();
+        assertThat(usage.reserve(sales.id, 30_000, 50_000, 10_000_000)).isNull();
+        // After the answer time limit plus a margin, the next reservation releases it
+        clock.now = clock.now.plus(java.time.Duration.ofMinutes(7));
+        assertThat(usage.reserve(sales.id, 30_000, 50_000, 10_000_000)).isNotNull();
+        assertThat(usage.reservedToday(sales.id)).isEqualTo(30_000);
+        // The nightly clean-up does the same for reservations nobody touches again
+        jdbc.update("update assistant_reservation set created_at = ? where user_id = ?",
+                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(2)), sales.id);
+        sessionMaintenance.cleanUp();
+        assertThat(jdbc.queryForObject("select count(*) from assistant_reservation where user_id = ?", Long.class, sales.id)).isZero();
     }
 
     /** A clock the test can move across midnight. */

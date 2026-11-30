@@ -9,18 +9,25 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Date;
+import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 /**
  * Token use per person, model and day (UTC) in the assistant_usage table: the only thing the assistant
  * stores. Questions and answers are not kept. Each write is a single statement in its own transaction, so
  * counts are shared by every instance; the same portable SQL runs on PostgreSQL and on the test database.
  * <p>
- * Before every model call the worst case it can cost is reserved in assistant_budget (one row for the person
- * and one for everyone, per day), under row locks, so calls running at the same time on any instance cannot
- * together spend more than the budgets allow; afterwards the reservation is swapped for what was used.
+ * Before every model call the worst case it can cost is reserved: one row in assistant_reservation with an id,
+ * the day and the time it was made, written while the day's lock rows in assistant_budget (one for everyone,
+ * one for the person) are held, so calls running at the same time on any instance cannot together spend more
+ * than the budgets allow. Settling deletes the row and counts what was used, on the reservation's day. A
+ * reservation whose call never settled (the process died) is released once it is older than the answer time
+ * limit plus a margin: on the next reservation and by the nightly clean-up.
  */
 @Component
 public class AssistantUsage {
@@ -28,40 +35,47 @@ public class AssistantUsage {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssistantUsage.class);
 
     static final String EVERYONE = "all";
+    static final Duration MARGIN = Duration.ofMinutes(5);
 
     private final JdbcTemplate jdbc;
     private final String table;
     private final String budget;
+    private final String reservations;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final Duration staleAfter;
 
     /** A reservation for one model call, kept with the day it was made on, so it is settled on that day. */
-    public record Reservation(LocalDate day, long tokens) {
+    public record Reservation(String id, LocalDate day, long tokens) {
     }
 
     @Autowired
     public AssistantUsage(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
-                          @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema) {
-        this(jdbc, transactionManager, schema, Clock.systemUTC());
+                          @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema,
+                          @Value("${app.assistant.timeout-seconds:90}") int timeoutSeconds) {
+        this(jdbc, transactionManager, schema, timeoutSeconds, Clock.systemUTC());
     }
 
-    AssistantUsage(JdbcTemplate jdbc, PlatformTransactionManager transactionManager, String schema, Clock clock) {
+    AssistantUsage(JdbcTemplate jdbc, PlatformTransactionManager transactionManager, String schema, int timeoutSeconds,
+                   Clock clock) {
         this.clock = clock;
         this.jdbc = jdbc;
         String prefix = schema == null || schema.isBlank() ? "" : schema.trim() + ".";
         this.table = prefix + "assistant_usage";
         this.budget = prefix + "assistant_budget";
+        this.reservations = prefix + "assistant_reservation";
         this.tx = new TransactionTemplate(transactionManager);
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.staleAfter = Duration.ofSeconds(Math.max(10, timeoutSeconds)).plus(MARGIN);
     }
 
     /** Tokens reserved today for model calls still running: the person's, and everyone's. */
     public long reservedToday(long userId) {
-        return reserved(Date.valueOf(day()), person(userId));
+        return reserved(Date.valueOf(day()), userId);
     }
 
     public long reservedTodayByEveryone() {
-        return reserved(Date.valueOf(day()), EVERYONE);
+        return reserved(Date.valueOf(day()), null);
     }
 
     /**
@@ -69,16 +83,20 @@ public class AssistantUsage {
      * within the limits. Returns null, reserving nothing, when they would not.
      */
     public Reservation reserve(long userId, long tokens, long perUser, long total) {
+        releaseStale();
         LocalDate today = day();
         return tx.execute(status -> {
             Date day = Date.valueOf(today);
-            long everyone = lock(day, EVERYONE);
-            long mine = lock(day, person(userId));
-            if (used(day, userId) + mine + tokens > perUser || used(day, null) + everyone + tokens > total) {
+            lock(day, EVERYONE);
+            lock(day, person(userId));
+            if (used(day, userId) + reserved(day, userId) + tokens > perUser
+                    || used(day, null) + reserved(day, null) + tokens > total) {
                 return null;
             }
-            shift(day, userId, tokens);
-            return new Reservation(today, tokens);
+            String id = UUID.randomUUID().toString();
+            jdbc.update("insert into " + reservations + " (id, budget_day, user_id, tokens, created_at) values (?, ?, ?, ?, ?)",
+                    id, day, userId, tokens, Timestamp.valueOf(LocalDateTime.now(clock.withZone(ZoneOffset.UTC))));
+            return new Reservation(id, today, tokens);
         });
     }
 
@@ -96,32 +114,36 @@ public class AssistantUsage {
             Date day = Date.valueOf(reservation.day());
             lock(day, EVERYONE);
             lock(day, person(userId));
-            shift(day, userId, -reservation.tokens());
+            jdbc.update("delete from " + reservations + " where id = ?", reservation.id());
             add(day, userId, model, 0, input, output, 0);
         });
+    }
+
+    /** Releases reservations older than the answer time limit plus a margin; their calls cannot still be running. */
+    public int releaseStale() {
+        LocalDateTime before = LocalDateTime.now(clock.withZone(ZoneOffset.UTC)).minus(staleAfter);
+        int released = jdbc.update("delete from " + reservations + " where created_at < ?", Timestamp.valueOf(before));
+        if (released > 0) {
+            log.warn("Released {} assistant token reservations left by calls that never finished", released);
+        }
+        return released;
     }
 
     private static String person(long userId) {
         return "user:" + userId;
     }
 
-    // Creates the row if needed and locks it; rows are always locked in the same order (everyone, then person)
-    private long lock(Date day, String scope) {
-        jdbc.update("insert into " + budget + " (budget_day, scope, reserved_tokens) values (?, ?, 0) on conflict do nothing",
-                day, scope);
-        Long reserved = jdbc.queryForObject("select reserved_tokens from " + budget + " where budget_day = ? and scope = ? for update",
-                Long.class, day, scope);
-        return reserved == null ? 0 : reserved;
+    // Creates the lock row if needed and locks it; rows are always locked in the same order (everyone, then person)
+    private void lock(Date day, String scope) {
+        jdbc.update("insert into " + budget + " (budget_day, scope) values (?, ?) on conflict do nothing", day, scope);
+        jdbc.queryForList("select scope from " + budget + " where budget_day = ? and scope = ? for update", String.class, day, scope);
     }
 
-    private void shift(Date day, long userId, long tokens) {
-        jdbc.update("update " + budget + " set reserved_tokens = greatest(reserved_tokens + ?, 0) where budget_day = ? and scope in (?, ?)",
-                tokens, day, EVERYONE, person(userId));
-    }
-
-    private long reserved(Date day, String scope) {
-        Long reserved = jdbc.query("select reserved_tokens from " + budget + " where budget_day = ? and scope = ?",
-                rs -> rs.next() ? rs.getLong(1) : 0L, day, scope);
+    private long reserved(Date day, Long userId) {
+        Long reserved = userId == null
+                ? jdbc.queryForObject("select coalesce(sum(tokens), 0) from " + reservations + " where budget_day = ?", Long.class, day)
+                : jdbc.queryForObject("select coalesce(sum(tokens), 0) from " + reservations + " where budget_day = ? and user_id = ?",
+                        Long.class, day, userId);
         return reserved == null ? 0 : reserved;
     }
 

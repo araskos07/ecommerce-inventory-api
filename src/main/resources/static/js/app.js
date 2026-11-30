@@ -1891,7 +1891,7 @@
         columns: [
           { key: 'at', label: 'When', render: (a) => `<span class="muted nowrap">${dateTime(a.at)}</span>` },
           { key: 'who', label: 'Account', render: (a) => cell(esc(a.name || a.email), a.name ? esc(a.email) : '') },
-          { key: 'result', label: 'Result', render: (a) => { const [l, c] = SIGN_IN_RESULT[a.result] || [a.result, '']; return pill(t(l), c); } },
+          { key: 'result', label: 'Result', render: (a) => { const [l, c] = SIGN_IN_RESULT[a.result] || [a.result, '']; return pill(t(l), c) + (a.count > 1 ? ` <span class="muted">×${Number(a.count)}</span>` : ''); } },
           { key: 'device', label: 'Device', render: (a) => esc(deviceLabel(a.device)) },
           { key: 'ip', label: 'IP address', render: (a) => `<span class="muted">${esc(a.ipAddress || '—')}</span>` },
         ],

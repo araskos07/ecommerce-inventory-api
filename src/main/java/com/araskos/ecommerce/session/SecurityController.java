@@ -51,8 +51,8 @@ public class SecurityController {
         long activeNow = active.stream().filter(s -> s.getLastSeenAt().isAfter(now.minusMinutes(15)))
                 .map(UserSession::getUserId).distinct().count();
         return new Overview(activeNow, rows.size(),
-                attempts.countBySuccessAndCreatedAtAfter(true, now.minusHours(24)),
-                attempts.countBySuccessAndCreatedAtAfter(false, now.minusHours(24)),
+                attempts.countAttempts(true, now.minusHours(24)),
+                attempts.countAttempts(false, now.minusHours(24)),
                 loginThrottle.locked().stream().map(LockedRow::from).toList(),
                 rows);
     }
@@ -113,10 +113,11 @@ public class SecurityController {
     }
 
     public record AttemptRow(Long id, String email, String name, boolean success, String result, String device,
-                             String ipAddress, LocalDateTime at) {
+                             String ipAddress, LocalDateTime at, int count) {
         static AttemptRow from(SignInAttempt a, User user) {
             return new AttemptRow(a.getId(), a.getEmail(), user == null ? null : user.getFullName(), a.isSuccess(),
-                    a.getReason().name(), ClientInfo.device(a.getUserAgent()), a.getIpAddress(), a.getCreatedAt());
+                    a.getReason().name(), ClientInfo.device(a.getUserAgent()), a.getIpAddress(), a.getCreatedAt(),
+                    a.getAttemptCount());
         }
     }
 

@@ -31,7 +31,7 @@ public final class Actor {
 
     public static Long id() {
         Jwt jwt = jwt();
-        return jwt == null ? null : Long.valueOf(jwt.getSubject());
+        return jwt == null ? null : CurrentUser.id(jwt);
     }
 
     public static String name() {

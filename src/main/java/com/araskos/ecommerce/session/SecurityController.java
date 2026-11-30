@@ -5,6 +5,7 @@ import com.araskos.ecommerce.auth.LoginThrottle;
 import com.araskos.ecommerce.common.BusinessException;
 import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.config.DemoGuard;
+import com.araskos.ecommerce.security.CurrentUser;
 import com.araskos.ecommerce.user.User;
 import com.araskos.ecommerce.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -88,7 +89,7 @@ public class SecurityController {
     @PreAuthorize("hasAuthority('STAFF_MANAGE')")
     @Transactional
     public Ended endAllSessions(@PathVariable Long userId, @AuthenticationPrincipal Jwt jwt) {
-        if (userId.equals(Long.valueOf(jwt.getSubject()))) {
+        if (userId.equals(CurrentUser.id(jwt))) {
             throw new BusinessException("Use \"Sign out other devices\" in your account to end your own sessions");
         }
         User user = userRepository.findById(userId).orElseThrow();

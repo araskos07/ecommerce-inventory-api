@@ -118,8 +118,12 @@ public class AssistantUsage {
             Date day = Date.valueOf(reservation.day());
             lock(day, EVERYONE);
             lock(day, person(userId));
-            jdbc.update("delete from " + reservations + " where id = ?", reservation.id());
-            add(day, userId, model, 0, input, output, 0);
+            if (jdbc.update("delete from " + reservations + " where id = ?", reservation.id()) == 1) {
+                add(day, userId, model, 0, input, output, 0);
+            } else {
+                // Already expired and counted in full by the sweep: add only what went beyond the reservation
+                add(day, userId, model, 0, Math.max(0, input + output - reservation.tokens()), 0, 0);
+            }
         });
     }
 

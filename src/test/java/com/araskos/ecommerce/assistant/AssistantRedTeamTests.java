@@ -546,6 +546,25 @@ class AssistantRedTeamTests {
         assertThat(usage.usedToday(owner.id)).isGreaterThan(2 * 120 + AssistantPrompt.SYSTEM.length());
     }
 
+    @Test
+    void aSettlementAfterTheSweepDoesNotChargeTwice() {
+        Staff sales = staff(Role.SALES);
+        MovableClock clock = new MovableClock(java.time.Instant.parse("2026-11-30T10:00:00Z"));
+        AssistantUsage usage = new AssistantUsage(jdbc, transactionManager, "", 90, clock);
+        AssistantUsage.Reservation late = usage.reserve(sales.id, SCRIPTED, 30_000, 50_000, 10_000_000);
+        clock.now = clock.now.plus(java.time.Duration.ofMinutes(10));
+        usage.releaseStale();
+        // The call finally ends: its reservation was already counted in full, so nothing more is charged
+        usage.settle(late, sales.id, SCRIPTED, 400, 100);
+        assertThat(usage.usedToday(sales.id)).isEqualTo(30_000);
+        // Only what goes beyond the reservation is added
+        AssistantUsage.Reservation over = usage.reserve(sales.id, SCRIPTED, 5_000, 50_000, 10_000_000);
+        clock.now = clock.now.plus(java.time.Duration.ofMinutes(10));
+        usage.releaseStale();
+        usage.settle(over, sales.id, SCRIPTED, 6_000, 1_000);
+        assertThat(usage.usedToday(sales.id)).isEqualTo(30_000 + 7_000);
+    }
+
     /** A clock the test can move across midnight. */
     static final class MovableClock extends java.time.Clock {
         java.time.Instant now;

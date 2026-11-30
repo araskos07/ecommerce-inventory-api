@@ -91,6 +91,9 @@ public class StaffService {
     @Transactional
     public void resetPassword(Long id, String password) {
         User user = findStaff(id);
+        if (Objects.equals(user.getId(), Actor.id())) {
+            throw new BusinessException("Use the change my password flow (/api/auth/password) with your current password to change your own password");
+        }
         demoGuard.protect(user);
         com.araskos.ecommerce.auth.PasswordPolicy.check(password, user.getEmail());
         user.setPasswordHash(passwordEncoder.encode(password));

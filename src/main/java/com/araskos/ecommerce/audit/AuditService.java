@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 
 /**
  * Writes the audit trail. The acting user's id comes from the token and role from the database;
- * work done without a signed-in user (startup, demo data) is recorded as "System".
+ * explicitly scoped system work (startup, demo data) is recorded as "System".
  */
 @Service
 @RequiredArgsConstructor
@@ -34,7 +34,7 @@ public class AuditService {
             log.setActorRole(userRepository.findById(log.getActorId())
                     .map(user -> user.getRole().name()).orElse(null));
         } else {
-            log.setActorName("System");
+            log.setActorName(com.araskos.ecommerce.security.Actor.name());
         }
         repository.save(log);
     }

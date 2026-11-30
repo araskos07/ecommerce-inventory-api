@@ -9,6 +9,9 @@ import com.araskos.ecommerce.product.ProductRepository;
 import com.araskos.ecommerce.stock.StockRepository;
 import com.araskos.ecommerce.stock.dto.StockResponse;
 import com.araskos.ecommerce.user.Role;
+import com.araskos.ecommerce.user.Permission;
+import com.araskos.ecommerce.security.Actor;
+import org.springframework.security.access.AccessDeniedException;
 import com.araskos.ecommerce.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,6 +34,11 @@ public class DashboardService {
 
     @Transactional(readOnly = true)
     public DashboardResponse getSummary() {
+        if (!Actor.can(Permission.DASHBOARD_VIEW)) {
+            throw new AccessDeniedException("Dashboard permission is required");
+        }
+        boolean money = Actor.can(Permission.REPORTS_VIEW);
+        boolean contacts = Actor.can(Permission.CUSTOMERS_VIEW);
         LocalDate today = LocalDate.now();
         List<Order> last60Days = orderRepository.findSince(today.minusDays(59).atStartOfDay(), OrderStatus.CANCELLED);
         var cutoff = today.minusDays(29).atStartOfDay();
@@ -52,21 +60,30 @@ public class DashboardService {
         List<OrderResponse> recentOrders = orderRepository.findAllWithDetails(null).stream()
                 .limit(6)
                 .map(OrderResponse::from)
+                .map(o -> new OrderResponse(o.id(), o.orderNumber(), o.customerId(), o.customerName(),
+                        contacts ? o.customerEmail() : null, contacts ? o.shippingAddress() : null,
+                        o.status(), money ? o.totalAmount() : null, contacts ? o.note() : null, o.itemCount(),
+                        o.items().stream().map(i -> new OrderResponse.Item(i.productId(), i.productName(), i.sku(),
+                                i.quantity(), money ? i.unitPrice() : null, money ? i.lineTotal() : null)).toList(),
+                        o.createdAt(), o.updatedAt()))
                 .toList();
 
         return new DashboardResponse(
                 productRepository.countByDeletedAtIsNull(),
                 userRepository.countByRoleAndDeletedAtIsNull(Role.CUSTOMER),
                 orderRepository.countByDeletedAtIsNull(),
-                revenue,
-                previous30Days.stream().map(Order::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add),
+                money ? revenue : null,
+                money ? previous30Days.stream().map(Order::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add) : null,
                 last30Days.size(),
                 previous30Days.size(),
-                inventoryValue,
+                money ? inventoryValue : null,
                 (int) stocks.stream().filter(StockResponse::lowStock).count(),
-                dailySales(last30Days, today),
-                topProducts(last30Days),
-                lowStock,
+                money ? dailySales(last30Days, today) : null,
+                topProducts(last30Days).stream().map(p -> new DashboardResponse.TopProduct(
+                        p.productId(), p.name(), p.quantity(), money ? p.revenue() : null)).toList(),
+                lowStock.stream().map(s -> new StockResponse(s.productId(), s.productName(), s.sku(),
+                        s.categoryName(), s.quantity(), s.lowStockThreshold(), s.lowStock(),
+                        money ? s.unitPrice() : null, money ? s.stockValue() : null, s.updatedAt())).toList(),
                 recentOrders);
     }
 

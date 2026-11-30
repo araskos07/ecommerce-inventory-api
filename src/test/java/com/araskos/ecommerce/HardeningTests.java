@@ -125,6 +125,36 @@ class HardeningTests {
         login(unique("unknown"), "Wrong123!", clientIp()).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    @ResourceLock("java.util.Locale.default")
+    void identifiersAndThrottleKeysAreStableUnderTurkishLocale() throws Exception {
+        Locale previous = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            LoginThrottle throttle = new LoginThrottle();
+            for (int i = 0; i < 5; i++) throttle.failed(" I@EXAMPLE.COM ", "192.0.2.1");
+            assertThatThrownBy(() -> throttle.check("i@example.com", "192.0.2.1"))
+                    .isInstanceOf(TooManyAttemptsException.class);
+            assertThatCode(() -> throttle.check("i@example.com", "192.0.2.2")).doesNotThrowAnyException();
+            throttle.succeeded("i@example.com", "192.0.2.1");
+            assertThatCode(() -> throttle.check("I@EXAMPLE.COM", "192.0.2.1")).doesNotThrowAnyException();
+            String email = "I-" + UUID.randomUUID() + "@EXAMPLE.COM";
+            assertThat(userService.create(new CreateUserRequest("Test", "Staff", email, null, "Secret123!", Role.SALES)).email())
+                    .isEqualTo(email.toLowerCase(Locale.ROOT));
+            User demo = new User();
+            demo.setEmail("ADMIN@ECOMMERCE.LOCAL");
+            assertThatThrownBy(() -> new DemoGuard(true).protect(demo)).isInstanceOf(BusinessException.class);
+            long product = product();
+            call(owner, put("/api/products/" + product, productBody("indigo", "indigo-" + UUID.randomUUID().toString().substring(0, 8))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.sku").value(org.hamcrest.Matchers.startsWith("INDIGO-")));
+            List<Number> found = JsonPath.read(body(call(owner, get("/api/products").param("search", "INDIGO"))
+                    .andExpect(status().isOk())), "$.content[*].id");
+            assertThat(found.stream().map(Number::longValue).toList()).contains(product);
+        } finally {
+            Locale.setDefault(previous);
+        }
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

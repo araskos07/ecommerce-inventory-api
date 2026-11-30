@@ -105,6 +105,6 @@ public class LoginThrottle {
     }
 
     private static String key(String email) {
-        return email == null ? "" : email.trim().toLowerCase();
+        return email == null ? "" : email.trim().toLowerCase(java.util.Locale.ROOT);
     }
 }

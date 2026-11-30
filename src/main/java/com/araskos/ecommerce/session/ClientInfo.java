@@ -21,7 +21,7 @@ public record ClientInfo(String ip, String userAgent) {
         if (userAgent == null || userAgent.isBlank()) {
             return "Unknown device";
         }
-        String ua = userAgent.toLowerCase();
+        String ua = userAgent.toLowerCase(java.util.Locale.ROOT);
         String browser = ua.contains("edg/") ? "Edge"
                 : ua.contains("opr/") || ua.contains("opera") ? "Opera"
                 : ua.contains("firefox/") ? "Firefox"

@@ -133,7 +133,7 @@ public class UserService {
     }
 
     private String normalizeEmail(String email) {
-        return email.trim().toLowerCase();
+        return email.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private String normalizePhone(String phone) {

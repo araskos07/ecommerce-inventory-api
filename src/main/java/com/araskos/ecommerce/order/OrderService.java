@@ -42,7 +42,7 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public PageResponse<OrderResponse> search(OrderStatus status, Long customerId, String search, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase();
+        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
         return PageResponse.of(orderRepository.search(status, customerId, term, pageable), OrderResponse::from);
     }
 

@@ -51,7 +51,7 @@ public class AuditService {
     @Transactional(readOnly = true)
     public PageResponse<AuditEntry> search(String action, String search, Pageable pageable) {
         return PageResponse.of(repository.search(action == null ? "" : action,
-                search == null ? "" : search.trim().toLowerCase(), pageable), AuditEntry::from);
+                search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT), pageable), AuditEntry::from);
     }
 
     public long countSince(LocalDateTime since) {

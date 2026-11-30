@@ -679,7 +679,6 @@ window.I18N = (() => {
     'Turn off': ['Wyłącz', 'Kapat', 'Ausschalten', 'Desactivar'],
     'Two-step sign-in is on': ['Logowanie dwuetapowe jest włączone', 'İki adımlı giriş açık', 'Zweistufige Anmeldung ist eingeschaltet', 'El inicio de sesión en dos pasos está activado'],
     'Two-step sign-in is off': ['Logowanie dwuetapowe jest wyłączone', 'İki adımlı giriş kapalı', 'Zweistufige Anmeldung ist ausgeschaltet', 'El inicio de sesión en dos pasos está desactivado'],
-    'On': ['Włączone', 'Açık', 'An', 'Activado'],
     '{n} recovery codes left': ['Pozostałe kody odzyskiwania: {n}', '{n} kurtarma kodu kaldı', 'Noch {n} Wiederherstellungscodes', 'Quedan {n} códigos de recuperación'],
     'Required for owners': ['Wymagane dla właścicieli', 'Sahipler için zorunlu', 'Für Inhaber vorgeschrieben', 'Obligatorio para propietarios'],
     'New recovery codes': ['Nowe kody odzyskiwania', 'Yeni kurtarma kodları', 'Neue Wiederherstellungscodes', 'Códigos de recuperación nuevos'],

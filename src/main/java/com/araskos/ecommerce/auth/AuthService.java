@@ -37,6 +37,9 @@ public class AuthService {
     private final com.araskos.ecommerce.session.RefreshTokenService refreshTokens;
     private final com.araskos.ecommerce.session.SessionProperties sessionProperties;
     private final TransactionTemplate transactions;
+    private final com.araskos.ecommerce.auth.twofactor.TwoFactorService twoFactor;
+    private final com.araskos.ecommerce.auth.twofactor.TwoFactorThrottle twoFactorThrottle;
+    private final SignInChallenges challenges;
 
     @org.springframework.beans.factory.annotation.Value("${springdoc.api-docs.enabled:true}")
     private boolean apiDocs;
@@ -92,7 +95,83 @@ public class AuthService {
             sessionService.recordAttempt(email, knownId, failure, client);
             return failure;
         }
+        // The password is right. With an authenticator the sign-in needs its code next; an owner without one
+        // has to set one up first. Either way no session exists until the second step succeeds.
+        if (twoFactor.enabled(found.getId())) {
+            return SignIn.pending(challenges.issue(found, SignInChallenges.CODE));
+        }
+        if (twoFactor.required(found)) {
+            return SignIn.pending(challenges.issue(found, SignInChallenges.ENROL));
+        }
         return startSession(found, email, client);
+    }
+
+    /**
+     * The second sign-in step: the code from the authenticator app or a recovery code, or for an owner who had
+     * none the first code of the authenticator just set up. Every attempt is counted first, like a password,
+     * and a wrong code is recorded in the sign-in history.
+     */
+    public SignIn completeTwoFactor(String challengeToken, String code, String recoveryCode, ClientInfo client) {
+        SignInChallenges.Challenge challenge = challenges.read(challengeToken);
+        try {
+            twoFactorThrottle.reserve(challenge.userId());
+        } catch (TooManyAttemptsException locked) {
+            transactions.executeWithoutResult(status -> userRepository.findById(challenge.userId()).ifPresent(user ->
+                    sessionService.recordAttempt(user.getEmail(), user.getId(), SignInAttempt.Result.LOCKED, client)));
+            throw locked;
+        }
+        Object outcome = transactions.execute(status -> secondStep(challenge, code, recoveryCode, client));
+        if (outcome instanceof SignIn signIn) {
+            try {
+                twoFactorThrottle.succeeded(challenge.userId());
+            } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException e) {
+                log.warn("Could not clear the code failures after a successful sign-in: {}", LogSanitizer.sanitize(e.getMessage()));
+            }
+            return signIn;
+        }
+        if (outcome == SignInAttempt.Result.WRONG_CODE) {
+            throw new AuthenticationFailedException("The code is not correct");
+        }
+        throw new AuthenticationFailedException("This sign-in has expired. Please sign in again.");
+    }
+
+    private Object secondStep(SignInChallenges.Challenge challenge, String code, String recoveryCode, ClientInfo client) {
+        User user = userRepository.findByIdAndDeletedAtIsNull(challenge.userId()).filter(u -> u.getRole().isStaff())
+                .filter(u -> u.getVersion() != null && u.getVersion() == challenge.version()).orElse(null);
+        if (user == null) {
+            return Boolean.FALSE;
+        }
+        java.util.List<String> newCodes = null;
+        boolean accepted;
+        if (SignInChallenges.ENROL.equals(challenge.kind())) {
+            newCodes = twoFactor.confirm(user, code);
+            accepted = newCodes != null;
+        } else if (recoveryCode != null && !recoveryCode.isBlank()) {
+            accepted = twoFactor.checkRecoveryCode(user, recoveryCode);
+        } else {
+            accepted = twoFactor.checkCode(user, code);
+        }
+        if (!accepted) {
+            sessionService.recordAttempt(user.getEmail(), user.getId(), SignInAttempt.Result.WRONG_CODE, client);
+            return SignInAttempt.Result.WRONG_CODE;
+        }
+        SignIn signIn = startSession(user, user.getEmail(), client);
+        return newCodes == null ? signIn
+                : new SignIn(signIn.body().withRecoveryCodes(newCodes), signIn.refreshToken(), signIn.sessionExpiresAt());
+    }
+
+    /** Starts the authenticator setup of an owner who must have one before the sign-in can complete. */
+    public com.araskos.ecommerce.auth.twofactor.TwoFactorService.Setup beginEnrolment(String challengeToken) {
+        SignInChallenges.Challenge challenge = challenges.read(challengeToken);
+        if (!SignInChallenges.ENROL.equals(challenge.kind())) {
+            throw new AuthenticationFailedException("This sign-in has expired. Please sign in again.");
+        }
+        return transactions.execute(status -> {
+            User user = userRepository.findByIdAndDeletedAtIsNull(challenge.userId())
+                    .filter(u -> u.getVersion() != null && u.getVersion() == challenge.version())
+                    .orElseThrow(() -> new AuthenticationFailedException("This sign-in has expired. Please sign in again."));
+            return twoFactor.begin(user);
+        });
     }
 
     /**

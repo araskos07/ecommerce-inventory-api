@@ -69,6 +69,24 @@ class IntegrityRegressionTests {
         assertThat(stockOf(productId)).isEqualTo(1);
     }
 
+    @Test
+    void categoryCannotBeMovedUnderItsOwnSubCategory() throws Exception {
+        String n = UUID.randomUUID().toString().substring(0, 6);
+        long top = idOf(call(manager, post("/api/categories", "{\"name\":\"Top %s\"}".formatted(n))).andExpect(status().isCreated()));
+        long middle = idOf(call(manager, post("/api/categories", "{\"name\":\"Middle %s\",\"parentId\":%d}".formatted(n, top)))
+                .andExpect(status().isCreated()));
+        long bottom = idOf(call(manager, post("/api/categories", "{\"name\":\"Bottom %s\",\"parentId\":%d}".formatted(n, middle)))
+                .andExpect(status().isCreated()));
+
+        call(manager, put("/api/categories/" + top, "{\"name\":\"Top %s\",\"parentId\":%d}".formatted(n, bottom)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("A category cannot be moved under one of its own sub-categories"));
+        assertThat(jdbc.queryForObject("select parent_category_id from categories where id = ?", Long.class, top)).isNull();
+        // Moving a sub-category somewhere else in the tree still works
+        call(manager, put("/api/categories/" + bottom, "{\"name\":\"Bottom %s\",\"parentId\":%d}".formatted(n, top)))
+                .andExpect(status().isOk());
+    }
+
     // ---------- helpers ----------
 
     private long productWithStock(int quantity) throws Exception {
@@ -113,6 +131,11 @@ class IntegrityRegressionTests {
 
     private ResultActions call(String token, MockHttpServletRequestBuilder request) throws Exception {
         return mvc.perform(request.header("Authorization", "Bearer " + token));
+    }
+
+    private static MockHttpServletRequestBuilder put(String url, String json) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(url)
+                .contentType(MediaType.APPLICATION_JSON).content(json);
     }
 
     private static MockHttpServletRequestBuilder post(String url, String json) {

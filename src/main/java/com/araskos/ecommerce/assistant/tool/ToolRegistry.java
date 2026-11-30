@@ -104,13 +104,28 @@ public class ToolRegistry {
         wrapped.set(UNTRUSTED, json.valueToTree(value));
         String text = json.writeValueAsString(wrapped);
         if (text.length() > maxChars) {
-            ObjectNode cut = json.createObjectNode();
-            cut.put(UNTRUSTED + "_excerpt", text.substring(0, Math.max(0, maxChars - 300)));
-            cut.put("truncated", true);
-            cut.put("notice", "The result was too long and was cut. Ask again with narrower filters or fewer rows.");
-            text = json.writeValueAsString(cut);
+            text = cut(text, maxChars);
         }
         return new Outcome(new ChatMessage.ToolResult(call.id(), call.name(), text, false), true, true);
+    }
+
+    /**
+     * An excerpt of an oversized result, sized so that the final serialised text stays within the cap:
+     * quotes and backslashes in the excerpt are escaped again, which can make it up to twice as long.
+     */
+    private String cut(String text, int maxChars) {
+        int keep = Math.max(0, Math.min(text.length(), maxChars - 300));
+        while (true) {
+            ObjectNode cut = json.createObjectNode();
+            cut.put(UNTRUSTED + "_excerpt", text.substring(0, keep));
+            cut.put("truncated", true);
+            cut.put("notice", "The result was too long and was cut. Ask again with narrower filters or fewer rows.");
+            String out = json.writeValueAsString(cut);
+            if (out.length() <= maxChars || keep == 0) {
+                return out;
+            }
+            keep = Math.max(0, keep - Math.max(1, out.length() - maxChars));
+        }
     }
 
     private Outcome error(ToolCall call, String message, boolean allowed) {

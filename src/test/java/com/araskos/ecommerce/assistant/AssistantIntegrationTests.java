@@ -316,6 +316,25 @@ class AssistantIntegrationTests {
     }
 
     @Test
+    void theSizeCapHoldsForTheFinalTextEvenWhenEscapingGrowsIt() {
+        String tag = "Escapes " + UUID.randomUUID().toString().substring(0, 6);
+        for (int i = 0; i < 6; i++) {
+            product(tag + " " + "\\\"".repeat(60), 1);
+        }
+        Staff owner = staff(Role.OWNER);
+        signIn(owner.id, Role.OWNER);
+        Caller caller = new Caller(owner.id, authorities(Role.OWNER));
+        for (int cap : List.of(400, 1000, 1500)) {
+            ToolRegistry.Outcome outcome = registry.execute(call("c" + cap, "stock_lookup", "{\"query\":\"" + tag + "\"}"), caller, cap);
+            String content = outcome.result().content();
+            assertThat(content.length()).as("cap " + cap).isLessThanOrEqualTo(cap);
+            JsonNode cut = JSON.readTree(content);
+            assertThat(cut.path("truncated").asBoolean()).isTrue();
+            assertThat(cut.path("untrusted_data_excerpt").asString()).isNotEmpty();
+        }
+    }
+
+    @Test
     void invalidArgumentsAndTooManyStepsAreHandled() throws Exception {
         Staff owner = staff(Role.OWNER);
         model.plan(

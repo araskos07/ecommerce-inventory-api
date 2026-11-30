@@ -20,11 +20,15 @@ test('a control of the page being left cannot cancel the navigation to the next 
   await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible();
   await settled();
 
-  // Products waits for its categories; meanwhile the person clicks a filter of the orders page, if still shown
+  // Products waits for its categories; meanwhile a filter of the orders page is clicked. The page may already have
+  // taken the filter off the screen, so the click goes to the button found before leaving (a click that lands
+  // just as the view changes)
+  const filter = await page.getByRole('button', { name: 'Pending', exact: true }).elementHandle();
   const release = await holdResponses(page, /\/api\/categories/);
+  const loading = page.waitForRequest(/\/api\/categories/);
   await page.getByRole('navigation').getByRole('link', { name: 'Products', exact: true }).click();
-  const pending = page.getByRole('button', { name: 'Pending', exact: true });
-  if (await pending.isVisible()) await pending.click();
+  await loading;
+  await filter.evaluate((button) => button.click());
   release();
   await settled();
 

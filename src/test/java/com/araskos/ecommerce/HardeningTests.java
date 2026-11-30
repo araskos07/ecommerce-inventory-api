@@ -155,6 +155,17 @@ class HardeningTests {
         }
     }
 
+    @Test
+    void addressOperationsHideStaffAndDeletedCustomersIncludingExistingAddresses() throws Exception {
+        for (Role role : Role.values()) {
+            long userId = userService.create(new CreateUserRequest("Test", "Target", unique("address"), null,
+                    role.isStaff() ? "Secret123!" : null, role)).id();
+            long addressId = seedAddress(userId);
+            if (role == Role.CUSTOMER) userService.deleteCustomer(userId);
+            assertAddressUnavailable(userId, addressId);
+        }
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

@@ -19,7 +19,7 @@ public class AddressService {
 
     @Transactional(readOnly = true)
     public List<AddressResponse> getAll(Long userId) {
-        userService.findActive(userId);
+        userService.findCustomer(userId);
         return addressRepository.findAllByUserIdAndDeletedAtIsNullOrderByIdAsc(userId).stream()
                 .map(AddressResponse::from)
                 .toList();
@@ -28,7 +28,7 @@ public class AddressService {
     @Transactional
     public AddressResponse create(Long userId, AddressRequest request) {
         Address address = new Address();
-        address.setUser(userService.findActive(userId));
+        address.setUser(userService.findCustomer(userId));
         apply(address, request);
         return AddressResponse.from(addressRepository.save(address));
     }
@@ -46,6 +46,7 @@ public class AddressService {
     }
 
     public Address findActive(Long userId, Long addressId) {
+        userService.findCustomer(userId);
         return addressRepository.findByIdAndUserIdAndDeletedAtIsNull(addressId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Address not found: " + addressId));
     }

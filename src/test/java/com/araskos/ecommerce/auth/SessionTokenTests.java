@@ -211,6 +211,19 @@ class SessionTokenTests {
     }
 
     @Test
+    void anEmptyDuplicateCountsAsASecondCookieToo() throws Exception {
+        String token = refreshCookie(login(staff()));
+        for (Cookie[] pair : List.of(new Cookie[]{new Cookie(COOKIE, token), new Cookie(COOKIE, "")},
+                new Cookie[]{new Cookie(COOKIE, ""), new Cookie(COOKIE, token)})) {
+            MvcResult refused = mvc.perform(post("/api/auth/session/refresh").header("X-Requested-By", "depotly").cookie(pair))
+                    .andExpect(status().isUnauthorized()).andReturn();
+            assertThat(setCookie(refused)).contains("Max-Age=0");
+        }
+        // The token was not used by the refused requests
+        mvc.perform(refresh(token)).andExpect(status().isOk());
+    }
+
+    @Test
     void cookieSignOutEndsTheSessionAndClearsTheCookie() throws Exception {
         MvcResult login = login(staff());
         String access = JsonPath.read(login.getResponse().getContentAsString(), "$.token");

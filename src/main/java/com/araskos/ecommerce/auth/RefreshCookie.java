@@ -60,8 +60,9 @@ public class RefreshCookie {
 
     /** The token, or empty when there is none or when the cookie came more than once (see {@link #duplicated}). */
     public Optional<String> read(HttpServletRequest request) {
+        // Every occurrence counts, empty ones too: only a single, non-empty cookie is used
         List<String> values = values(request);
-        return values.size() == 1 ? Optional.of(values.getFirst()) : Optional.empty();
+        return values.size() == 1 && !values.getFirst().isBlank() ? Optional.of(values.getFirst()) : Optional.empty();
     }
 
     /** True when the request carries more than one refresh cookie, which a well-behaved browser never sends. */
@@ -72,8 +73,8 @@ public class RefreshCookie {
     private List<String> values(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         return cookies == null ? List.of() : Arrays.stream(cookies)
-                .filter(c -> name().equals(c.getName()) && c.getValue() != null && !c.getValue().isBlank())
-                .map(Cookie::getValue).toList();
+                .filter(c -> name().equals(c.getName()))
+                .map(c -> c.getValue() == null ? "" : c.getValue()).toList();
     }
 
     private ResponseCookie cookie(String value, Duration maxAge) {

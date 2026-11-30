@@ -47,6 +47,11 @@ class BrowserHelpersTests {
         runCheck("markdown-safe");
     }
 
+    @Test
+    void assistantRefusalsReplaceTheAnswerAndOnlyOwnQuestionsAreResent() throws Exception {
+        runCheck("assistant-refusal");
+    }
+
     private static void runCheck(String name) throws Exception {
         assumeTrue(nodeAvailable(), "Node.js is not installed");
         Process process = new ProcessBuilder("node", SCRIPT, APP, name).redirectErrorStream(true).start();

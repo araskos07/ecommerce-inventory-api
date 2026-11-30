@@ -82,6 +82,47 @@ class RateLimiterTest {
     }
 
     @Test
+    void batchesStillBeingWrittenCountAgainstTheLimit() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Semaphore writing = new java.util.concurrent.Semaphore(0);
+        CounterStore slow = new InMemoryCounterStore() {
+            @Override
+            public int add(String key, int delta, Instant windowStart) {
+                int total = super.add(key, delta, windowStart);
+                writing.release();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return total;
+            }
+        };
+        RateLimiter limiter = new RateLimiter(20, clock, slow, 5);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newCachedThreadPool();
+        try {
+            java.util.List<java.util.concurrent.Future<Boolean>> calls = new java.util.ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                java.util.concurrent.Future<Boolean> call = pool.submit(() -> limiter.allow("1.1.1.1"));
+                calls.add(call);
+                // One call at a time: each either finishes or is left waiting on its write
+                while (!call.isDone() && !writing.tryAcquire(10, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    Thread.onSpinWait();
+                }
+            }
+            release.countDown();
+            int allowed = 0;
+            for (java.util.concurrent.Future<Boolean> call : calls) {
+                allowed += call.get(10, java.util.concurrent.TimeUnit.SECONDS) ? 1 : 0;
+            }
+            // At most one batch beyond the limit, however long the writes take
+            assertThat(allowed).isLessThanOrEqualTo(20 + 5);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void requestsCountedWhileTheSharedCountWasDownAreSentOnceItIsBack() {
         int[] failures = {2};
         CounterStore flaky = new InMemoryCounterStore() {

@@ -31,6 +31,8 @@ public class RateLimiter {
     private static final class Window {
         long minute = Long.MIN_VALUE;
         int unsent;
+        // Sent but not yet confirmed by the store; still counts, so slow writes do not hide requests
+        int inFlight;
         int shared;
         Instant lastSync;
         Instant retryAt;
@@ -99,6 +101,7 @@ public class RateLimiter {
             if (w.minute != minute) {
                 w.minute = minute;
                 w.unsent = 0;
+                w.inFlight = 0;
                 w.shared = 0;
                 w.lastSync = null;
                 w.retryAt = null;
@@ -110,9 +113,10 @@ public class RateLimiter {
             if (sync) {
                 send = w.unsent;
                 w.unsent = 0;
+                w.inFlight += send;
                 w.lastSync = now;
             }
-            step[0] = new Step(minute, send, w.shared + w.unsent + send);
+            step[0] = new Step(minute, send, w.shared + w.inFlight + w.unsent);
             return w;
         });
         return step[0];
@@ -126,6 +130,7 @@ public class RateLimiter {
                 total[0] = shared < 0 ? sent : shared;
                 return w;
             }
+            w.inFlight -= sent;
             if (shared < 0) {
                 // Not written: kept as unsent, so it goes into the shared count once the store is back, which
                 // is tried again after a pause instead of on every request
@@ -135,7 +140,7 @@ public class RateLimiter {
                 w.shared = Math.max(w.shared, shared);
                 w.retryAt = null;
             }
-            total[0] = w.shared + w.unsent;
+            total[0] = w.shared + w.inFlight + w.unsent;
             return w;
         });
         return total[0];

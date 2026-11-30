@@ -46,6 +46,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class AssistantService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.araskos.ecommerce.operability.OperationalMetrics metrics;
+
     private static final Logger log = LoggerFactory.getLogger(AssistantService.class);
     static final int MAX_HISTORY_TURNS = 24;
 
@@ -216,6 +219,7 @@ public class AssistantService {
      * "error" event and releases the person's slot.
      */
     public void answer(Ticket ticket, AnswerSink sink, CallGuard guard) {
+        if (metrics != null) metrics.assistantCall();
         long userId = ticket.userId();
         String modelId = ticket.modelId();
         Set<String> used = new LinkedHashSet<>();
@@ -426,6 +430,7 @@ public class AssistantService {
 
     /** Sends the fixed refusal (the browser shows it in the person's language) and counts it towards a pause. */
     private void refuse(AnswerSink sink, long userId, String code) {
+        if (metrics != null) metrics.assistantRefusal(code);
         sink.event("refusal", Map.of("code", code));
         if (throttle.strike(userId)) {
             sink.event("notice", Map.of("code", "paused"));

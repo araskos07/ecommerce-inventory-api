@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -56,7 +57,12 @@ public class AuthService {
         if (outcome instanceof AuthResponse response) {
             // Only once the sign-in has committed. Done outside the transaction, so a sign-in never holds
             // two database connections at once.
-            loginThrottle.succeeded(email, client.ip());
+            try {
+                loginThrottle.succeeded(email, client.ip());
+            } catch (org.springframework.dao.DataAccessException e) {
+                // The sign-in has committed; old failures then simply run out with their window
+                log.warn("Could not clear the sign-in failures after a successful sign-in: {}", e.getMessage());
+            }
             return response;
         }
         // Same message for every reason, so nobody can find out which emails have an account

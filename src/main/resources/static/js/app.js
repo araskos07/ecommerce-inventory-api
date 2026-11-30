@@ -12,6 +12,10 @@
   // ---------- Formatting ----------
 
   const { t } = window.I18N;
+  // Shortcut modifier label for a platform name: ⌘ on Apple devices, Ctrl elsewhere, both when unknown
+  const modKey = (platform) => (/mac|iphone|ipad|ipod|ios|darwin/i.test(platform || '') ? '⌘'
+    : /win|linux|android|cros|chrome os|x11|bsd/i.test(platform || '') ? 'Ctrl' : 'Ctrl/⌘');
+  const MOD = modKey(navigator.userAgentData?.platform || navigator.platform);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // Formatters follow the chosen language (dates, decimal separators); prices stay in euro
   const fmt = {};
@@ -681,9 +685,9 @@
   }
 
   function showHelp() {
-    const keys = [['/', 'Search everything'], ['⌘ K', 'Search everything'], ['g then d', 'Overview'], ['g then o', 'Orders'], ['g then c', 'Customers'],
+    const keys = [['/', 'Search everything'], [`${MOD} K`, 'Search everything'], ['g then d', 'Overview'], ['g then o', 'Orders'], ['g then c', 'Customers'],
       ['g then s', 'Stock'], ['g then u', 'Purchases'], ['g then p', 'Products'], ['g then a', 'Approvals'], ['g then r', 'Reports'],
-      ['n', 'New order'], ['⌘ Enter', 'Save the open form'], ['Esc', 'Close panel or menu'], ['?', 'This list']].map(([k, d]) => [k, t(d)]);
+      ['n', 'New order'], [`${MOD} Enter`, 'Save the open form'], ['Esc', 'Close panel or menu'], ['?', 'This list']].map(([k, d]) => [k, t(d)]);
     const el = document.createElement('div');
     el.className = 'help';
     el.innerHTML = `<div role="dialog" aria-label="${t('Keyboard shortcuts')}"><div class="pop-head" style="border-radius:6px 6px 0 0">${t('Keyboard shortcuts')}<button type="button" data-x>${t('Close')}</button></div>
@@ -1096,7 +1100,7 @@
         <div class="field" data-field="items"><label>${t('Items')}</label><div class="lines"></div>
           <div class="lines-foot"><button type="button" class="btn btn-sm" data-add-line>${I.plus}${t('Add line')}</button><span>${t('Total')} <strong data-total></strong></span></div></div>
         ${field('note', 'Note (optional)', textarea('note', '', 'maxlength="500" rows="2"'))}
-        <div class="drawer-foot"><span class="small faint">${t('Prices come from the catalogue.')} <kbd style="border-color:var(--line-2);color:var(--ink-2)">⌘ Enter</kbd> ${t('saves')}.</span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Create order')}</button></div>
+        <div class="drawer-foot"><span class="small faint">${t('Prices come from the catalogue.')} <kbd style="border-color:var(--line-2);color:var(--ink-2)">${MOD} Enter</kbd> ${t('saves')}.</span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Create order')}</button></div>
       </form>`, (body) => {
       const form = body.querySelector('form');
       const read = linesEditor(form, products, false);
@@ -1963,7 +1967,7 @@
     appEl.hidden = false;
     paintUser();
     $('#space-switch').hidden = !can('STAFF_MANAGE');
-    if (/Mac|iPhone|iPad/.test(navigator.platform)) $('#gsearch-key').textContent = '⌘K';
+    if (MOD !== 'Ctrl/⌘') $('#gsearch-key').textContent = MOD === '⌘' ? '⌘K' : 'Ctrl K';
     current = ''; space = '';
     refreshCounts();
     route();

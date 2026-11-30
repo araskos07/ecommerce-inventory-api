@@ -33,7 +33,23 @@ public record AssistantProperties(
         @DefaultValue Anthropic anthropic,
         @DefaultValue OpenAi openai,
         @DefaultValue Ollama ollama,
-        @DefaultValue Compatible compatible) {
+        @DefaultValue Compatible compatible,
+        @DefaultValue Guard guard) {
+
+    /**
+     * Keeping the assistant to its job. {@code scopeCheck}: "auto" runs the topic check when a cheap model
+     * (Haiku, mini, nano, flash, lite, small) or {@code scopeModel} is configured, "true" always (with the
+     * default model when no cheap one is), "false" never. After {@code refusalLimit} refused or blocked
+     * questions within {@code refusalWindowMinutes} the assistant pauses for that person for
+     * {@code pauseMinutes}. Only the person's own last {@code maxHistoryQuestions} questions are taken as context.
+     */
+    public record Guard(@DefaultValue("auto") String scopeCheck,
+                        String scopeModel,
+                        @DefaultValue("5") int refusalLimit,
+                        @DefaultValue("10") int refusalWindowMinutes,
+                        @DefaultValue("15") int pauseMinutes,
+                        @DefaultValue("6") int maxHistoryQuestions) {
+    }
 
     public record Anthropic(String apiKey,
                             @DefaultValue("https://api.anthropic.com") String baseUrl,

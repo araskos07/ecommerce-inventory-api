@@ -52,7 +52,7 @@ public class PurchaseService {
      */
     @Transactional(readOnly = true)
     public PageResponse<PurchaseResponse> search(PurchaseStatus status, LocalDate since, String search, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
         return PageResponse.of(purchaseRepository.search(status, since, term, pageable), PurchaseResponse::from);
     }
 

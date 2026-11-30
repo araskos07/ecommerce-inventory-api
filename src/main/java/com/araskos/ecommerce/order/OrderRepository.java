@@ -103,17 +103,17 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             select o from Order o join o.customer c
             where o.deletedAt is null and (:status is null or o.status = :status)
               and (:customerId is null or c.id = :customerId)
-              and (:search = '' or o.orderNumber ilike concat('%', :search, '%')
-                   or concat(c.firstName, ' ', c.lastName) ilike concat('%', :search, '%')
-                   or c.email ilike concat('%', :search, '%'))
+              and (:search = '' or o.orderNumber ilike concat('%', :search, '%') escape '\\'
+                   or concat(c.firstName, ' ', c.lastName) ilike concat('%', :search, '%') escape '\\'
+                   or c.email ilike concat('%', :search, '%') escape '\\')
             """,
             countQuery = """
             select count(o) from Order o join o.customer c
             where o.deletedAt is null and (:status is null or o.status = :status)
               and (:customerId is null or c.id = :customerId)
-              and (:search = '' or o.orderNumber ilike concat('%', :search, '%')
-                   or concat(c.firstName, ' ', c.lastName) ilike concat('%', :search, '%')
-                   or c.email ilike concat('%', :search, '%'))
+              and (:search = '' or o.orderNumber ilike concat('%', :search, '%') escape '\\'
+                   or concat(c.firstName, ' ', c.lastName) ilike concat('%', :search, '%') escape '\\'
+                   or c.email ilike concat('%', :search, '%') escape '\\')
             """)
     Page<Order> search(@Param("status") OrderStatus status, @Param("customerId") Long customerId,
                        @Param("search") String search, Pageable pageable);

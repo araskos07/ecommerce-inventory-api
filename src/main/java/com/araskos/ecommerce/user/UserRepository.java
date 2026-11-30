@@ -46,8 +46,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @org.springframework.data.jpa.repository.Query("""
             select u from User u where u.deletedAt is null and u.role = com.araskos.ecommerce.user.Role.CUSTOMER
-              and (concat(u.firstName, ' ', u.lastName) ilike concat('%', :q, '%')
-                   or u.email ilike concat('%', :q, '%') or u.phone like concat('%', :q, '%'))
+              and (concat(u.firstName, ' ', u.lastName) ilike concat('%', :q, '%') escape '\\'
+                   or u.email ilike concat('%', :q, '%') escape '\\' or u.phone like concat('%', :q, '%') escape '\\')
             order by u.lastName
             """)
     List<User> searchCustomers(@org.springframework.data.repository.query.Param("q") String q,

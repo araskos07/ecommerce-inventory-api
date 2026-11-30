@@ -343,6 +343,11 @@ class PostgresIntegrationTests {
         } finally {
             java.util.Locale.setDefault(original);
         }
+        // Pattern characters in a search word match only themselves on PostgreSQL too
+        assertThat(productService.search("%", null, page).content()).allMatch(p -> p.name().contains("%"));
+        assertThat(productService.search("_", null, page).content()).allMatch(p -> p.name().contains("_") || p.sku().contains("_"));
+        assertThat(purchaseService.search(null, null, "\\", page).content()).allMatch(p -> p.supplierName().contains("\\")
+                || (p.invoiceNumber() != null && p.invoiceNumber().contains("\\")));
     }
 
     private String explain(String sql) {

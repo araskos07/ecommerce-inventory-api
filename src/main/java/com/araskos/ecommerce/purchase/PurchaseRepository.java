@@ -17,15 +17,15 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
             select p from Purchase p
             where p.deletedAt is null and (:status is null or p.status = :status)
               and (cast(:since as LocalDate) is null or p.purchaseDate >= :since)
-              and (:search = '' or p.supplierName ilike concat('%', :search, '%')
-                               or p.invoiceNumber ilike concat('%', :search, '%'))
+              and (:search = '' or p.supplierName ilike concat('%', :search, '%') escape '\\'
+                               or p.invoiceNumber ilike concat('%', :search, '%') escape '\\')
             """,
             countQuery = """
             select count(p) from Purchase p
             where p.deletedAt is null and (:status is null or p.status = :status)
               and (cast(:since as LocalDate) is null or p.purchaseDate >= :since)
-              and (:search = '' or p.supplierName ilike concat('%', :search, '%')
-                               or p.invoiceNumber ilike concat('%', :search, '%'))
+              and (:search = '' or p.supplierName ilike concat('%', :search, '%') escape '\\'
+                               or p.invoiceNumber ilike concat('%', :search, '%') escape '\\')
             """)
     Page<Purchase> search(@Param("status") PurchaseStatus status, @Param("since") LocalDate since,
                           @Param("search") String search, Pageable pageable);

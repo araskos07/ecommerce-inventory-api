@@ -56,6 +56,29 @@ class LocaleIndependentSearchTests {
     }
 
     @Test
+    void patternCharactersInASearchMatchOnlyThemselves() {
+        String tag = "Z" + UUID.randomUUID().toString().substring(0, 6);
+        for (String name : List.of("A_B " + tag, "AXB " + tag, "100% " + tag, "1000 " + tag, "C\\D " + tag, "CD " + tag)) {
+            String sku = "P-" + UUID.randomUUID().toString().substring(0, 8);
+            long id = products.create(new ProductRequest(name, sku, null, null, new BigDecimal("1.00"), 1)).id();
+            purchases.create(new PurchaseRequest(name, null, null, null, List.of(new PurchaseRequest.Item(id, 1, new BigDecimal("1.00")))));
+        }
+        var page = PageRequest.of(0, 20);
+        for (String term : List.of("a_b " + tag, "100% " + tag, "c\\d " + tag)) {
+            assertThat(products.search(term, null, page).content()).as("products: " + term).hasSize(1);
+            assertThat(stock.search(term, false, false, page).content()).as("stock: " + term).hasSize(1);
+            assertThat(stock.getMovements(null, term, page).content()).as("movements: " + term).hasSize(1);
+            assertThat(purchases.search(null, null, term, page).content()).as("purchases: " + term).hasSize(1);
+        }
+        assertThat(products.search("%", null, page).content()).extracting(p -> p.name()).allMatch(n -> n.contains("%"));
+        assertThat(products.search("_", null, page).content()).extracting(p -> p.name()).allMatch(n -> n.contains("_"));
+        assertThat(orders.search(null, null, "%", page).content()).isEmpty();
+        assertThat(userRepository.searchCustomers(com.araskos.ecommerce.common.SearchTerm.of("%"), page)).isEmpty();
+        assertThat(audit.search("", "100% " + tag, page).content()).isNotEmpty()
+                .allSatisfy(e -> assertThat(e.details()).contains("100% " + tag));
+    }
+
+    @Test
     void namesWithACapitalIAreFoundWithAnySpelling() {
         String tag = UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT).replaceAll("[^A-Z]", "Q");
         String name = "INDIGO IGLOO " + tag;

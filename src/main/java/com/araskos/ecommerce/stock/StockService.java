@@ -51,7 +51,7 @@ public class StockService {
      */
     @Transactional(readOnly = true)
     public PageResponse<StockResponse> search(String search, boolean lowOnly, boolean urgency, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
         var page = urgency
                 ? stockRepository.searchByUrgency(term, lowOnly, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()))
                 : stockRepository.search(term, lowOnly, pageable);
@@ -73,7 +73,7 @@ public class StockService {
     /** Stock changes, newest first, optionally of one product or of products matching a search word. */
     @Transactional(readOnly = true)
     public PageResponse<StockMovementResponse> getMovements(Long productId, String search, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
         return PageResponse.of(movementRepository.search(productId, term,
                 PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())), StockMovementResponse::from);
     }

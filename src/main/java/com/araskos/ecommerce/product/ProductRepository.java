@@ -15,15 +15,15 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             select p from Product p left join p.category c
             where p.deletedAt is null
               and (:categoryId is null or c.id = :categoryId or c.parent.id = :categoryId)
-              and (:search = '' or p.name ilike concat('%', :search, '%')
-                               or p.sku ilike concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%') escape '\\'
+                               or p.sku ilike concat('%', :search, '%') escape '\\')
             """,
             countQuery = """
             select count(p) from Product p left join p.category c
             where p.deletedAt is null
               and (:categoryId is null or c.id = :categoryId or c.parent.id = :categoryId)
-              and (:search = '' or p.name ilike concat('%', :search, '%')
-                               or p.sku ilike concat('%', :search, '%'))
+              and (:search = '' or p.name ilike concat('%', :search, '%') escape '\\'
+                               or p.sku ilike concat('%', :search, '%') escape '\\')
             """)
     Page<Product> search(@Param("search") String search, @Param("categoryId") Long categoryId, Pageable pageable);
 

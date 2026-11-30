@@ -35,9 +35,9 @@ public class SearchController {
     @GetMapping
     @Transactional(readOnly = true)
     public List<Hit> search(@RequestParam String q) {
-        String term = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
+        String term = com.araskos.ecommerce.common.SearchTerm.of(q);
         List<Hit> hits = new ArrayList<>();
-        if (term.length() < 2) {
+        if (q == null || q.trim().length() < 2) {
             return hits;
         }
         if (Actor.can(Permission.PRODUCTS_VIEW)) {

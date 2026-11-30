@@ -231,6 +231,8 @@ export async function renderAudit(live = claimView('audit')) {
     <div id="list">${loading()}</div>`;
   $$('[data-action]', view).forEach((b) => b.onclick = () => { auditQuery.action = b.dataset.action; auditQuery.page = 0; renderAudit(); });
   const load = async () => {
+    // Paging, sorting and the search run later; they draw nothing once the page has been left
+    if (!live()) return;
     const qs = new URLSearchParams({ page: auditQuery.page, size: 50 });
     if (auditQuery.action) qs.set('action', auditQuery.action);
     if (auditQuery.search) qs.set('search', auditQuery.search);

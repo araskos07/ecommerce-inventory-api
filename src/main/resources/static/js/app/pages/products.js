@@ -26,6 +26,8 @@ export async function renderProducts(live = claimView('products')) {
   view.querySelector('[data-new]')?.addEventListener('click', () => editProduct(null, categories));
   view.querySelector('[data-export]')?.addEventListener('click', () => download('/api/products/export.csv', 'products.csv'));
   const load = async () => {
+    // Paging, sorting and the search run later; they draw nothing once the page has been left
+    if (!live()) return;
     const qs = new URLSearchParams({ page: productQuery.page, size: 25, sort: productQuery.sort });
     if (productQuery.search) qs.set('search', productQuery.search);
     if (productQuery.categoryId) qs.set('categoryId', productQuery.categoryId);

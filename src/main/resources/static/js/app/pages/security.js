@@ -62,6 +62,8 @@ export async function renderSecurity(live = claimView('security')) {
   });
   $$('[data-failed]', view).forEach((b) => b.onclick = () => { signInQuery.failedOnly = b.dataset.failed === 'true'; signInQuery.page = 0; renderSecurity(); });
   const loadAttempts = async () => {
+    // Paging, sorting and the search run later; they draw nothing once the page has been left
+    if (!live()) return;
     const page = await get(`/api/security/sign-ins?failedOnly=${signInQuery.failedOnly}&page=${signInQuery.page}&size=25`);
     if (!live()) return;
     grid($('#attempts', view), {

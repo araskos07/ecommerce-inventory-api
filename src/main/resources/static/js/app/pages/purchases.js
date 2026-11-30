@@ -35,6 +35,8 @@ export async function renderPurchases(live = claimView('purchases')) {
   // The server writes every purchase matching the current filter, not only the page on screen
   view.querySelector('[data-export]').onclick = () => download('/api/purchases/export.csv?' + query({}), 'purchases.csv');
   const load = async () => {
+    // Paging, sorting and the search run later; they draw nothing once the page has been left
+    if (!live()) return;
     const page = await get('/api/purchases?' + query({ page: purchaseState.page, size: 25, sort: purchaseState.sort }));
     if (!live()) return;
     grid($('#list', view), {

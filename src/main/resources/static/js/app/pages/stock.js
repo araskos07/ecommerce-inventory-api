@@ -54,6 +54,8 @@ export async function renderStock(live = claimView('stock')) {
   let paint;
   if (stockState.tab === 'levels') {
     paint = async () => {
+      // Paging, sorting and the search run later; they draw nothing once the page has been left
+      if (!live()) return;
       const page = await get('/api/stock?' + query({ page: stockState.page, size: 25, sort: stockState.sort }));
       if (!live()) return;
       page.content.forEach((s) => stockSeen.set(s.productId, s));
@@ -81,6 +83,8 @@ export async function renderStock(live = claimView('stock')) {
   } else if (stockState.tab === 'map') {
     // A top-down view of the shelves: one aisle per category, one bin per product, filled to its level
     paint = async () => {
+      // Paging, sorting and the search run later; they draw nothing once the page has been left
+      if (!live()) return;
       const page = await get('/api/stock?' + query({ size: SHELF_MAP_LIMIT, sort: 'name_asc' }));
       if (!live()) return;
       const rows = page.content;
@@ -94,6 +98,8 @@ export async function renderStock(live = claimView('stock')) {
     };
   } else {
     paint = async () => {
+      // Paging, sorting and the search run later; they draw nothing once the page has been left
+      if (!live()) return;
       const page = await get('/api/stock/movements?' + query({ page: stockState.movesPage, size: 50 }, false));
       if (!live()) return;
       grid(list, {

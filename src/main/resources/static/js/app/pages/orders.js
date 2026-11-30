@@ -30,6 +30,8 @@ export async function renderOrders(live = claimView('orders')) {
   view.querySelector('[data-new]')?.addEventListener('click', () => newOrder());
   $$('[data-status]', view).forEach((b) => b.addEventListener('click', () => { orderQuery.status = b.dataset.status; orderQuery.page = 0; orderSelection.clear(); renderOrders(); }));
   const load = async () => {
+    // Paging, sorting and the search run later; they draw nothing once the page has been left
+    if (!live()) return;
     const qs = new URLSearchParams({ page: orderQuery.page, size: 25, sort: orderQuery.sort });
     if (orderQuery.status) qs.set('status', orderQuery.status);
     if (orderQuery.search) qs.set('search', orderQuery.search);

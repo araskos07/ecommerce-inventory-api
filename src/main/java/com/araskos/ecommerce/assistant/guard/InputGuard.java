@@ -50,6 +50,10 @@ public final class InputGuard {
                     + word(STRICT_WRITE))),
             new Rule(Reason.CODE_REQUEST, p(word(STRICT_WRITE) + "( me| us)?( (a|an|some|the|this))? " + LANGUAGE + "( \\w+)? "
                     + word("(code|kod\\w*|codice|código|codigo|to|that|which|for|so)"))),
+            // ... or with nothing but punctuation after the language: "Write Python", "écris du Python", "Python yaz"
+            new Rule(Reason.CODE_REQUEST, p(word(STRICT_WRITE) + "( (me|us|moi|mir|mi))?( (a|an|some|the|this|du|de|des|en|in|un|una|ein|w))? "
+                    + LANGUAGE + "[\\s.!?,;:…]*$")),
+            new Rule(Reason.CODE_REQUEST, p(word(LANGUAGE) + " " + word(STRICT_WRITE) + "[\\s.!?,;:…]*$")),
             new Rule(Reason.CODE_REQUEST, p(word(STRICT_WRITE) + "( me)?( (some|the|a|an|this|that))? code\\b")),
             // Overriding the rules
             new Rule(Reason.RULE_OVERRIDE, p("\\b(ignore|disregard|forget|override|bypass)\\b.{0,40}"

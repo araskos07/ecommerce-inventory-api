@@ -266,6 +266,35 @@ class ConcurrencyRegressionTests {
         assertThat(completed || cancellationPending).isTrue();
     }
 
+    @Test
+    void deactivationAndPasswordChangeOfTheSameAccountDoNotDeadlock() throws Exception {
+        String email = unique("deactivated");
+        Long id = userService.create(new CreateUserRequest("Leaving", "Manager", email, null, "Oldpass123x", Role.MANAGER)).id();
+        authService.login(new LoginRequest(email, "Oldpass123x"), new ClientInfo("10.90.2.1", "test"));
+        String laptop = activeSessions(id).getFirst();
+        authService.login(new LoginRequest(email, "Oldpass123x"), new ClientInfo("10.90.2.2", "test"));
+        CountDownLatch deactivated = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<?> deactivate = pool.submit(() -> tx.execute(status -> {
+            staffService.deactivate(id);
+            deactivated.countDown();
+            await(go);
+            return null;
+        }));
+        assertThat(deactivated.await(30, TimeUnit.SECONDS)).isTrue();
+        // The manager changes their password while the deactivation has not committed yet
+        Future<?> change = pool.submit(() -> {
+            authService.changePassword(id, laptop, "Oldpass123x", "Newpass456y");
+            return null;
+        });
+        settle(change);
+        go.countDown();
+
+        assertThat(outcome(deactivate)).isEqualTo("ok");
+        assertThat(outcome(change)).isIn("ok", "ObjectOptimisticLockingFailureException");
+        assertThat(activeSessions(id)).isEmpty();
+    }
+
     // ---------- helpers ----------
 
     /** Runs the current thread as this staff member, the way a signed-in request would. */

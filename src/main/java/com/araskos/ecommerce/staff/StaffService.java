@@ -82,6 +82,8 @@ public class StaffService {
             ensureAnotherOwner();
         }
         user.markDeleted();
+        // Account row before session rows, the same order as sign-in and password changes, so these never deadlock
+        userRepository.saveAndFlush(user);
         sessionService.endAll(user.getId(), "ACCOUNT_DEACTIVATED");
         auditService.record("staff.deactivate", "User", id, "Deactivated " + user.getFullName());
     }

@@ -5,6 +5,7 @@ import com.araskos.ecommerce.auth.dto.LoginRequest;
 import com.araskos.ecommerce.order.OrderRepository;
 import com.araskos.ecommerce.order.OrderService;
 import com.araskos.ecommerce.order.dto.OrderRequest;
+import com.araskos.ecommerce.product.ProductRepository;
 import com.araskos.ecommerce.product.ProductService;
 import com.araskos.ecommerce.product.dto.ProductRequest;
 import com.araskos.ecommerce.session.ClientInfo;
@@ -65,6 +66,9 @@ class ConcurrencyRegressionTests {
 
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private ProductRepository productRepository;
 
     @Autowired
     private StockService stockService;
@@ -142,6 +146,27 @@ class ConcurrencyRegressionTests {
         assertThatThrownBy(() -> late.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
         assertThat(orderStatus(orderId)).isEqualTo("CANCELLED");
         assertThat(stockOf(productId)).isEqualTo(10);
+    }
+
+    @Test
+    void imageSavedFromAnOutdatedProductDoesNotUndoAPriceChange() throws Exception {
+        long id = productWithStock(0);
+        String sku = jdbc.queryForObject("select sku from products where id = ?", String.class, id);
+        CountDownLatch read = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<?> image = pool.submit(() -> tx.execute(status -> {
+            productRepository.findByIdAndDeletedAtIsNull(id).orElseThrow();
+            read.countDown();
+            await(go);
+            return productService.setImage(id, "/uploads/products/" + id + "-new.png");
+        }));
+        assertThat(read.await(30, TimeUnit.SECONDS)).isTrue();
+        productService.update(id, new ProductRequest("Item " + sku, sku, null, null, new BigDecimal("20.00"), null));
+        go.countDown();
+
+        assertThatThrownBy(() -> image.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
+        assertThat(jdbc.queryForObject("select current_price from products where id = ?", BigDecimal.class, id))
+                .isEqualByComparingTo("20.00");
     }
 
     // ---------- helpers ----------

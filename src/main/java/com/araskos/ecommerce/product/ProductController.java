@@ -74,7 +74,15 @@ public class ProductController {
     @PostMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ProductResponse uploadImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
         String previous = productService.getById(id).imageUrl();
-        ProductResponse updated = productService.setImage(id, imageStorage.storeProductImage(id, file));
+        String stored = imageStorage.storeProductImage(id, file);
+        ProductResponse updated;
+        try {
+            updated = productService.setImage(id, stored);
+        } catch (RuntimeException e) {
+            // Not saved (e.g. the product changed at the same time): do not leave the new file behind
+            imageStorage.delete(stored);
+            throw e;
+        }
         imageStorage.delete(previous);
         return updated;
     }

@@ -1,5 +1,7 @@
-# Runs the whole application with one command:  docker compose up --build
-# Then open http://localhost:8080 and sign in with one of the demo accounts from the README.
+# Runs the application with its database:
+#   cp .env.example .env        then put two random values into .env (see the comments there)
+#   docker compose up --build   and open http://localhost:8080
+# This file never turns on demo mode. For the public demo with its published accounts use docker-compose.demo.yml.
 services:
   db:
     image: postgres:17
@@ -24,8 +26,12 @@ services:
       DB_URL: jdbc:postgresql://db:5432/ecommerce
       DB_USERNAME: postgres
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      # Optional: without it a random key is used and everyone is signed out when the app restarts
-      JWT_SECRET: ${JWT_SECRET:-}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      # Required: outside demo mode the application refuses to start without them
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy .env.example)}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?Set TOTP_ENCRYPTION_KEY in .env (copy .env.example)}
+      # Over plain HTTP the browser only keeps the Secure refresh cookie on localhost
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
       UPLOAD_DIR: /app/uploads
     ports:
       - "8080:8080"

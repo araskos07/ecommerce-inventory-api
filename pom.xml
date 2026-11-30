@@ -76,6 +76,13 @@
 			<version>3.2.1</version>
 		</dependency>
 
+		<!-- QR codes for authenticator enrolment, drawn on the server as SVG (MIT licence, no dependencies) -->
+		<dependency>
+			<groupId>io.nayuki</groupId>
+			<artifactId>qrcodegen</artifactId>
+			<version>1.8.0</version>
+		</dependency>
+
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-flyway</artifactId>

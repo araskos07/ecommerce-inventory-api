@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
 @Table(name = "sign_in_attempts")
 public class SignInAttempt {
 
-    public enum Result { SUCCESS, WRONG_PASSWORD, UNKNOWN_ACCOUNT, NOT_STAFF, LOCKED }
+    public enum Result { SUCCESS, WRONG_PASSWORD, UNKNOWN_ACCOUNT, NOT_STAFF, LOCKED, WRONG_CODE }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

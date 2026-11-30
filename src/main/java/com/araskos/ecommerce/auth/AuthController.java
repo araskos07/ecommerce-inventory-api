@@ -31,17 +31,32 @@ public class AuthController {
     private final AuthService authService;
     private final UserService userService;
     private final SessionService sessionService;
+    private final RefreshCookie refreshCookie;
 
+    /**
+     * The password step. When the sign-in is complete the access token is in the body and the refresh token in
+     * an HttpOnly cookie; when a second step is due the body carries the challenge for it.
+     */
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
-        return authService.login(request, ClientInfo.of(http));
+    public AuthResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http,
+                              jakarta.servlet.http.HttpServletResponse response) {
+        return deliver(authService.login(request, ClientInfo.of(http)), refreshCookie, response);
     }
 
-    /** Ends this device's session; the token stops working at once. */
+    /** Ends this device's session; the token stops working at once and the refresh cookie is removed. */
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(@AuthenticationPrincipal Jwt jwt) {
+    public void logout(@AuthenticationPrincipal Jwt jwt, jakarta.servlet.http.HttpServletResponse response) {
         sessionService.end(jwt.getId(), "SIGNED_OUT");
+        refreshCookie.clear(response);
+    }
+
+    /** Sets the refresh cookie when the step started a session, and returns the body. */
+    static AuthResponse deliver(SignIn signIn, RefreshCookie cookie, jakarta.servlet.http.HttpServletResponse response) {
+        if (signIn.refreshToken() != null) {
+            cookie.write(response, signIn.refreshToken(), signIn.sessionExpiresAt());
+        }
+        return signIn.body();
     }
 
     /** The devices this person is signed in on, newest activity first. */

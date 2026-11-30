@@ -25,10 +25,13 @@ public class SessionService {
     private final com.araskos.ecommerce.audit.AuditService auditService;
     private final JdbcTemplate jdbc;
     private final String attemptsTable;
+    private final com.araskos.ecommerce.user.UserRepository users;
 
     public SessionService(UserSessionRepository sessions, SignInAttemptRepository attempts,
                           com.araskos.ecommerce.audit.AuditService auditService, JdbcTemplate jdbc,
-                          @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema) {
+                          @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema,
+                          com.araskos.ecommerce.user.UserRepository users) {
+        this.users = users;
         this.sessions = sessions;
         this.attempts = attempts;
         this.auditService = auditService;
@@ -37,7 +40,7 @@ public class SessionService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public UserSession start(User user, ClientInfo client, LocalDateTime expiresAt) {
+    public UserSession start(User user, ClientInfo client, LocalDateTime expiresAt, boolean secondFactor) {
         LocalDateTime now = LocalDateTime.now();
         UserSession session = new UserSession();
         session.setId(UUID.randomUUID().toString());
@@ -47,7 +50,30 @@ public class SessionService {
         session.setCreatedAt(now);
         session.setLastSeenAt(now);
         session.setExpiresAt(expiresAt);
+        session.setSecondFactor(secondFactor);
         return sessions.save(session);
+    }
+
+    /** The session, if it is still open and belongs to this user. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<UserSession> open(String sessionId, Long userId) {
+        if (sessionId == null) {
+            return java.util.Optional.empty();
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return sessions.findById(sessionId).filter(s -> s.getUserId().equals(userId) && s.isActive(now));
+    }
+
+    /** Ends the sessions of a person that were opened without a second factor; returns how many. */
+    @Transactional
+    public int endWithoutSecondFactor(Long userId, String reason) {
+        return sessions.revokeWithoutSecondFactor(userId, LocalDateTime.now(), reason);
+    }
+
+    /** Ends one session unless it has already ended. */
+    @Transactional
+    public boolean endIfOpen(String sessionId, String reason) {
+        return sessions.revokeIfOpen(sessionId, LocalDateTime.now(), reason) == 1;
     }
 
     /** Called for every authenticated request: is this session still open, and does it belong to this user? */
@@ -78,6 +104,17 @@ public class SessionService {
                 auditService.record("auth.logout", "User", session.getUserId(), "Signed out");
             }
         }
+    }
+
+    /** Signing out without an access token (with the refresh cookie): ends the session in the person's name. */
+    @Transactional
+    public void signOut(String sessionId) {
+        sessions.findById(sessionId).filter(s -> s.getRevokedAt() == null).ifPresent(session -> {
+            session.setRevokedAt(LocalDateTime.now());
+            session.setRevokedReason("SIGNED_OUT");
+            users.findById(session.getUserId()).ifPresent(user ->
+                    auditService.recordAs(user, "auth.logout", "User", user.getId(), "Signed out"));
+        });
     }
 
     @Transactional(readOnly = true)

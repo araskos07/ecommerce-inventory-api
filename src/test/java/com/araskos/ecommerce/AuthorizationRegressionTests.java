@@ -177,7 +177,7 @@ class AuthorizationRegressionTests {
         String token = login(email, "Secret123!");
         long id = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email).orElseThrow().getId();
         String hash = userRepository.findById(id).orElseThrow().getPasswordHash();
-        call(token, json("PUT", "/api/staff/" + id + "/password", "{\"password\":\"Changed123!\"}"))
+        call(token, json("POST", "/api/staff/" + id + "/password-reset-link", "{}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("change my password")));
         assertThat(userRepository.findById(id).orElseThrow().getPasswordHash()).isEqualTo(hash);
@@ -195,7 +195,11 @@ class AuthorizationRegressionTests {
         String email = staff(Role.SALES);
         String oldSession = login(email, "Secret123!");
         long id = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull(email).orElseThrow().getId();
-        call(owner, json("PUT", "/api/staff/" + id + "/password", "{\"password\":\"Changed123!\"}"))
+        String link = com.jayway.jsonpath.JsonPath.read(call(owner, json("POST", "/api/staff/" + id + "/password-reset-link", "{}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.token");
+        // Creating the link changes nothing yet
+        call(oldSession, get("/api/auth/me")).andExpect(status().isOk());
+        mvc.perform(json("POST", "/api/auth/password-reset", "{\"token\":\"" + link + "\",\"password\":\"Changed123!\"}"))
                 .andExpect(status().isNoContent());
         call(oldSession, get("/api/auth/me")).andExpect(status().isUnauthorized());
         assertThat(login(email, "Changed123!")).isNotBlank();

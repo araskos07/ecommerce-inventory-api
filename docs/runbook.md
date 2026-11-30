@@ -2,7 +2,7 @@
 
 ## Deploy and configure
 
-Build and test with Java 21 and Maven (`./mvnw verify`), then build the Dockerfile and deploy the image to Render or another container host. Keep `DEMO_MODE=false` and normally `DEMO_DATA=false` in production. Provision PostgreSQL, set `DB_URL` (a JDBC PostgreSQL URL), `DB_USERNAME`, `DB_PASSWORD` and a stable, random `JWT_SECRET` of at least 32 characters. Store credentials in the host's secret settings. Flyway migrates the `depotly` schema at startup; Hibernate validates it. Take a backup before migrations and confirm database connectivity and the current schema version before promoting a release.
+Build and test with Java 21 and Maven (`./mvnw verify`), then build the Dockerfile and deploy the image to Render or another container host. Keep `DEMO_MODE=false` and normally `DEMO_DATA=false` in production. Provision PostgreSQL, set `DB_URL` (a JDBC PostgreSQL URL), `DB_USERNAME`, `DB_PASSWORD` a stable, random `JWT_SECRET` and `TOTP_ENCRYPTION_KEY` of at least 32 characters each; outside demo mode the application refuses to start without them. Leave `API_DOCS_ENABLED` unset unless the API description should be public. Store credentials in the host's secret settings. Flyway migrates the `depotly` schema at startup; Hibernate validates it. Take a backup before migrations and confirm database connectivity and the current schema version before promoting a release.
 
 Render routes the public listener through `PORT`. Keep its health check at `/api/health`; that endpoint is unchanged. If using local photos, attach persistent storage at `UPLOAD_DIR`. Container filesystems are otherwise disposable. Multi-instance deployments should use the shared S3 image backend. Keep the management listener internal: Render's public web routing must point only to `PORT`. If a private metrics collector cannot reach a second port, leave management HTTP disabled and use the public health check plus logs. Never add a public management route as a workaround.
 
@@ -74,7 +74,11 @@ For a real recovery, stop writes, preserve the damaged database for investigatio
 
 ## Rotate JWT_SECRET
 
-Generate a new cryptographically random secret of at least 32 characters, save it in the deployment's secret store, and restart/redeploy every instance together. The application uses one signing key; rotation invalidates existing tokens and requires everyone to sign in again. Mixed old/new keys across instances cause intermittent 401 responses, so use a coordinated cutover or maintenance window. Verify a fresh sign-in works and an old token fails. Remove the previous key from deployment settings and do not print either key in logs or tickets.
+Generate a new cryptographically random secret of at least 32 characters, save it in the deployment's secret store, and restart/redeploy every instance together. The application uses one signing key; rotation invalidates the existing 15-minute access tokens. Browsers renew them with their refresh cookie (refresh tokens are random values stored as hashes, not signed with this key), so open sessions continue; to force everyone to sign in again, end the sessions on the owner's Security page as well. Mixed old/new keys across instances cause intermittent 401 responses, so use a coordinated cutover or maintenance window. Verify a fresh sign-in works and an old token fails. Remove the previous key from deployment settings and do not print either key in logs or tickets.
+
+## TOTP_ENCRYPTION_KEY
+
+This key encrypts the stored authenticator secrets of two-step sign-in. Keep it as stable as the database: after a change no existing authenticator code can be checked. People with two-step sign-in then sign in with one of their recovery codes, and an owner resets the authenticator of anyone who has none left (Team & roles, Two-step sign-in, Reset); the next sign-in of an owner sets up a new one. If the only owner has no recovery code left, put the previous key back. Never print the key in logs or tickets.
 
 ## Product assistant kill switch
 

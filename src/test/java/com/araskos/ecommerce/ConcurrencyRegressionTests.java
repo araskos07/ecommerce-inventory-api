@@ -68,6 +68,9 @@ class ConcurrencyRegressionTests {
     private StaffService staffService;
 
     @Autowired
+    private com.araskos.ecommerce.auth.reset.PasswordResetService passwordResets;
+
+    @Autowired
     private OrderService orderService;
 
     @Autowired
@@ -123,7 +126,8 @@ class ConcurrencyRegressionTests {
         }));
         assertThat(read.await(30, TimeUnit.SECONDS)).isTrue();
         // ...while the owner resets the password and demotes the account
-        staffService.resetPassword(id, "Newpass456y");
+        String link = passwordResets.issue(userRepository.findById(id).orElseThrow(), null).token();
+        passwordResets.complete(link, "Newpass456y");
         staffService.changeRole(id, Role.SALES);
         String hashAfterReset = column("password_hash", id);
         go.countDown();

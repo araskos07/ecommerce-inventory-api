@@ -23,7 +23,7 @@ More screenshots: [sales](#sales), [inventory](#inventory), [approvals and the o
 
 ## Try it
 
-Open the [live demo](https://depotly.onrender.com), or start the app yourself (see [Getting started](#getting-started)) and open <http://localhost:8080>. The sign-in page lists the demo team; click a role to fill in the form. In the live demo the four demo accounts are protected, so their passwords and roles cannot be changed.
+Open the [live demo](https://depotly.onrender.com), or start the app yourself (see [Getting started](#getting-started)) and open <http://localhost:8080>. The sign-in page lists the demo team; click a role to fill in the form. In the live demo the four demo accounts are protected, so their passwords and roles cannot be changed, and they sign in with their password alone; any other owner account has to set up two-step sign-in.
 
 | Role | Email | Password | What they can do |
 |---|---|---|---|
@@ -67,12 +67,14 @@ On the first start the app simulates **five months of shop history** through its
 - Searchable product picker with live line totals and over-stock warnings; bulk "mark as shipped"
 - Customer history (lifetime value, average order, all orders), product stock and price history, printable packing slips
 - Unsaved changes are never lost silently; <kbd>Ctrl Enter</kbd> (<kbd>⌘ Enter</kbd> on a Mac) saves, <kbd>?</kbd> lists all keyboard shortcuts
-- My account page with own password change and a list of signed-in devices ("sign out other devices"); light and dark theme
+- My account page with own password change, two-step sign-in with an authenticator app, and a list of signed-in devices ("sign out other devices"); light and dark theme
 - **Phone-ready**: lists turn into cards, panels open full screen, and the app can be installed on the home screen like a native app
 - **Five languages**: English, Polish, Turkish, German and Spanish. Picked from the globe button in the top bar or on the sign-in page, remembered in the browser, and defaulting to the browser language. Dates, money and numbers follow the locale, plural forms are correct per language (Polish has three), and server messages such as errors and approval summaries are translated too
 
 **Under the hood**
-- **JWT authentication with server-side sessions**: the token carries a session id that is checked on every request, together with the person's current role. Signing out, a password change or reset, a deactivation or the owner ending a session take effect immediately instead of when the token expires
+- **Short-lived tokens with server-side sessions**: a 15-minute access token that lives only in the page's memory, renewed through a rotating refresh token in an HttpOnly, SameSite=Strict cookie; a refresh token used twice ends the whole session. Every token carries a session id that is checked on every request, together with the person's current role, so signing out, a password change or reset, a deactivation or the owner ending a session take effect immediately ([ADR 0010](docs/adr/0010-token-transport-two-step-sign-in-and-reset-links.md))
+- **Two-step sign-in**: owners must use an authenticator app (TOTP, RFC 6238) and get ten single-use recovery codes; managers can turn it on. Codes are throttled like passwords and cannot be replayed. The owner can reset it for a staff member who lost their phone
+- **Password reset links**: the owner creates a single-use link, valid for one hour, and hands it over; the staff member chooses the new password, so nobody else ever knows it
 - **Hardened by default**: BCrypt passwords with a strength policy, sign-in lock per email and per IP address, per-IP rate limit, Content Security Policy and other security headers, no stack traces in responses. Details in [SECURITY.md](SECURITY.md)
 - **Logging you can follow**: every request gets an id (returned as `X-Request-Id`) that appears on every log line together with the user id, plus one access log line per API call; JSON logs for log platforms with one environment variable
 - Production-ready setup: Docker image with a health check, configuration from environment variables, a one-click Render blueprint, gzip, and a public-demo mode that keeps the demo accounts intact; Dependabot and CodeQL watch the dependencies and the code
@@ -146,10 +148,11 @@ Deployment, monitoring, backups and recovery: [Operations runbook](docs/runbook.
 
 ```
 Browser (back office single page app)
-        │  JSON, JWT in the Authorization header
+        │  JSON, 15-minute JWT in the Authorization header (kept in memory only)
+        │  refresh token in an HttpOnly __Host- cookie, read only by /api/auth/session/*
         ▼
-Spring Security ── POST /api/auth/login is public, everything else needs a token
-        │          role in the token  →  permissions  →  @PreAuthorize per endpoint
+Spring Security ── sign-in steps, refresh and reset links are public, everything else needs a token
+        │          session and role read from the database  →  permissions  →  @PreAuthorize per endpoint
         ▼
 Controllers → Services (rules, transactions, audit) → Repositories → PostgreSQL
                   │
@@ -205,9 +208,22 @@ src/main/java/com/araskos/ecommerce
 
 ### Option 1: Docker (nothing else to install)
 
+To try the demo shop with the published demo accounts:
+
 ```bash
+docker compose -f docker-compose.demo.yml up --build
+```
+
+To run your own installation, put two secrets into a git-ignored `.env` file first; Compose refuses to start
+without them and never turns on demo mode:
+
+```bash
+cp .env.example .env
+# fill in JWT_SECRET and TOTP_ENCRYPTION_KEY, e.g. with: openssl rand -base64 32
 docker compose up --build
 ```
+
+The demo file runs as its own Compose project, so its database never mixes with your installation's.
 
 ### Option 2: Local Java and PostgreSQL
 
@@ -218,13 +234,14 @@ Requirements: Java 21 and PostgreSQL.
    ```properties
    spring.datasource.password=your-password
    ```
-3. Run: `./mvnw spring-boot:run`
+3. Run a local demo with `DEMO_MODE=true ./mvnw spring-boot:run`. Outside demo mode the app refuses to start without `JWT_SECRET` and `TOTP_ENCRYPTION_KEY`; give each at least 32 random characters, for example from `openssl rand -base64 32`.
+4. Over plain HTTP on a host other than `localhost`, browsers drop the Secure refresh cookie; set `SESSION_COOKIE_SECURE=false` there (never in production).
 
 Flyway creates the `depotly` schema and its tables on the first run.
 
 ### Option 3: Put it online (Render, free)
 
-The repository contains a [`render.yaml`](render.yaml) blueprint. On [Render](https://render.com) choose **New › Blueprint**, pick this repository and confirm: it creates the PostgreSQL database and the web service, connects them, generates `JWT_SECRET` and turns on demo mode. The first build takes a few minutes; after that every push to `main` redeploys.
+The repository contains a [`render.yaml`](render.yaml) blueprint. On [Render](https://render.com) choose **New › Blueprint**, pick this repository and confirm: it creates the PostgreSQL database and the web service, connects them, generates `JWT_SECRET` and `TOTP_ENCRYPTION_KEY` and turns on demo mode. The first build takes a few minutes; after that every push to `main` redeploys.
 
 On the free plan the app sleeps after 15 idle minutes (the next visit wakes it in about a minute), the free database expires after 30 days, and uploaded product photos do not survive a redeploy.
 
@@ -238,7 +255,11 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `DB_URL` | built from `DB_HOST`, `DB_PORT`, `DB_NAME` | Full JDBC URL, if you prefer one value |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `ecommerce` | Database location |
 | `DB_USERNAME` / `DB_PASSWORD` | `postgres` / empty | Database credentials |
-| `JWT_SECRET` | random at startup | Token signing key, at least 32 characters. Without it a random key is used, which is safe but signs everyone out on every restart |
+| `JWT_SECRET` | required | Access token signing key, at least 32 characters. The app refuses to start without it, except in demo mode, which then uses a random key per start |
+| `TOTP_ENCRYPTION_KEY` | required | Key for the stored authenticator secrets (AES-256-GCM), at least 32 characters. Required like `JWT_SECRET`; changing it makes existing authenticators unreadable (recovery codes still work) |
+| `SESSION_LIFETIME_MINUTES` | `480` | How long a sign-in can be renewed; access tokens last 15 minutes within it |
+| `SESSION_COOKIE_SECURE` | `true` | Send the refresh cookie over HTTPS only; switch off only for plain-HTTP testing on a host other than `localhost` |
+| `API_DOCS_ENABLED` | same as `DEMO_MODE` | Publish Swagger UI and `/v3/api-docs`; off in production unless set |
 | `UPLOAD_DIR` | `uploads` | Where product photos are stored |
 | `MANAGEMENT_PORT` | `-1` (closed) | Separate internal port for health, info and Prometheus; must differ from `PORT` |
 | `BACKUP_CRON` | `0 17 3 * * *` | Backup cron in UTC (daily 03:17) |
@@ -253,7 +274,7 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `UPLOAD_S3_ACCESS_KEY` / `UPLOAD_S3_SECRET_KEY` | empty | Separate image storage credentials |
 | `UPLOAD_S3_PATH_STYLE` | `true` | Path-style addressing for image storage |
 | `DEMO_DATA` | `true` | Load demo history and the demo team on an empty database |
-| `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role or be deactivated |
+| `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role, an authenticator or be deactivated, and sign in without two-step sign-in (every visitor shares them, so the first one could otherwise lock out the rest); missing keys are replaced by random ones; the API description is published |
 | `RATE_LIMIT_PER_MINUTE` | `300` | API calls allowed per IP address and minute |
 | `INTERNAL_PROXIES` | private and loopback networks | CIDR ranges of the proxies whose `X-Forwarded-For` names the client address ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
 | `CLIENT_ADDRESS_DIAGNOSTICS_ENABLED` | `false` | Temporary staging check: logs the connecting peer and the raw `X-Forwarded-For` header; never active when `DEMO_MODE=true` ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
@@ -299,18 +320,18 @@ An optional side panel (the sparkle button in the top bar, or `Ctrl/⌘ J`) answ
 
 ## API overview
 
-Everything is documented and testable in Swagger UI at `/swagger-ui.html`.
+Everything is documented and testable in Swagger UI at `/swagger-ui.html` when the API description is published (demo mode, or `API_DOCS_ENABLED=true`).
 
 | Area | Endpoints | Permission |
 |---|---|---|
-| Auth | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others` | Public / signed in |
+| Auth | `POST /api/auth/login`, `POST /api/auth/login/two-factor` (+ `/setup`), `POST /api/auth/session/refresh`, `POST /api/auth/session/logout` (cookie, header `X-Requested-By: depotly`), `POST /api/auth/password-reset` (+ `/check`), `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others`, `/api/auth/two-factor` (+ `/setup`, `/confirm`, `/recovery-codes`, `/disable`) | Public / signed in |
 | Catalogue | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | `PRODUCTS_*`, `CATEGORIES_*` |
 | Inventory | `/api/stock` (+ `/summary`), `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` (+ `/suppliers`); lists are paged (`page`, `size` up to 500, `sort`) | `STOCK_*`, `PURCHASES_*` |
 | Sales | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`, `/stats`, `/top`) | `ORDERS_*`, `CUSTOMERS_*` |
 | Insight | `/api/dashboard`, `/api/reports/sales`, `/api/reports/sales.csv` | `DASHBOARD_VIEW`, `REPORTS_VIEW` |
 | Approvals | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Signed in / `APPROVALS_DECIDE` |
 | Everyone | `GET /api/search?q=`, `GET /api/notifications`, `POST /api/auth/password` | Signed in (results filtered by role) |
-| Owner | `/api/staff`, `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
+| Owner | `/api/staff` (+ `/{id}/password-reset-link`, `/{id}/two-factor/reset`, `/two-factor`), `/api/audit`, `/api/settings/approval-rules`, `/api/console/overview` | `STAFF_MANAGE`, `AUDIT_VIEW`, `SETTINGS_MANAGE` |
 | Security | `GET /api/security/overview`, `GET /api/security/sign-ins`, `DELETE /api/security/sessions/{id}`, `POST /api/security/users/{id}/end-sessions` | `AUDIT_VIEW` / `STAFF_MANAGE` |
 
 Actions that may need approval answer with the result *or* the request, for example:

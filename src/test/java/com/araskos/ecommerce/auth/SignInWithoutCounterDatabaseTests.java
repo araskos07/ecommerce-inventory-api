@@ -37,7 +37,7 @@ class SignInWithoutCounterDatabaseTests {
         userService.create(new CreateUserRequest("Cleared", "Later", email, null, "Secret123x", Role.SALES));
         doThrow(new CannotCreateTransactionException("Could not open a connection")).when(counters).remove(anyString());
 
-        assertThat(authService.login(new LoginRequest(email, "Secret123x"), new ClientInfo("10.94.0.1", "test")).token())
+        assertThat(authService.login(new LoginRequest(email, "Secret123x"), new ClientInfo("10.94.0.1", "test")).body().token())
                 .isNotBlank();
     }
 }

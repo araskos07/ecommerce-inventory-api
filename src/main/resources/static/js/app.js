@@ -136,10 +136,61 @@
     constructor(message, status, fields) { super(message); this.status = status; this.fields = fields || {}; }
   }
 
-  const TOKEN_KEY = 'depotly.token';
+  // The access token lives in this page's memory only, never in storage a script could read later. It lasts
+  // 15 minutes; the refresh token is an HttpOnly cookie that only the /api/auth/session endpoints read.
+
+  /** The access token and when it runs out, in memory. */
+  const createTokenStore = () => {
+    let value = null;
+    let expiresAt = 0;
+    return {
+      get: () => value,
+      set(token, expires) { value = token || null; expiresAt = value ? Date.parse(expires) || 0 : 0; },
+      clear() { value = null; expiresAt = 0; },
+      expiresAt: () => expiresAt,
+    };
+  };
+  /** Runs the task once for every caller that asks while it is running (one refresh for parallel requests). */
+  const singleFlight = (task) => {
+    let running = null;
+    return () => (running ||= Promise.resolve().then(task).finally(() => { running = null; }));
+  };
+  /**
+   * fetch with the access token. A 401 means the token has run out: renew it once (shared by parallel requests)
+   * and send the request again with the new token. Returns the response of the last attempt.
+   */
+  const authorizedFetch = (store, refresh, fetchImpl) => async (url, init = {}) => {
+    const send = () => {
+      const headers = new Headers(init.headers || {});
+      const token = store.get();
+      if (token) headers.set('Authorization', 'Bearer ' + token);
+      return fetchImpl(url, { ...init, headers });
+    };
+    const res = await send();
+    if (res.status !== 401) return res;
+    const renewed = await Promise.resolve().then(refresh).catch(() => null);
+    return renewed ? send() : res;
+  };
+
+  // The cookie endpoints refuse requests without this header, so another site cannot use the cookie
+  const SESSION_HEADERS = { 'X-Requested-By': 'depotly' };
+  const tokens = createTokenStore();
+  // Tabs share one refresh cookie. The lock lets them renew one after another, so no tab presents a token that
+  // another tab has just used up. Browsers without the lock API rely on the server, which accepts a token replaced
+  // a moment ago once more (an access token without a new cookie); any other repeat ends the session as stolen.
+  const withRefreshLock = (task) => (navigator.locks?.request ? navigator.locks.request('depotly-refresh', task) : task());
+  const renewSession = singleFlight(() => withRefreshLock(async () => {
+    const res = await fetch('/api/auth/session/refresh', { method: 'POST', headers: SESSION_HEADERS, credentials: 'same-origin' });
+    if (!res.ok) { tokens.clear(); return null; }
+    const auth = await res.json();
+    tokens.set(auth.token, auth.expiresAt);
+    return auth;
+  }));
+  const authFetch = authorizedFetch(tokens, renewSession, (url, init) => fetch(url, init));
+  // Sign-in steps and reset links work without a session; their 401s are answers, not expired tokens
+  const PUBLIC_API = /^\/api\/auth\/(login|password-reset)/;
+
   const session = {
-    get token() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } },
-    set token(v) { try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } },
     user: null,
     permissions: new Set(),
     rules: null,
@@ -149,14 +200,14 @@
   async function api(method, url, body, isForm) {
     const headers = {};
     if (body && !isForm) headers['Content-Type'] = 'application/json';
-    if (session.token) headers.Authorization = 'Bearer ' + session.token;
-    const res = await fetch(url, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined });
+    const init = { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined };
+    const res = PUBLIC_API.test(url) ? await fetch(url, init) : await authFetch(url, init);
     if (res.status === 204) return null;
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-    if (res.status === 401 && !url.startsWith('/api/auth/login')) {
-      session.token = null;
+    if (res.status === 401 && !PUBLIC_API.test(url)) {
+      tokens.clear();
       showLogin(t('Your session has ended. Please sign in again.'));
       const expired = new ApiError('Signed out', 401);
       expired.silent = true; // the sign-in page already explains it
@@ -176,7 +227,7 @@
     const localizedUrl = new URL(url, window.location.origin);
     localizedUrl.searchParams.set('lang', I18N.lang);
     url = localizedUrl.toString();
-    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + session.token } });
+    const res = await authFetch(url);
     if (!res.ok) { toast(t('Export failed'), 'error'); return; }
     const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
     const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
@@ -660,9 +711,11 @@
           ${field('repeat', t('Repeat new password'), input('repeat', '', 'type="password" autocomplete="new-password"'))}</div>
           <button type="submit" class="btn btn-primary">${I.key}${t('Change password')}</button>
         </form></div>
+      <div class="section" id="my-2fa-section" hidden><h3>${t('Two-step sign-in')}</h3><div id="my-2fa"></div></div>
       <div class="section"><h3>${t('Signed-in devices')}</h3><div id="my-sessions">${loading()}</div></div>`, (body) => {
       mountLangPicker(body);
       paintMySessions(body.querySelector('#my-sessions'));
+      paintTwoFactor(body.querySelector('#my-2fa'));
       const form = body.querySelector('form');
       onSubmit(form, async (v) => {
         if (v.newPassword !== v.repeat) throw new ApiError(t('The two new passwords do not match'), 400, { repeat: t('Does not match the new password') });
@@ -671,6 +724,46 @@
         paintMySessions(body.querySelector('#my-sessions'));
       });
     });
+  }
+
+  /** The account's authenticator: set it up, make new recovery codes, or turn it off where that is allowed. */
+  async function paintTwoFactor(box) {
+    const s = await get('/api/auth/two-factor');
+    const section = box.closest('.section');
+    section.hidden = !s.available && !s.enabled;
+    if (section.hidden) return;
+    if (!s.enabled) {
+      box.innerHTML = `<p class="small muted" style="margin:0 0 8px">${t('Besides your password, sign in with a code from an authenticator app on your phone.')}</p>
+        <button type="button" class="btn" data-setup>${I.shield}${t('Set up two-step sign-in')}</button>`;
+      box.querySelector('[data-setup]').onclick = async () => {
+        let setup;
+        try { setup = await api('POST', '/api/auth/two-factor/setup'); } catch (err) { toast(err.message, 'error'); return; }
+        box.innerHTML = `${setupBlock(setup)}<form novalidate data-clean>${field('code', 'Code from the app', codeInput())}
+          <button type="submit" class="btn btn-primary">${t('Turn on')}</button></form>`;
+        const form = box.querySelector('form');
+        onSubmit(form, async (v) => {
+          const r = await api('POST', '/api/auth/two-factor/confirm', { code: v.code });
+          toast(t('Two-step sign-in is on'));
+          showRecoveryCodesIn(box, r.recoveryCodes);
+        });
+        form.querySelector('input').focus();
+      };
+      return;
+    }
+    box.innerHTML = `<p class="small" style="margin:0 0 8px">${pill(t('On'), 'ok')} ${esc(t('{n} recovery codes left', { n: s.recoveryCodesLeft }))}${s.required ? ` · ${esc(t('Required for owners'))}` : ''}</p>
+      <form novalidate data-clean data-codes><div class="row">${field('code', 'Code from the app', codeInput())}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">${t('New recovery codes')}</button></div></div></form>
+      ${s.required ? '' : `<form novalidate data-clean data-off><div class="row">${field('password', 'Current password', input('password', '', 'type="password" autocomplete="current-password"'))}<div class="field"><label>&nbsp;</label><button type="submit" class="btn btn-danger">${t('Turn off')}</button></div></div></form>`}`;
+    onSubmit(box.querySelector('[data-codes]'), async (v) => {
+      const r = await api('POST', '/api/auth/two-factor/recovery-codes', { code: v.code });
+      showRecoveryCodesIn(box, r.recoveryCodes);
+    });
+    const off = box.querySelector('[data-off]');
+    if (off) onSubmit(off, async (v) => { await api('POST', '/api/auth/two-factor/disable', { password: v.password }); toast(t('Two-step sign-in is off')); paintTwoFactor(box); });
+  }
+  function showRecoveryCodesIn(box, codes) {
+    box.innerHTML = `${recoveryCodesBlock(codes)}<button type="button" class="btn btn-primary" data-done>${t('I have saved them')}</button>`;
+    mountRecoveryCodes(box, codes);
+    box.querySelector('[data-done]').onclick = () => paintTwoFactor(box);
   }
 
   async function paintMySessions(box) {
@@ -1090,13 +1183,14 @@
       let frame = 0;
       const repaint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; assistant.paintTurn(answer); }); };
       try {
-        const res = await fetch('/api/assistant/ask', {
+        // An expired access token is renewed and the question sent again; only a failed renewal signs out
+        const res = await authFetch('/api/assistant/ask', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/problem+json', Authorization: 'Bearer ' + session.token },
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/problem+json' },
           body: JSON.stringify({ question, model: assistant.model(), history }),
           signal: controller.signal,
         });
-        if (res.status === 401) { session.token = null; showLogin(t('Your session has ended. Please sign in again.')); return; }
+        if (res.status === 401) { tokens.clear(); showLogin(t('Your session has ended. Please sign in again.')); return; }
         if (!res.ok || !res.body) {
           let detail = '';
           try { detail = (await res.json()).detail || ''; } catch { /* not JSON */ }
@@ -2005,6 +2099,10 @@
     'category.update': 'Edited a category', 'category.delete': 'Deleted a category', 'customer.create': 'Added a customer',
     'customer.update': 'Edited a customer', 'customer.delete': 'Removed a customer', 'staff.create': 'Added a team member',
     'staff.role': 'Changed a role', 'staff.deactivate': 'Deactivated an account', 'staff.password': 'Reset a password',
+    'staff.password-link': 'Created a reset link', 'staff.two-factor': 'Reset two-step sign-in', 'auth.password-reset': 'Used a reset link',
+    'auth.two-factor.on': 'Turned on two-step sign-in', 'auth.two-factor.off': 'Turned off two-step sign-in',
+    'auth.two-factor.codes': 'Made new recovery codes', 'auth.recovery-code': 'Used a recovery code',
+    'auth.refresh.reuse': 'Stolen session ended', 'auth.logout': 'Signed out',
     'settings.update': 'Changed approval rules', 'security.session': 'Ended sessions', 'assistant.ask': 'Asked the assistant',
     'assistant.pause': 'Assistant paused',
     'assistant.unavailable': 'Assistant provider unavailable',
@@ -2064,7 +2162,8 @@
 
   async function renderTeam() {
     view.innerHTML = pageHead('Team & roles', '', '', 'Owner console') + loading();
-    const [staff, roles] = await Promise.all([get('/api/staff'), get('/api/staff/roles')]);
+    const [staff, roles, withTwoFactor] = await Promise.all([get('/api/staff'), get('/api/staff/roles'), get('/api/staff/two-factor')]);
+    twoFactorOn = new Set(withTwoFactor);
     const roleInfo = Object.fromEntries(roles.map((r) => [r.role, r]));
     view.innerHTML = pageHead('Team & roles', 'Role changes and deactivations take effect immediately.', `<button class="btn btn-primary" data-new>${I.plus}${t('Add team member')}</button>`, 'Owner console') + `
       <section class="panel"><div class="panel-head"><h2>${t('Chain of command')}</h2></div>${TIERS.map((tier) => {
@@ -2101,6 +2200,8 @@
   }
 
   const roleOptions = (roles) => roles.map((r) => ({ value: r.role, label: r.label }));
+  // Staff members with two-step sign-in, as loaded by the team page
+  let twoFactorOn = new Set();
 
   function newStaff(roles, role = 'SALES') {
     drawer.open('Add team member', `
@@ -2122,12 +2223,34 @@
       ${self ? `<div class="notice">${I.info}<span>${t('This is your own account. Another owner has to change your role or deactivate you. Change your password under My account.')}</span></div>` : `
       <form novalidate data-role id="role-form"><div class="row">${field('role', 'Role', select('role', roleOptions(roles), u.role), 'Takes effect immediately')}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">${t('Change role')}</button></div></div></form>
       <div class="section"><h3>${t('Reset password')}</h3>
-        <form novalidate data-password data-clean><div class="row">${field('password', 'New password', input('password', '', 'type="password" autocomplete="new-password"'))}<div class="field"><label>&nbsp;</label><button type="submit" class="btn">${I.key}${t('Set password')}</button></div></div></form></div>
+        <p class="small muted" style="margin:0 0 8px">${t('Creates a link with which {name} chooses a new password. It works once, for one hour, and signs them out everywhere. Hand it over in person or through a channel you trust.', { name: esc(u.fullName) })}</p>
+        <button type="button" class="btn btn-sm" data-reset-link>${I.key}${t('Create reset link')}</button><div data-link-out></div></div>
+      <div class="section"><h3>${t('Two-step sign-in')}</h3>
+        ${twoFactorOn.has(u.id) ? `<p class="small muted" style="margin:0 0 8px">${t('On. Resetting removes their authenticator and recovery codes and signs them out everywhere, for example after a lost phone.')}</p>
+        <button type="button" class="btn btn-sm btn-danger" data-reset-2fa>${t('Reset two-step sign-in')}</button><div data-confirm-2fa></div>`
+        : `<p class="small muted" style="margin:0">${u.role === 'OWNER' ? t('Off. Owners set it up at their next sign-in.') : t('Off.')}</p>`}</div>
       <div class="section"><h3>${t('Access')}</h3><p class="small muted" style="margin:0 0 8px">${t('Deactivated accounts can no longer sign in. Their history stays in the audit log.')}</p>
         <button class="btn btn-danger btn-sm" data-deactivate>${t('Deactivate account')}</button><div data-confirm></div></div>`}`, (body) => {
       if (self) return;
       onSubmit(body.querySelector('[data-role]'), async (v) => { const s = await api('PUT', `/api/staff/${u.id}/role`, { role: v.role }); saved(t('{name} is now {role}', { name: s.fullName, role: t(s.roleLabel) })); });
-      onSubmit(body.querySelector('[data-password]'), async (v) => { await api('PUT', `/api/staff/${u.id}/password`, { password: v.password }); toast(t('Password changed for {name}', { name: u.fullName })); body.querySelector('[data-password]').reset(); });
+      body.querySelector('[data-reset-link]').addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        try {
+          const link = await api('POST', `/api/staff/${u.id}/password-reset-link`);
+          const url = `${location.origin}/#/reset/${link.token}`;
+          const out = body.querySelector('[data-link-out]');
+          out.innerHTML = `<div class="reset-link"><input readonly value="${esc(url)}" aria-label="${esc(t('Password reset link'))}">
+            <button type="button" class="btn btn-sm" data-copy-link>${t('Copy')}</button></div>
+            <p class="small muted">${esc(t('Valid until {time}. It is shown only now; a new link replaces this one.', { time: dateTime(link.expiresAt) }))}</p>`;
+          out.querySelector('[data-copy-link]').onclick = () => copyText(url);
+          out.querySelector('input').select();
+        } catch (err) { toast(err.message, 'error'); } finally { e.target.disabled = false; }
+      });
+      body.querySelector('[data-reset-2fa]')?.addEventListener('click', () => confirmInline(body.querySelector('[data-confirm-2fa]'),
+        t('Reset two-step sign-in for {name}? They are signed out everywhere.', { name: u.fullName }), 'Reset', async () => {
+          await api('POST', `/api/staff/${u.id}/two-factor/reset`);
+          saved(t('Two-step sign-in reset for {name}', { name: u.fullName }));
+        }));
       body.querySelector('[data-deactivate]').addEventListener('click', () => confirmInline(body.querySelector('[data-confirm]'),
         t('Deactivate {name}? They lose access immediately.', { name: u.fullName }), 'Deactivate', async () => { await api('DELETE', `/api/staff/${u.id}`); saved(t('{name} deactivated', { name: u.fullName })); }));
     });
@@ -2201,7 +2324,7 @@
 
   const SIGN_IN_RESULT = {
     SUCCESS: ['Signed in', 'ok'], WRONG_PASSWORD: ['Wrong password', 'warn'], UNKNOWN_ACCOUNT: ['Unknown account', 'warn'],
-    NOT_STAFF: ['No back-office access', 'warn'], LOCKED: ['Blocked: too many attempts', 'danger'],
+    NOT_STAFF: ['No back-office access', 'warn'], LOCKED: ['Blocked: too many attempts', 'danger'], WRONG_CODE: ['Wrong code', 'warn'],
   };
   const signInQuery = { failedOnly: false, page: 0 };
 
@@ -2273,6 +2396,8 @@
     { role: 'SALES', label: 'Sales', email: 'sales@ecommerce.local', pw: 'Sales123!', note: 'Orders and customers' },
   ];
 
+  const loginBrand = () => `<div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h6.5a8 8 0 0 1 0 16H5z"/><path d="M8.5 9h4.5M8.5 12h7M8.5 15h3"/></svg></span><span><b>Depotly</b><small style="display:block">${t('Back office')}</small></span></div>`;
+
   function showLogin(message) {
     session.user = null;
     session.permissions = new Set();
@@ -2286,7 +2411,7 @@
     document.title = `${t('Sign in')} · Depotly`;
     loginEl.innerHTML = `
       <section class="login-form">
-        <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h6.5a8 8 0 0 1 0 16H5z"/><path d="M8.5 9h4.5M8.5 12h7M8.5 15h3"/></svg></span><span><b>Depotly</b><small style="display:block">${t('Back office')}</small></span></div>
+        ${loginBrand()}
         <h1>${t('Sign in')}</h1>
         <p>${esc(message || t('Inventory, purchasing and sales. What you see depends on your role.'))}</p>
         <form novalidate>
@@ -2310,17 +2435,114 @@
     });
     loginEl.querySelector('[data-theme-toggle]').onclick = toggleTheme;
     mountLangPicker(loginEl);
-    onSubmit(form, async (v) => {
-      const auth = await api('POST', '/api/auth/login', { email: v.email, password: v.password });
-      session.token = auth.token;
-      enterApp(auth.user, auth.permissions);
-    });
+    onSubmit(form, async (v) => afterPassword(await api('POST', '/api/auth/login', { email: v.email, password: v.password })));
     form.email.focus();
   }
 
-  function enterApp(user, permissions) {
-    session.user = user;
-    session.permissions = new Set(permissions);
+  /** Replaces the form side of the sign-in page with another step; the demo accounts stay beside it. */
+  function loginStep(title, intro, inner) {
+    const box = loginEl.querySelector('.login-form');
+    box.innerHTML = `${loginBrand()}<h1>${esc(title)}</h1>${intro ? `<p>${esc(intro)}</p>` : ''}${inner}
+      <p class="login-back"><button type="button" class="btn btn-sm" data-back>${t('Back to sign-in')}</button></p>`;
+    box.querySelector('[data-back]').onclick = () => { leaveReset(); showLogin(); };
+    return box;
+  }
+
+  /** The password was right: signed in, or a second step follows. */
+  function afterPassword(auth) {
+    if (auth.twoFactor === 'CODE') showCodeStep(auth.challenge);
+    else if (auth.twoFactor === 'ENROL') showEnrolStep(auth.challenge);
+    else signedIn(auth);
+  }
+
+  function signedIn(auth) {
+    tokens.set(auth.token, auth.expiresAt);
+    if (!auth.recoveryCodes?.length) { enterApp(auth); return; }
+    // An owner who has just set up the authenticator sees the recovery codes once before entering
+    const box = loginStep(t('Save your recovery codes'), '', `${recoveryCodesBlock(auth.recoveryCodes)}
+      <button type="button" class="btn btn-primary" data-continue>${t('I have saved them')}</button>`);
+    box.querySelector('.login-back').remove();
+    mountRecoveryCodes(box, auth.recoveryCodes);
+    box.querySelector('[data-continue]').onclick = () => enterApp(auth);
+  }
+
+  const codeInput = () => input('code', '', 'inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false"');
+
+  function showCodeStep(challenge, recovery = false) {
+    const box = loginStep(t('Two-step sign-in'), recovery ? t('Enter one of your recovery codes. Each code works once.')
+      : t('Enter the 6-digit code from your authenticator app.'), `
+      <form novalidate>
+        ${recovery ? field('recoveryCode', 'Recovery code', input('recoveryCode', '', 'autocomplete="off" spellcheck="false" maxlength="40"')) : field('code', 'Code', codeInput())}
+        <button type="submit" class="btn btn-primary">${t('Verify')}</button>
+      </form>
+      <p><button type="button" class="btn btn-sm" data-switch>${recovery ? t('Use the authenticator app') : t('Use a recovery code instead')}</button></p>`);
+    box.querySelector('[data-switch]').onclick = () => showCodeStep(challenge, !recovery);
+    const form = box.querySelector('form');
+    onSubmit(form, async (v) => signedIn(await api('POST', '/api/auth/login/two-factor',
+      recovery ? { challenge, recoveryCode: v.recoveryCode } : { challenge, code: v.code })));
+    form.querySelector('input').focus();
+  }
+
+  /** Owners must have an authenticator: it is set up here, and its first code completes the sign-in. */
+  async function showEnrolStep(challenge) {
+    const box = loginStep(t('Set up two-step sign-in'), t('Owners sign in with their password and a code from an authenticator app.'), `<div data-setup>${loading()}</div>`);
+    const slot = box.querySelector('[data-setup]');
+    let setup;
+    try { setup = await api('POST', '/api/auth/login/two-factor/setup', { challenge }); } catch (err) { slot.innerHTML = `<p class="danger-text">${esc(err.message)}</p>`; return; }
+    slot.innerHTML = `${setupBlock(setup)}<form novalidate>${field('code', 'Code from the app', codeInput())}
+      <button type="submit" class="btn btn-primary">${t('Turn on and sign in')}</button></form>`;
+    const form = slot.querySelector('form');
+    // The setup answer carries a challenge bound to this secret; only that one completes the sign-in
+    onSubmit(form, async (v) => signedIn(await api('POST', '/api/auth/login/two-factor', { challenge: setup.challenge, code: v.code })));
+    form.querySelector('input').focus();
+  }
+
+  /** The QR code, drawn by the server as an image, and the key to type in by hand. */
+  const setupBlock = (s) => `<div class="totp-setup">
+      <img src="${esc(s.qrCode)}" width="168" height="168" alt="${esc(t('QR code for your authenticator app'))}">
+      <div><p>${t('Scan the QR code with an authenticator app, then enter the code it shows.')}</p>
+        <p class="small muted">${t('Cannot scan it? Enter this key in the app:')}</p>
+        <code class="totp-key">${esc(s.secret.replace(/(.{4})(?=.)/g, '$1 '))}</code></div></div>`;
+  const recoveryCodesBlock = (codes) => `<div class="notice">${I.info}<span>${t('Keep these recovery codes somewhere safe. Each one signs you in once if you lose your phone. They are shown only now.')}</span></div>
+      <ol class="recovery-codes">${codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ol>
+      <p><button type="button" class="btn btn-sm" data-copy-codes>${t('Copy codes')}</button></p>`;
+  const mountRecoveryCodes = (root, codes) => { root.querySelector('[data-copy-codes]').onclick = () => copyText(codes.join('\n')); };
+  function copyText(text) {
+    const failed = () => toast(t('Copy failed. Select the text and copy it.'), 'error');
+    if (!navigator.clipboard) { failed(); return; }
+    navigator.clipboard.writeText(text).then(() => toast(t('Copied')), failed);
+  }
+
+  /** The page behind a password reset link (#/reset/<token>); it works without signing in. */
+  async function showReset(token) {
+    showLogin();
+    const box = loginStep(t('Choose a new password'), '', `<div data-reset>${loading()}</div>`);
+    const slot = box.querySelector('[data-reset]');
+    let who;
+    try { who = await api('POST', '/api/auth/password-reset/check', { token }); } catch (err) { slot.innerHTML = `<p class="danger-text">${esc(err.message)}</p>`; return; }
+    slot.innerHTML = `<p>${esc(t('Hello {name}. Choose a new password for {email}.', { name: who.name, email: who.email }))}</p>
+      <form novalidate>
+        ${field('password', 'New password', input('password', '', 'type="password" autocomplete="new-password"'), 'At least 8 characters')}
+        ${field('repeat', 'Repeat new password', input('repeat', '', 'type="password" autocomplete="new-password"'))}
+        <button type="submit" class="btn btn-primary">${t('Set new password')}</button>
+      </form>`;
+    const form = slot.querySelector('form');
+    onSubmit(form, async (v) => {
+      if (v.password !== v.repeat) throw new ApiError(t('The two new passwords do not match'), 400, { repeat: t('Does not match the new password') });
+      await api('POST', '/api/auth/password-reset', { token, password: v.password });
+      leaveReset();
+      showLogin(t('Your password was changed and every device was signed out. Sign in with the new password.'));
+    });
+    form.password.focus();
+  }
+  const resetToken = () => /^#\/reset\/([A-Za-z0-9_-]{20,100})$/.exec(location.hash)?.[1];
+  // The token sits in the address fragment, which browsers never send to a server; it is dropped once used
+  const leaveReset = () => { if (location.hash.startsWith('#/reset/')) history.replaceState(null, '', location.pathname + location.search); };
+
+  function enterApp(auth) {
+    session.user = auth.user;
+    session.permissions = new Set(auth.permissions);
+    $('#api-docs').hidden = !auth.apiDocs;
     loginEl.hidden = true;
     loginEl.innerHTML = '';
     appEl.hidden = false;
@@ -2340,10 +2562,9 @@
   }
 
   function signOut() {
-    const token = session.token;
-    // End the session on the server, so this token cannot be used again even if someone copied it
-    if (token) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(() => {});
-    session.token = null;
+    tokens.clear();
+    // Ends the session on the server and removes the refresh cookie, so no copy of either token works any more
+    fetch('/api/auth/session/logout', { method: 'POST', headers: SESSION_HEADERS, credentials: 'same-origin' }).catch(() => {});
     toast(t('Signed out'));
     showLogin();
   }
@@ -2398,17 +2619,19 @@
     }
   }
 
-  window.addEventListener('hashchange', () => { if (session.user) route(); });
+  window.addEventListener('hashchange', () => {
+    if (session.user) route();
+    else if (resetToken()) showReset(resetToken());
+  });
   window.addEventListener('beforeunload', (e) => { if (drawer.dirty) { e.preventDefault(); e.returnValue = ''; } });
   setInterval(() => { if (session.user && document.visibilityState === 'visible') refreshCounts(); }, 30000);
 
   (async () => {
-    if (!session.token) { showLogin(); return; }
-    try {
-      const me = await get('/api/auth/me');
-      enterApp(me.user, me.permissions);
-    } catch {
-      if (!session.user) showLogin();
-    }
+    // Earlier versions kept the token in localStorage; remove any that is left there
+    try { localStorage.removeItem('depotly.token'); } catch { /* private mode */ }
+    if (resetToken()) { showReset(resetToken()); return; }
+    // A reload starts without a token: the refresh cookie, if there is a session, gives a new one
+    const auth = await renewSession().catch(() => null);
+    if (auth) enterApp(auth); else showLogin();
   })();
 })();

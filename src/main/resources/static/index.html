@@ -16,9 +16,8 @@
   <!-- Applies the saved theme before anything paints (a file, because the security policy forbids inline scripts) -->
   <script src="/js/theme.js"></script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%230d6c72'/><g fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' transform='translate(2.4 2.4) scale(.8)'><path d='M5 4h6.5a8 8 0 0 1 0 16H5z'/><path d='M8.5 9h4.5M8.5 12h7M8.5 15h3'/></g></svg>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preload" href="/fonts/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts/plex-sans.css">
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -74,7 +73,7 @@
       <nav class="nav" id="nav"></nav>
       <div class="side-foot">
         <span id="side-role"></span>
-        <span><a href="/swagger-ui.html" target="_blank" rel="noopener" data-i18n="API documentation">API documentation</a></span>
+        <span id="api-docs" hidden><a href="/swagger-ui.html" target="_blank" rel="noopener" data-i18n="API documentation">API documentation</a></span>
         <span><span data-i18n="Shortcuts">Shortcuts</span>: <kbd style="border-color:var(--line-2);color:var(--ink-2)">?</kbd></span>
       </div>
     </aside>

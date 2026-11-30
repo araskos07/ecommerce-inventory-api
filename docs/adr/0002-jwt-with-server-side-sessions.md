@@ -1,6 +1,6 @@
 # 2. Stateless JWT with server-side session rows
 
-Date: 2026-11-30 · Status: accepted
+Date: 2026-11-30 · Status: accepted; the token lifetime, its storage in the browser and the signing key fallback are replaced by [ADR 0010](0010-token-transport-two-step-sign-in-and-reset-links.md)
 
 ## Context
 

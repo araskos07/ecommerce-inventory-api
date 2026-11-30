@@ -18,7 +18,7 @@ a single container behind the hosting platform's HTTPS proxy, with a managed Pos
 four demo accounts.
 
 ```
- Browser (SPA, token in localStorage)
+ Browser (SPA, access token in memory, refresh token in an HttpOnly cookie)
      │ HTTPS                                   ── boundary 1: browser ↔ API
  Hosting platform proxy (TLS, X-Forwarded-For) ── boundary 3: deployment proxy
      │ HTTP
@@ -35,12 +35,13 @@ four demo accounts.
 
 | Actor | Trust | Notes |
 |---|---|---|
-| Anonymous internet user | none | Can reach the sign-in endpoint, the health check, static files, `/uploads/**` and the API description |
+| Anonymous internet user | none | Can reach the sign-in steps, the refresh and reset-link endpoints, the health check, static files, `/uploads/**` and, in the demo or when enabled, the API description |
 | Public demo visitor | low | Knows every demo password, including the owner's; demo accounts themselves cannot be changed |
 | SALES, WAREHOUSE | authenticated staff | Fixed permission sets in [`user/Role.java`](../src/main/java/com/araskos/ecommerce/user/Role.java); large actions need approval |
 | MANAGER | elevated | Everything except staff management, audit, security and settings; decides approvals |
 | OWNER | full | Manages staff, settings, sessions and the audit log |
 | Former or demoted staff holding an old token | untrusted | Must lose access on the next request |
+| Holder of a staff member's password only | untrusted | Must not get in where two-step sign-in is on (owners always) |
 | Customer record | none | Customers are data, not users; the `CUSTOMER` role is refused at sign-in and in the token converter |
 | Contributor or fork pull request | untrusted code | Runs in CI with read-only permissions |
 | Platform operator (hosting, database) | trusted | Has access to the database, environment variables and logs |
@@ -52,7 +53,7 @@ four demo accounts.
 - Integrity of the approval chain (maker-checker) and of the approval thresholds.
 - The audit log and the sign-in history (evidence).
 - Staff accounts and roles; above all the owner role.
-- Session tokens, the JWT signing key (`JWT_SECRET`) and the database credentials.
+- Access and refresh tokens, the JWT signing key (`JWT_SECRET`), the key for authenticator secrets (`TOTP_ENCRYPTION_KEY`), recovery codes, password reset links and the database credentials.
 - Customer personal data: names, emails, phone numbers, delivery addresses.
 - Uploaded product images and the host's file system.
 - The build pipeline and the published container image.
@@ -66,17 +67,21 @@ service, E elevation of privilege), the controls in place and what remains.
 
 | | Threat | Controls | Residual |
 |---|---|---|---|
-| S | Guessing a staff password | BCrypt, [`auth/PasswordPolicy.java`](../src/main/java/com/araskos/ecommerce/auth/PasswordPolicy.java); lock per email and address and per address, counted in PostgreSQL ([`auth/LoginThrottle.java`](../src/main/java/com/araskos/ecommerce/auth/LoginThrottle.java), [ADR 0005](adr/0005-persistent-throttling.md)); identical answer and similar timing for unknown accounts ([`auth/AuthService.java`](../src/main/java/com/araskos/ecommerce/auth/AuthService.java)) | Many addresses guessing one account are slowed only by the per-pair limit; no second factor for the owner |
-| S | Forged or replayed token | HS256 only with a ≥32-byte key; every token must match an open session of the same user and is checked on each request ([`security/SecurityConfig.java`](../src/main/java/com/araskos/ecommerce/security/SecurityConfig.java), [ADR 0002](adr/0002-jwt-with-server-side-sessions.md)) | A token taken from the browser is valid until its session is ended or expires (8 hours) |
-| T | Cross-site scripting through stored names or notes | All dynamic text in the SPA goes through an HTML escaper (`esc` in [`app.js`](../src/main/resources/static/js/app.js)); CSP `script-src 'self'` without inline scripts, `object-src 'none'`, `base-uri 'self'` | Inline styles are still allowed; the token is in `localStorage`, so any future injection could read it |
-| T | Cross-site request forgery | No cookies are used for authentication; the bearer token is sent explicitly | None while that holds; switching to cookies would require CSRF protection |
+| S | Guessing a staff password | BCrypt, [`auth/PasswordPolicy.java`](../src/main/java/com/araskos/ecommerce/auth/PasswordPolicy.java); lock per email and address and per address, counted in PostgreSQL ([`auth/LoginThrottle.java`](../src/main/java/com/araskos/ecommerce/auth/LoginThrottle.java), [ADR 0005](adr/0005-persistent-throttling.md)); identical answer and similar timing for unknown accounts ([`auth/AuthService.java`](../src/main/java/com/araskos/ecommerce/auth/AuthService.java)) | Many addresses guessing one account are slowed only by the per-pair limit; a second factor is required for owners and optional for managers, sales and warehouse staff rely on the password |
+| S | Forged or replayed token | HS256 only with a ≥32-byte key, required at startup outside the demo ([`security/JwtKeyConfig.java`](../src/main/java/com/araskos/ecommerce/security/JwtKeyConfig.java)); every access token must carry `use: access` and match an open session of the same user, checked on each request ([`security/SecurityConfig.java`](../src/main/java/com/araskos/ecommerce/security/SecurityConfig.java), [ADR 0002](adr/0002-jwt-with-server-side-sessions.md)) | An access token copied from a running page works for at most 15 minutes |
+| S | Stolen refresh token | HttpOnly, Secure, SameSite=Strict cookie with the `__Host-` prefix (host-only, so a sibling subdomain cannot plant one), read only by `/api/auth/session/*`, and a request carrying two of them is refused; only its hash is stored; rotated on every refresh, and a used token presented again ends the whole session and is audited ([`session/RefreshTokenService.java`](../src/main/java/com/araskos/ecommerce/session/RefreshTokenService.java), [ADR 0010](adr/0010-token-transport-two-step-sign-in-and-reset-links.md)) | A thief who refreshes before the owner of the session does holds it until the owner's next refresh ends it (at most 15 minutes) or the session expires |
+| S | Guessing or replaying a second-factor code | TOTP (RFC 6238) with ±1 step; the step of the last accepted code is stored, so no code works twice; five wrong codes lock code entry for the account for 15 minutes on every instance; the challenge from the password step is signed, lasts five minutes and dies with a password change; recovery codes are single-use hashes; secrets are AES-256-GCM encrypted with `TOTP_ENCRYPTION_KEY`, required at startup ([`auth/twofactor/`](../src/main/java/com/araskos/ecommerce/auth/twofactor)) | Phishing that relays a code in real time is not stopped (TOTP is not origin-bound); the published demo accounts have no second factor by design |
+| S | Using someone else's reset link | 256-bit single-use token stored as a hash, valid one hour, replaced by a newer link, refused for deactivated accounts; carried in the address fragment so it never reaches server logs or `Referer` ([`auth/reset/PasswordResetService.java`](../src/main/java/com/araskos/ecommerce/auth/reset/PasswordResetService.java)) | The link is only as safe as the channel the owner uses to hand it over |
+| T | Cross-site scripting through stored names or notes | All dynamic text in the SPA goes through an HTML escaper (`esc` in [`app.js`](../src/main/resources/static/js/app.js)); CSP `script-src 'self'` without inline scripts, `object-src 'none'`, `base-uri 'self'`, and no third-party origins (fonts are served from the site); the access token lives in memory only and the refresh cookie is HttpOnly | Inline styles are still allowed; an injection could act as the user while the page is open, but cannot take a long-lived token away |
+| T | Cross-site request forgery | The API authenticates with the bearer header, which browsers never add on their own; the only cookie endpoints (refresh, cookie sign-out) need the custom header `X-Requested-By: depotly`, a same-host `Origin` and `Sec-Fetch-Site: same-origin` when the browser sends them, and the cookie is `SameSite=Strict` ([`auth/SessionRequestGuard.java`](../src/main/java/com/araskos/ecommerce/auth/SessionRequestGuard.java)) | — |
 | T | Clickjacking, MIME confusion | `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, HSTS, strict referrer and permissions policies (`SecurityConfig`) | — |
 | T | Spreadsheet formula injection in CSV exports | Server CSV ([`common/Csv.java`](../src/main/java/com/araskos/ecommerce/common/Csv.java)) and browser CSV prefix cells starting with `= + - @` | — |
 | I | Error details revealing internals | `server.error.include-stacktrace=never`, `include-message=never`; problem responses with a reference id ([`common/GlobalExceptionHandler.java`](../src/main/java/com/araskos/ecommerce/common/GlobalExceptionHandler.java)) | — |
 | I | Account enumeration through sign-in | One message and comparable timing for every failure reason | — |
-| I | API description is public | Swagger UI and `/v3/api-docs` are `permitAll` | Reveals the endpoint list, not data; could be put behind a property |
+| I | API description is public | Swagger UI and `/v3/api-docs` exist only when `API_DOCS_ENABLED` is true, which defaults to `DEMO_MODE` | In the demo it lists the endpoints, not data |
 | D | Request flooding | 300 `/api/` calls per address and minute, shared across instances ([`web/RateLimitFilter.java`](../src/main/java/com/araskos/ecommerce/web/RateLimitFilter.java)) | Depends on a correct client address (boundary 3); one batch per instance can exceed the limit |
 | D | Locking a victim out by failing their sign-in | Lock is per email **and** address, so a victim signing in from another address is not locked by the per-pair counter | An attacker sharing the victim's address (office NAT) can still lock them for 15 minutes |
+| D | Locking a victim out of the code step | Code entry locks per account for 15 minutes after five wrong codes; every attempt is counted, so the lock holds on every instance ([`auth/twofactor/TwoFactorThrottle.java`](../src/main/java/com/araskos/ecommerce/auth/twofactor/TwoFactorThrottle.java)) | Accepted: someone who already knows the password can keep the account out of the code step for 15 minutes at a time, from any address. The lock is per account on purpose, so a password holder cannot try codes from many addresses; the remedy is to change the password |
 | D | Growing the sign-in history | Refused attempts during a lock are one counted row; anonymous failures kept 30 days, others 90 ([`session/SessionMaintenance.java`](../src/main/java/com/araskos/ecommerce/session/SessionMaintenance.java)) | — |
 
 ### 2. API ↔ PostgreSQL
@@ -157,15 +162,22 @@ service, E elevation of privilege), the controls in place and what remains.
    the person's own questions only, a pause after repeated refusals and budgets reserved before each call. Keys stay in the environment; the server keeps token counts and one
    audit entry per question, no text. Remaining: retention at a hosted provider follows that provider's terms, so check them (or use
    Ollama or a server on your own network) before enabling it.
-4. **Token storage in the browser.** Tokens live in `localStorage` for eight hours. Planned hardening: a
-   short-lived access token in memory with a rotating HttpOnly refresh cookie bound to the session row,
-   and a second factor for owners.
+4. **Token storage in the browser.** Resolved by [ADR 0010](adr/0010-token-transport-two-step-sign-in-and-reset-links.md):
+   a 15-minute access token in memory, a rotating HttpOnly refresh cookie bound to the session row with reuse
+   detection, and a required second factor for owners. Remaining: TOTP does not stop real-time phishing; a
+   phishing-resistant factor (passkeys) would.
 5. **Audit log integrity at the database level.** Append-only is enforced by the application only.
 6. **Supplier names in stock movement references** are visible to roles without purchase permissions;
    pending an owner decision.
 7. **Supply chain.** Pin base images by digest, sign release images and publish provenance.
 8. **Operations.** No database backups or durable upload storage on the free plan.
-9. **Startup without `JWT_SECRET`** only logs a warning; outside the demo it should fail.
+9. **Startup without `JWT_SECRET`.** Resolved: outside the demo the application refuses to start without
+   `JWT_SECRET` or `TOTP_ENCRYPTION_KEY`.
+10. **Code-entry lockout by someone who knows the password** (accepted). Five wrong authenticator codes lock the
+   code step of that account for 15 minutes, whatever the address, so a person holding a stolen password can keep
+   the real user (including an owner) from signing in, repeatedly. Locking per address instead would let the
+   password holder spread guesses over many addresses. The sign-in history shows the wrong codes and locks;
+   changing the password ends the attack.
 
 Changes to authentication, roles, approvals, uploads, the deployment or the build pipeline should update
 this document in the same pull request.

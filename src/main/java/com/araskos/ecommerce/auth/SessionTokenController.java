@@ -15,12 +15,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The endpoints that read the refresh cookie (its path is {@value RefreshCookie#PATH}). Both need the
+ * The only endpoints that read the refresh cookie (under {@value RefreshCookie#ENDPOINTS}). Both need the
  * cross-site check of {@link SessionRequestGuard}; neither takes an access token.
  */
 @Tag(name = "Authentication")
 @RestController
-@RequestMapping(RefreshCookie.PATH)
+@RequestMapping(RefreshCookie.ENDPOINTS)
 @RequiredArgsConstructor
 public class SessionTokenController {
 
@@ -36,6 +36,7 @@ public class SessionTokenController {
     @PostMapping("/refresh")
     public ResponseEntity<?> refresh(HttpServletRequest request) {
         guard.check(request);
+        // Two refresh cookies at once means one was planted: use neither (read() is empty then)
         SignIn renewed = refreshCookie.read(request).map(authService::refresh).orElse(null);
         if (renewed == null) {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Please sign in to continue");

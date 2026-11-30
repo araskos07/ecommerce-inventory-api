@@ -137,7 +137,7 @@
   }
 
   // The access token lives in this page's memory only, never in storage a script could read later. It lasts
-  // 15 minutes; the refresh token is an HttpOnly cookie that the browser sends to /api/auth/session only.
+  // 15 minutes; the refresh token is an HttpOnly cookie that only the /api/auth/session endpoints read.
 
   /** The access token and when it runs out, in memory. */
   const createTokenStore = () => {

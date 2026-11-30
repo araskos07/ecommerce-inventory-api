@@ -21,9 +21,13 @@ description was public everywhere.
   ([`app.js`](../../src/main/resources/static/js/app.js), `createTokenStore`). Nothing about the session is in
   `localStorage` or `sessionStorage`; a token left there by an older version is removed on load. The theme,
   language and assistant model choices stay in `localStorage`.
-- **Refresh token**: 256 random bits in the cookie `__Secure-depotly-refresh` with `HttpOnly; Secure;
-  SameSite=Strict; Path=/api/auth/session` and a `Max-Age` up to the session's end (`SESSION_LIFETIME_MINUTES`,
-  480). Only its SHA-256 hash is stored, in `session_refresh_tokens` (V13), bound to the `user_sessions` row
+- **Refresh token**: 256 random bits in the cookie `__Host-depotly-refresh` with `HttpOnly; Secure;
+  SameSite=Strict; Path=/`, no `Domain`, and a `Max-Age` up to the session's end. The `__Host-` prefix makes
+  browsers accept it only host-only and over HTTPS, so a sibling subdomain cannot plant a cookie of that name to fix
+  a victim to the attacker's session. The prefix requires `Path=/`, so the scoping is done on the server: only the
+  two endpoints under `/api/auth/session` read it, and a request that carries it twice is refused without using
+  either value. A session lasts `SESSION_LIFETIME_MINUTES` (480). Only its SHA-256 hash is stored, in
+  `session_refresh_tokens` (V13), bound to the `user_sessions` row
   ([`RefreshTokenService`](../../src/main/java/com/araskos/ecommerce/session/RefreshTokenService.java)).
 - **Rotation and reuse detection**: `POST /api/auth/session/refresh` marks the presented token as used with a
   conditional update and issues the next one. A token that was already used can only be a copy, because the

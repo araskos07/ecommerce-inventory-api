@@ -149,7 +149,7 @@ Deployment, monitoring, backups and recovery: [Operations runbook](docs/runbook.
 ```
 Browser (back office single page app)
         │  JSON, 15-minute JWT in the Authorization header (kept in memory only)
-        │  refresh token in an HttpOnly cookie, sent to /api/auth/session only
+        │  refresh token in an HttpOnly __Host- cookie, read only by /api/auth/session/*
         ▼
 Spring Security ── sign-in steps, refresh and reset links are public, everything else needs a token
         │          session and role read from the database  →  permissions  →  @PreAuthorize per endpoint

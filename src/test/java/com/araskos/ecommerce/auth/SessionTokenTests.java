@@ -39,7 +39,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 class SessionTokenTests {
 
-    private static final String COOKIE = "__Secure-depotly-refresh";
+    // The __Host- prefix makes browsers refuse the cookie unless it is Secure, has Path=/ and no Domain, so a
+    // sibling subdomain cannot plant one
+    private static final String COOKIE = "__Host-depotly-refresh";
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserService userService;
@@ -65,7 +67,8 @@ class SessionTokenTests {
         String refresh = refreshCookie(result);
         assertThat(body).doesNotContain(refresh);
         String header = setCookie(result);
-        assertThat(header).startsWith(COOKIE + "=").contains("Path=/api/auth/session", "HttpOnly", "Secure", "SameSite=Strict");
+        assertThat(header).startsWith(COOKIE + "=").contains("Path=/;", "HttpOnly", "Secure", "SameSite=Strict")
+                .doesNotContainIgnoringCase("Domain=");
         long maxAge = Long.parseLong(header.replaceAll(".*Max-Age=(\\d+).*", "$1"));
         assertThat(maxAge).isBetween(Duration.ofHours(8).minusMinutes(1).toSeconds(), Duration.ofHours(8).toSeconds());
         // The token never reaches the response body or a script-readable cookie
@@ -192,12 +195,28 @@ class SessionTokenTests {
     }
 
     @Test
+    void aRequestCarryingTwoRefreshCookiesIsRefusedWithoutUsingEither() throws Exception {
+        String victim = refreshCookie(login(staff()));
+        String planted = refreshCookie(login(staff()));
+        MvcResult refused = mvc.perform(post("/api/auth/session/refresh").header("X-Requested-By", "depotly")
+                        .cookie(new Cookie(COOKIE, planted), new Cookie(COOKIE, victim)))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertThat(setCookie(refused)).contains("Max-Age=0");
+        // Neither token was used up: each still renews its own session
+        mvc.perform(refresh(victim)).andExpect(status().isOk());
+        mvc.perform(refresh(planted)).andExpect(status().isOk());
+        // Cookies under other names (such as one a sibling subdomain could set) are ignored
+        mvc.perform(post("/api/auth/session/refresh").header("X-Requested-By", "depotly")
+                .cookie(new Cookie("__Secure-depotly-refresh", planted))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void cookieSignOutEndsTheSessionAndClearsTheCookie() throws Exception {
         MvcResult login = login(staff());
         String access = JsonPath.read(login.getResponse().getContentAsString(), "$.token");
         String cookie = refreshCookie(login);
         MvcResult out = mvc.perform(logout(cookie)).andExpect(status().isNoContent()).andReturn();
-        assertThat(setCookie(out)).startsWith(COOKIE + "=;").contains("Max-Age=0", "Path=/api/auth/session");
+        assertThat(setCookie(out)).startsWith(COOKIE + "=;").contains("Max-Age=0", "Path=/;");
         me(access).andExpect(status().isUnauthorized());
         mvc.perform(refresh(cookie)).andExpect(status().isUnauthorized());
         assertThat(sessions.findById(jwtDecoder.decode(access).getId()).orElseThrow().getRevokedReason()).isEqualTo("SIGNED_OUT");

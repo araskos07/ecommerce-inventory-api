@@ -3,6 +3,7 @@ package com.araskos.ecommerce.purchase;
 import com.araskos.ecommerce.approval.ApprovalService;
 import com.araskos.ecommerce.approval.ApprovalType;
 import com.araskos.ecommerce.audit.AuditService;
+import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
 import com.araskos.ecommerce.security.Actor;
 import com.araskos.ecommerce.settings.ApprovalRules;
@@ -15,11 +16,15 @@ import com.araskos.ecommerce.purchase.dto.PurchaseResponse;
 import com.araskos.ecommerce.stock.MovementType;
 import com.araskos.ecommerce.stock.StockService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -32,9 +37,29 @@ public class PurchaseService {
     private final ApprovalService approvalService;
     private final AuditService auditService;
 
+    public static final Map<String, String> SORTABLE = Map.of(
+            "date", "purchaseDate", "total", "totalAmount", "supplier", "supplierName", "status", "status");
+
+    public static final Sort DEFAULT_SORT = Sort.by(Sort.Direction.DESC, "purchaseDate").and(Sort.by(Sort.Direction.DESC, "id"));
+
+    private static final int MAX_SUPPLIERS = 500;
+
+    /**
+     * One page of purchases, newest first by default.
+     *
+     * @param since  only purchases dated on or after this day (null: all)
+     * @param search part of the supplier name or invoice number
+     */
     @Transactional(readOnly = true)
-    public List<PurchaseResponse> getAll() {
-        return purchaseRepository.findAllWithItems().stream().map(PurchaseResponse::from).toList();
+    public PageResponse<PurchaseResponse> search(PurchaseStatus status, LocalDate since, String search, Pageable pageable) {
+        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        return PageResponse.of(purchaseRepository.search(status, since, term, pageable), PurchaseResponse::from);
+    }
+
+    /** Supplier names used so far, for suggestions when receiving goods. */
+    @Transactional(readOnly = true)
+    public List<String> supplierNames() {
+        return purchaseRepository.findSupplierNames(PageRequest.of(0, MAX_SUPPLIERS));
     }
 
     @Transactional(readOnly = true)

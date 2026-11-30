@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.assistant.tool;
 
+import com.araskos.ecommerce.common.Paging;
 import com.araskos.ecommerce.purchase.PurchaseController;
 import com.araskos.ecommerce.purchase.PurchaseStatus;
 import com.araskos.ecommerce.purchase.dto.PurchaseResponse;
@@ -8,6 +9,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +22,9 @@ import java.util.stream.Collectors;
 public class PurchasesSummaryTool implements AssistantTool {
 
     static final int MAX_ROWS = 10;
+
+    // At most this many pages of purchases are read for one summary
+    private static final int MAX_PAGES = 20;
 
     private final PurchaseController purchases;
 
@@ -56,9 +61,14 @@ public class PurchasesSummaryTool implements AssistantTool {
         int days = args.only("days").integer("days", 1, 366, 90);
         LocalDate to = LocalDate.now();
         LocalDate from = to.minusDays(days - 1L);
-        List<PurchaseResponse> inRange = purchases.getAll().stream()
-                .filter(p -> p.purchaseDate() != null && !p.purchaseDate().isBefore(from))
-                .toList();
+        List<PurchaseResponse> inRange = new ArrayList<>();
+        for (int page = 0; page < MAX_PAGES; page++) {
+            var batch = purchases.search(null, from, null, null, page, Paging.MAX_SIZE);
+            inRange.addAll(batch.content());
+            if (page + 1 >= batch.totalPages()) {
+                break;
+            }
+        }
         Map<String, Total> byStatus = new LinkedHashMap<>();
         for (PurchaseStatus s : PurchaseStatus.values()) {
             List<PurchaseResponse> of = inRange.stream().filter(p -> p.status() == s).toList();

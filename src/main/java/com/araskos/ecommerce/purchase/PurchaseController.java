@@ -1,13 +1,17 @@
 package com.araskos.ecommerce.purchase;
 
+import com.araskos.ecommerce.common.PageResponse;
+import com.araskos.ecommerce.common.Paging;
 import com.araskos.ecommerce.purchase.dto.PurchaseRequest;
 import com.araskos.ecommerce.purchase.dto.PurchaseResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -18,9 +22,21 @@ public class PurchaseController {
 
     private final PurchaseService purchaseService;
 
+    /** Paged list, e.g. /api/purchases?status=RECEIVED&search=acme&since=2026-01-01&sort=total_desc&page=0&size=25 */
     @GetMapping
-    public List<PurchaseResponse> getAll() {
-        return purchaseService.getAll();
+    public PageResponse<PurchaseResponse> search(@RequestParam(required = false) PurchaseStatus status,
+                                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate since,
+                                                 @RequestParam(required = false) String search,
+                                                 @RequestParam(required = false) String sort,
+                                                 @RequestParam(required = false) Integer page,
+                                                 @RequestParam(required = false) Integer size) {
+        return purchaseService.search(status, since, search,
+                Paging.of(page, size, sort, PurchaseService.SORTABLE, PurchaseService.DEFAULT_SORT));
+    }
+
+    @GetMapping("/suppliers")
+    public List<String> supplierNames() {
+        return purchaseService.supplierNames();
     }
 
     @GetMapping("/{id}")

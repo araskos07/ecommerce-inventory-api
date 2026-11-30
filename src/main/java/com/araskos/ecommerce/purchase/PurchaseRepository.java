@@ -1,16 +1,37 @@
 package com.araskos.ecommerce.purchase;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
 public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
 
-    @Query("select distinct p from Purchase p left join fetch p.items i left join fetch i.product where p.deletedAt is null order by p.purchaseDate desc, p.id desc")
-    List<Purchase> findAllWithItems();
+    /** One page of purchases; the lines are loaded in batches when the page is turned into responses. */
+    @Query(value = """
+            select p from Purchase p
+            where p.deletedAt is null and (:status is null or p.status = :status)
+              and (:since is null or p.purchaseDate >= :since)
+              and (:search = '' or lower(p.supplierName) like concat('%', :search, '%')
+                               or lower(p.invoiceNumber) like concat('%', :search, '%'))
+            """,
+            countQuery = """
+            select count(p) from Purchase p
+            where p.deletedAt is null and (:status is null or p.status = :status)
+              and (:since is null or p.purchaseDate >= :since)
+              and (:search = '' or lower(p.supplierName) like concat('%', :search, '%')
+                               or lower(p.invoiceNumber) like concat('%', :search, '%'))
+            """)
+    Page<Purchase> search(@Param("status") PurchaseStatus status, @Param("since") LocalDate since,
+                          @Param("search") String search, Pageable pageable);
+
+    @Query("select distinct p.supplierName from Purchase p where p.deletedAt is null order by p.supplierName")
+    List<String> findSupplierNames(Pageable pageable);
 
     @Query("select p from Purchase p left join fetch p.items i left join fetch i.product where p.id = :id and p.deletedAt is null")
     Optional<Purchase> findActiveWithItems(@Param("id") Long id);

@@ -1,11 +1,10 @@
 package com.araskos.ecommerce.assistant.tool;
 
 import com.araskos.ecommerce.stock.StockController;
-import com.araskos.ecommerce.stock.dto.StockResponse;
+import com.araskos.ecommerce.stock.StockService;
 import com.araskos.ecommerce.user.Permission;
 import org.springframework.stereotype.Component;
 
-import java.util.Comparator;
 import java.util.List;
 
 /** Products at or below their reorder level, the most urgent first. */
@@ -47,14 +46,11 @@ public class LowStockTool implements AssistantTool {
     @Override
     public Object run(ToolArgs args, Caller caller) {
         int limit = args.only("limit").integer("limit", 1, MAX_ROWS, 15);
-        List<StockResponse> low = stock.getAll().stream().filter(StockResponse::lowStock)
-                .sorted(Comparator.comparingInt((StockResponse s) -> s.quantity() - s.lowStockThreshold())
-                        .thenComparing(StockResponse::productName, String.CASE_INSENSITIVE_ORDER))
-                .toList();
-        long out = low.stream().filter(s -> s.quantity() <= 0).count();
-        List<Row> rows = low.stream().limit(limit).map(s -> new Row(Clip.text(s.productName()), s.sku(),
+        var page = stock.search(null, true, StockService.URGENCY, 0, limit);
+        long out = stock.summary().outOfStock();
+        List<Row> rows = page.content().stream().map(s -> new Row(Clip.text(s.productName()), s.sku(),
                 Clip.text(s.categoryName()), s.quantity(), s.lowStockThreshold())).toList();
-        return new Result(low.size(), out, rows);
+        return new Result(Math.toIntExact(page.totalElements()), out, rows);
     }
 
     record Row(String product, String sku, String category, int quantity, int reorderLevel) {

@@ -10,10 +10,14 @@ import com.araskos.ecommerce.stock.dto.StockAdjustmentRequest;
 import com.araskos.ecommerce.stock.dto.StockMovementResponse;
 import com.araskos.ecommerce.stock.dto.StockResponse;
 import lombok.RequiredArgsConstructor;
+import com.araskos.ecommerce.common.PageResponse;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
+import java.util.Map;
 
 /**
  * The only place where stock quantities change. Every change also writes a StockMovement,
@@ -29,14 +33,49 @@ public class StockService {
     private final com.araskos.ecommerce.approval.ApprovalService approvalService;
     private final com.araskos.ecommerce.audit.AuditService auditService;
 
+    public static final Map<String, String> SORTABLE = Map.of(
+            "name", "product.name", "sku", "product.sku", "quantity", "quantity",
+            "threshold", "lowStockThreshold", "price", "product.currentPrice");
+
+    /** Sort key for the products furthest below their reorder level first. */
+    public static final String URGENCY = "urgency_asc";
+
+    public static final Sort DEFAULT_SORT = Sort.by(Sort.Direction.ASC, "quantity").and(Sort.by(Sort.Direction.ASC, "id"));
+
+    /**
+     * One page of stock levels.
+     *
+     * @param search  part of the product name or SKU
+     * @param lowOnly only products at or below their reorder level
+     * @param urgency sort by how far below the reorder level a product is (the page's own sort is ignored)
+     */
     @Transactional(readOnly = true)
-    public List<StockResponse> getAll() {
-        return stockRepository.findAllActiveWithProduct().stream().map(StockResponse::from).toList();
+    public PageResponse<StockResponse> search(String search, boolean lowOnly, boolean urgency, Pageable pageable) {
+        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        var page = urgency
+                ? stockRepository.searchByUrgency(term, lowOnly, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()))
+                : stockRepository.search(term, lowOnly, pageable);
+        return PageResponse.of(page, StockResponse::from);
     }
 
+    /** Totals over the stock of every active product, summed by the database. */
     @Transactional(readOnly = true)
-    public List<StockMovementResponse> getMovements(Long productId) {
-        return movementRepository.findLatest(productId).stream().map(StockMovementResponse::from).toList();
+    public Summary summary() {
+        var totals = stockRepository.totals();
+        return new Summary(totals.getProducts(), totals.getUnits() == null ? 0 : totals.getUnits(),
+                totals.getLow() == null ? 0 : totals.getLow(), totals.getEmpty() == null ? 0 : totals.getEmpty(),
+                totals.getValue() == null ? java.math.BigDecimal.ZERO : totals.getValue());
+    }
+
+    public record Summary(long products, long units, long lowStock, long outOfStock, java.math.BigDecimal value) {
+    }
+
+    /** Stock changes, newest first, optionally of one product or of products matching a search word. */
+    @Transactional(readOnly = true)
+    public PageResponse<StockMovementResponse> getMovements(Long productId, String search, Pageable pageable) {
+        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        return PageResponse.of(movementRepository.search(productId, term,
+                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())), StockMovementResponse::from);
     }
 
     /**

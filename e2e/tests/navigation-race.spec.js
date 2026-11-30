@@ -60,6 +60,28 @@ test('a control of the page being left draws nothing while the next page loads',
   await expect(page.getByRole('columnheader', { name: 'Lifetime value' })).toBeVisible();
 });
 
+test('a search typed just before leaving does not fill the next page', async ({ page }) => {
+  await signIn(page, MANAGER);
+  const settled = trackRequests(page);
+  await go(page, '#/customers');
+  await expect(page.getByRole('columnheader', { name: 'Lifetime value' })).toBeVisible();
+  await settled();
+
+  // The search waits a moment before filtering; the clock stands still until the orders page is fully on screen
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  await page.getByRole('searchbox', { name: 'Search customers' }).fill('a');
+  await go(page, '#/orders');
+  await expect(page.getByRole('columnheader', { name: 'Units' })).toBeVisible();
+  await settled();
+  await page.clock.runFor(1000);
+  await settled();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Units' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Lifetime value' })).toHaveCount(0);
+});
+
 for (const [next, heading] of [['dashboard', 'Overview'], ['customers', 'Customers']]) {
   test(`leaving the orders page for ${next} before the order list arrives`, async ({ page }) => {
     await signIn(page, MANAGER);

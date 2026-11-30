@@ -92,7 +92,9 @@ public class StaffService {
         demoGuard.protect(user);
         com.araskos.ecommerce.auth.PasswordPolicy.check(password, user.getEmail());
         user.setPasswordHash(passwordEncoder.encode(password));
+        // Write the account before ending the sessions, so no sign-in with the old password outlives the reset.
         // A reset password means the old one may be known to someone else: sign out every device
+        userRepository.saveAndFlush(user);
         sessionService.endAll(user.getId(), "PASSWORD_RESET");
         auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
     }

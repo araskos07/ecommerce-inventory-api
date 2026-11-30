@@ -104,8 +104,11 @@ public class AuthService {
             throw new IllegalArgumentException("The new password must be different from the current one");
         }
         PasswordPolicy.check(newPassword, user.getEmail());
-        sessionService.endOthers(user.getId(), sessionId, "PASSWORD_CHANGED");
+        // Write the account first and end the sessions after: a sign-in with the old password either
+        // committed before (and its session is ended here) or fails on the changed account version
         user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.saveAndFlush(user);
+        sessionService.endOthers(user.getId(), sessionId, "PASSWORD_CHANGED");
         auditService.recordAs(user, "auth.password", "User", user.getId(), "Changed own password");
     }
 }

@@ -202,7 +202,59 @@ class ConcurrencyRegressionTests {
         assertThat(column("role", a)).isEqualTo("OWNER");
     }
 
+    @Test
+    void signInWithTheOldPasswordDuringAPasswordChangeLeavesNoSessionBehind() throws Exception {
+        String email = unique("change");
+        Long id = userService.create(new CreateUserRequest("Change", "Self", email, null, "Oldpass123x", Role.MANAGER)).id();
+        authService.login(new LoginRequest(email, "Oldpass123x"), new ClientInfo("10.90.1.1", "test"));
+        String current = activeSessions(id).getFirst();
+        CountDownLatch changed = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Future<?> change = pool.submit(() -> tx.execute(status -> {
+            authService.changePassword(id, current, "Oldpass123x", "Newpass456y");
+            changed.countDown();
+            await(go);
+            return null;
+        }));
+        assertThat(changed.await(30, TimeUnit.SECONDS)).isTrue();
+        // A sign-in with the old password while the change has not committed yet
+        Future<?> signIn = pool.submit(() -> authService.login(new LoginRequest(email, "Oldpass123x"), new ClientInfo("10.90.1.2", "test")));
+        settle(signIn);
+        go.countDown();
+        change.get(60, TimeUnit.SECONDS);
+        outcome(signIn);
+
+        assertThat(activeSessions(id)).containsExactly(current);
+    }
+
     // ---------- helpers ----------
+
+    /** Gives a call that should be waiting for a lock a moment to get as far as it can. */
+    private static void settle(Future<?> future) {
+        try {
+            future.get(1, TimeUnit.SECONDS);
+        } catch (TimeoutException | ExecutionException waitingOrFailed) {
+            // either is fine here; the outcome is checked afterwards
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** "ok", or the simple class name of the exception the call ended with. */
+    private static String outcome(Future<?> future) throws Exception {
+        try {
+            future.get(60, TimeUnit.SECONDS);
+            return "ok";
+        } catch (ExecutionException e) {
+            return e.getCause().getClass().getSimpleName();
+        }
+    }
+
+    private List<String> activeSessions(Long userId) {
+        return jdbc.queryForList("select id from user_sessions where user_id = ? and revoked_datetime is null order by created_datetime",
+                String.class, userId);
+    }
+
 
     private CountDownLatch lateRead;
     private CountDownLatch lateGo;

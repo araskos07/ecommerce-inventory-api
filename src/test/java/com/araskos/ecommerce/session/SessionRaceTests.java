@@ -37,7 +37,8 @@ class SessionRaceTests {
     @Autowired private AuthService authService;
     @Autowired private RefreshTokenService refreshTokens;
     @Autowired private SessionService sessionService;
-    @Autowired private UserSessionRepository sessions;
+    // A spy that behaves like the real repository; one test uses it to stop a refresh at a chosen point
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean private UserSessionRepository sessions;
     @Autowired private JwtDecoder jwtDecoder;
     @Autowired private PlatformTransactionManager transactionManager;
 
@@ -124,6 +125,58 @@ class SessionRaceTests {
         // A third presentation is a copy
         assertThat(refreshTokens.rotate(signIn.refreshToken())).isInstanceOf(RefreshTokenService.Reused.class);
         assertThat(sessionService.isActive(sessionId, userId)).isFalse();
+    }
+
+    @Test
+    void aGraceAttemptFailsWhenTheReplacingTokenIsUsedWhileItRuns() throws Exception {
+        String email = "grace-" + UUID.randomUUID() + "@shop.test";
+        long userId = userService.create(new CreateUserRequest("Grace", "Race", email, null, "Secret123!", Role.SALES)).id();
+        SignIn signIn = authService.login(new LoginRequest(email, "Secret123!"), new ClientInfo("10.91.0.3", "test"));
+        String sessionId = jwtDecoder.decode(signIn.body().token()).getId();
+        String replaced = signIn.refreshToken();
+        String successor = ((RefreshTokenService.Rotated) refreshTokens.rotate(replaced)).token();
+
+        // A late tab presents the replaced token; its grace attempt stops just before it renews the session...
+        CountDownLatch paused = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        Thread[] late = new Thread[1];
+        var real = org.mockito.Mockito.mockingDetails(sessions).getMockCreationSettings().getDefaultAnswer();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (Thread.currentThread() == late[0]) {
+                paused.countDown();
+                await(go);
+            }
+            return real.answer(invocation);
+        }).when(sessions).touchIfOpen(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        Future<RefreshTokenService.Rotation> grace = pool.submit(() -> {
+            late[0] = Thread.currentThread();
+            return refreshTokens.rotate(replaced);
+        });
+        assertThat(paused.await(30, TimeUnit.SECONDS)).isTrue();
+        // ...while the browser renews the session with the token that replaced it
+        Future<RefreshTokenService.Rotation> renewal = pool.submit(() -> refreshTokens.rotate(successor));
+        boolean renewedDuringGrace;
+        try {
+            renewal.get(500, TimeUnit.MILLISECONDS);
+            renewedDuringGrace = true;
+        } catch (TimeoutException heldBackByTheGraceAttempt) {
+            renewedDuringGrace = false;
+        }
+        go.countDown();
+        RefreshTokenService.Rotation lateResult = grace.get(30, TimeUnit.SECONDS);
+        RefreshTokenService.Rotation renewed = renewal.get(30, TimeUnit.SECONDS);
+        org.mockito.Mockito.reset(sessions);
+
+        if (renewedDuringGrace) {
+            // The replacing token was used while the grace attempt ran: the grace must fail and count as reuse
+            assertThat(lateResult).as("grace after the successor was used").isInstanceOf(RefreshTokenService.Reused.class);
+            assertThat(sessionService.isActive(sessionId, userId)).isFalse();
+        } else {
+            // The grace attempt held the replacing token until it finished; the renewal then went ahead
+            assertThat(lateResult).isInstanceOf(RefreshTokenService.Grace.class);
+            assertThat(renewed).isInstanceOf(RefreshTokenService.Rotated.class);
+            assertThat(sessionService.isActive(sessionId, userId)).isTrue();
+        }
     }
 
     private static void await(CountDownLatch latch) {

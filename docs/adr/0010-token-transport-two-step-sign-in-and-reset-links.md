@@ -44,7 +44,9 @@ description was public everywhere.
   chance: within 10 seconds of its use, only once, and only while the token that replaced it is still unused.
   The late tab gets an access token and no new cookie, because the browser already holds the newest one from the
   answer to the first tab. Any other repeat of a used token is reuse and ends the session. The stored row records
-  the successor of each used token and when its second chance was taken (V13); the race is tested with a fixed
+  the successor of each used token and when its second chance was taken (V13). The second chance first locks the
+  replacing token while it is unused, so a renewal with it that committed before makes the attempt fail (and count
+  as reuse), and one that starts during the attempt waits for it; the race is tested with a fixed
   interleaving (`SessionRaceTests`).
 - **Sign-out** (`POST /api/auth/session/logout`) ends the cookie's session and clears the cookie; the bearer
   `POST /api/auth/logout` also clears it.

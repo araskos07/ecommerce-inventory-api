@@ -89,8 +89,14 @@ public class RefreshTokenService {
         LocalDateTime now = LocalDateTime.now();
         String next = OpaqueTokens.newToken();
         if (row.getUsedAt() != null || tokens.markUsed(hash, now, OpaqueTokens.hash(next)) == 0) {
-            if (tokens.useGrace(hash, now, now.minus(GRACE)) == 1) {
-                return graceFor(sessionId, now);
+            String successor = tokens.successorOf(hash).orElse(null);
+            // The replacing token is locked first, then the second chance is taken: a renewal with the replacing
+            // token that committed before makes this fail, and one that comes later waits for this transaction
+            if (successor != null && tokens.holdUnused(successor) == 1 && tokens.useGrace(hash, now, now.minus(GRACE)) == 1) {
+                Rotation grace = graceFor(sessionId, successor, now);
+                if (grace != null) {
+                    return grace;
+                }
             }
             endAfterReuse(sessionId, now);
             return new Reused(sessionId);
@@ -110,9 +116,14 @@ public class RefreshTokenService {
         return new Rotated(session, user, issue(sessionId, next));
     }
 
-    private Rotation graceFor(String sessionId, LocalDateTime now) {
+    /** The grace answer, Invalid when the session has ended, or null when the replacing token was used meanwhile. */
+    private Rotation graceFor(String sessionId, String successor, LocalDateTime now) {
         if (sessions.touchIfOpen(sessionId, now) == 0) {
             return new Invalid();
+        }
+        // Checked again with the session row locked; the lock on the replacing token keeps this true
+        if (tokens.countUnused(successor) != 1) {
+            return null;
         }
         UserSession session = sessions.findById(sessionId).orElse(null);
         User user = session == null ? null

@@ -17,6 +17,21 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Stri
             """)
     int markUsed(@Param("hash") String hash, @Param("now") LocalDateTime now, @Param("successor") String successor);
 
+    /** The token that replaced this one, read from the database (not from an entity loaded earlier). */
+    @Query("select r.successorHash from RefreshToken r where r.tokenHash = :hash")
+    java.util.Optional<String> successorOf(@Param("hash") String hash);
+
+    /**
+     * Locks the replacing token while it is still unused, with a write that changes nothing: a renewal with it then
+     * waits until this transaction ends, and one that committed before makes this return 0.
+     */
+    @Modifying
+    @Query("update RefreshToken n set n.usedAt = null where n.tokenHash = :hash and n.usedAt is null")
+    int holdUnused(@Param("hash") String hash);
+
+    @Query("select count(n) from RefreshToken n where n.tokenHash = :hash and n.usedAt is null")
+    long countUnused(@Param("hash") String hash);
+
     /**
      * Accepts a just-replaced token one more time: it was used after {@code since}, has not had its second chance
      * yet, and the token that replaced it is still unused. Returns 0 when any of that does not hold.

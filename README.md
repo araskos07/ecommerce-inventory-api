@@ -238,6 +238,8 @@ Renewing the free database takes two minutes, because the demo data is created b
 | `DEMO_DATA` | `true` | Load demo history and the demo team on an empty database |
 | `DEMO_MODE` | `false` | Public demo: the four demo accounts cannot get a new password, a new role or be deactivated |
 | `RATE_LIMIT_PER_MINUTE` | `300` | API calls allowed per IP address and minute |
+| `INTERNAL_PROXIES` | private and loopback networks | CIDR ranges of the proxies whose `X-Forwarded-For` names the client address ([ADR 0006](docs/adr/0006-client-address-and-proxy-trust.md)) |
+| `FORWARD_HEADERS_STRATEGY` | `native` | `none` when the application is reached without a proxy in front |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | not set | Set to `ecs` or `logstash` for JSON logs |
 
 `GET /api/health` answers `{"status":"UP"}` when the app can reach its database; hosting platforms and the Docker health check use it.

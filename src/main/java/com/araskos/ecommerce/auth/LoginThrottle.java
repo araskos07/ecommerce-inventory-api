@@ -1,18 +1,23 @@
 package com.araskos.ecommerce.auth;
 
 import com.araskos.ecommerce.common.TooManyAttemptsException;
+import com.araskos.ecommerce.throttle.CounterStore;
+import com.araskos.ecommerce.throttle.InMemoryCounterStore;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * Slows down password guessing: five failures for an email and client IP pair, or twenty from
  * one IP across accounts, lock that key for fifteen minutes. A successful sign-in clears only
- * the pair's count. Kept in memory, which is enough for a single instance.
+ * the pair's count. The counts are kept in the database, so a lock holds across restarts and
+ * on every instance of the application.
  */
 @Component
 public class LoginThrottle {
@@ -21,32 +26,63 @@ public class LoginThrottle {
     static final int MAX_FAILURES_PER_IP = 20;
     static final Duration LOCK = Duration.ofMinutes(15);
 
-    private record Failures(int count, Instant since) {
-    }
+    private static final String PAIR = "login:";
+    private static final String ADDRESS = "login-ip:";
+    // Keeps the key inside its column, whatever length the typed email has
+    private static final int MAX_EMAIL_IN_KEY = 200;
 
-    private record Key(String email, String ip) {
-        String display() {
-            return email == null ? "ip:" + ip : email + " (" + ip + ")";
-        }
-    }
-
-    private final Map<Key, Failures> failures = new ConcurrentHashMap<>();
+    private final CounterStore store;
     private final Clock clock;
 
+    /** Counts in memory only, for tests. */
     public LoginThrottle() {
-        this(Clock.systemUTC());
+        this(new InMemoryCounterStore(), Clock.systemUTC());
     }
 
     LoginThrottle(Clock clock) {
+        this(new InMemoryCounterStore(), clock);
+    }
+
+    @Autowired
+    public LoginThrottle(CounterStore store) {
+        this(store, Clock.systemUTC());
+    }
+
+    public LoginThrottle(CounterStore store, Clock clock) {
+        this.store = store;
         this.clock = clock;
     }
 
     public record Lock(String key, Instant until) {
     }
 
+    /**
+     * The sign-in was refused because a key is locked. {@link #window()} names the key and the moment its lock
+     * started, so the refused attempts of one lock can be recorded together.
+     */
+    public static class Locked extends TooManyAttemptsException {
+        private final String window;
+
+        Locked(String message, String window) {
+            super(message);
+            this.window = window;
+        }
+
+        public String window() {
+            return window;
+        }
+    }
+
     /** Throws when this email and client IP pair has failed too often recently. */
     public void check(String email, String ip) {
-        check(accountKey(email, ip), MAX_FAILURES);
+        String key = pairKey(email, ip);
+        CounterStore.Counter counter = store.get(key);
+        if (counter != null && counter.count() >= MAX_FAILURES) {
+            Instant now = clock.instant();
+            if (counter.windowStart().plus(LOCK).isAfter(now)) {
+                throw locked(key, counter, now);
+            }
+        }
     }
 
     /**
@@ -55,94 +91,69 @@ public class LoginThrottle {
      * all pass the check before any of them is counted. {@link #succeeded} gives the attempt back.
      */
     public void reserve(String email, String ip) {
-        Key pair = accountKey(email, ip);
-        reserve(pair, MAX_FAILURES);
-        try {
-            reserve(new Key(null, key(ip)), MAX_FAILURES_PER_IP);
-        } catch (TooManyAttemptsException locked) {
-            release(pair);
-            throw locked;
+        Instant now = clock.instant();
+        String pair = pairKey(email, ip);
+        CounterStore.Taken forPair = store.take(pair, MAX_FAILURES, LOCK, now);
+        if (!forPair.taken()) {
+            throw locked(pair, forPair.counter(), now);
+        }
+        String address = addressKey(ip);
+        CounterStore.Taken forAddress = store.take(address, MAX_FAILURES_PER_IP, LOCK, now);
+        if (!forAddress.taken()) {
+            store.giveBack(pair);
+            throw locked(address, forAddress.counter(), now);
         }
     }
 
     /** Addresses and emails that are locked right now, for the owner's security page. */
-    public java.util.List<Lock> locked() {
-        Instant now = clock.instant();
-        return failures.entrySet().stream()
-                .filter(e -> e.getValue().count() >= (e.getKey().email() == null ? MAX_FAILURES_PER_IP : MAX_FAILURES))
-                .map(e -> new Lock(e.getKey().display(), e.getValue().since().plus(LOCK)))
-                .filter(l -> l.until().isAfter(now))
+    public List<Lock> locked() {
+        Instant since = clock.instant().minus(LOCK);
+        return Stream.concat(
+                        store.findAtLeast(PAIR, MAX_FAILURES, since).stream(),
+                        store.findAtLeast(ADDRESS, MAX_FAILURES_PER_IP, since).stream())
+                .map(c -> new Lock(display(c.key()), c.windowStart().plus(LOCK)))
                 .toList();
     }
 
-    private void check(Key key, int max) {
-        Failures f = failures.get(key);
-        if (f == null || f.count() < max) {
-            return;
-        }
-        Duration left = Duration.between(clock.instant(), f.since().plus(LOCK));
-        if (left.isNegative() || left.isZero()) {
-            failures.remove(key);
-            return;
-        }
-        long minutes = Math.max(1, (left.toSeconds() + 59) / 60);
-        throw new TooManyAttemptsException("Too many failed sign-ins. Try again in %d minutes.".formatted(minutes));
-    }
-
     public void failed(String email, String ip) {
-        recordFailure(accountKey(email, ip));
-    }
-
-    private void recordFailure(Key key) {
-        Instant now = clock.instant();
-        pruneIfLarge(now);
-        failures.merge(key, new Failures(1, now), (old, one) ->
-                Duration.between(old.since(), now).compareTo(LOCK) > 0 ? one : new Failures(old.count() + 1, old.since()));
-    }
-
-    private void reserve(Key key, int max) {
-        Instant now = clock.instant();
-        pruneIfLarge(now);
-        Instant[] lockedSince = new Instant[1];
-        failures.compute(key, (k, old) -> {
-            if (old == null || !old.since().plus(LOCK).isAfter(now)) {
-                return new Failures(1, now);
-            }
-            if (old.count() >= max) {
-                lockedSince[0] = old.since();
-                return old;
-            }
-            return new Failures(old.count() + 1, old.since());
-        });
-        if (lockedSince[0] != null) {
-            long seconds = Duration.between(now, lockedSince[0].plus(LOCK)).toSeconds();
-            throw new TooManyAttemptsException("Too many failed sign-ins. Try again in %d minutes."
-                    .formatted(Math.max(1, (seconds + 59) / 60)));
-        }
-    }
-
-    private void release(Key key) {
-        failures.computeIfPresent(key, (k, old) -> old.count() <= 1 ? null : new Failures(old.count() - 1, old.since()));
-    }
-
-    // Someone trying thousands of made-up addresses must not be able to fill the memory
-    private void pruneIfLarge(Instant now) {
-        if (failures.size() > 10_000) {
-            failures.values().removeIf(f -> Duration.between(f.since(), now).compareTo(LOCK) > 0);
-        }
+        store.take(pairKey(email, ip), Integer.MAX_VALUE, LOCK, clock.instant());
     }
 
     /** A correct password: clears the pair's failures and gives back the attempt taken from the IP. */
     public void succeeded(String email, String ip) {
-        failures.remove(accountKey(email, ip));
-        release(new Key(null, key(ip)));
+        store.remove(pairKey(email, ip));
+        store.giveBack(addressKey(ip));
     }
 
-    private static Key accountKey(String email, String ip) {
-        return new Key(key(email), key(ip));
+    private static Locked locked(String key, CounterStore.Counter counter, Instant now) {
+        long seconds = Duration.between(now, counter.windowStart().plus(LOCK)).toSeconds();
+        return new Locked("Too many failed sign-ins. Try again in %d minutes.".formatted(Math.max(1, (seconds + 59) / 60)),
+                key + "@" + counter.windowStart().getEpochSecond());
     }
 
-    private static String key(String email) {
-        return email == null ? "" : email.trim().toLowerCase(java.util.Locale.ROOT);
+    private static String pairKey(String email, String ip) {
+        String normalized = normalize(email);
+        if (normalized.length() > MAX_EMAIL_IN_KEY) {
+            normalized = normalized.substring(0, MAX_EMAIL_IN_KEY);
+        }
+        return PAIR + normalized + "|" + normalize(ip);
+    }
+
+    private static String addressKey(String ip) {
+        return ADDRESS + normalize(ip);
+    }
+
+    // "ip:203.0.113.9" for an address, "ana@shop.local (203.0.113.9)" for an email and address pair
+    private static String display(String key) {
+        if (key.startsWith(ADDRESS)) {
+            return "ip:" + key.substring(ADDRESS.length());
+        }
+        String pair = key.substring(PAIR.length());
+        int split = pair.lastIndexOf('|');
+        return pair.substring(0, split) + " (" + pair.substring(split + 1) + ")";
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 }

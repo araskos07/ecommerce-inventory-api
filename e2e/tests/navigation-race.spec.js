@@ -37,6 +37,29 @@ test('a control of the page being left cannot cancel the navigation to the next 
   await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toHaveCount(0);
 });
 
+test('a control of the page being left draws nothing while the next page loads', async ({ page }) => {
+  await signIn(page, MANAGER);
+  const settled = trackRequests(page);
+  await go(page, '#/orders');
+  await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible();
+  await settled();
+
+  // Customers draws its page at once and waits for its rows; the stale orders filter is clicked meanwhile
+  const filter = await page.getByRole('button', { name: 'Pending', exact: true }).elementHandle();
+  const release = await holdResponses(page, /\/api\/customers/);
+  const loading = page.waitForRequest(/\/api\/customers/);
+  await page.getByRole('navigation').getByRole('link', { name: 'Customers', exact: true }).click();
+  await loading;
+  await filter.evaluate((button) => button.click());
+  release();
+  await settled();
+
+  await expect(page).toHaveURL(/#\/customers$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Customers' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Lifetime value' })).toBeVisible();
+});
+
 for (const [next, heading] of [['dashboard', 'Overview'], ['customers', 'Customers']]) {
   test(`leaving the orders page for ${next} before the order list arrives`, async ({ page }) => {
     await signIn(page, MANAGER);

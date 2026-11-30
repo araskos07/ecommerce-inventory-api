@@ -82,11 +82,29 @@ class PostgresIntegrationTests {
     @Autowired
     private SessionMaintenance sessionMaintenance;
 
+    @Autowired
+    private com.araskos.ecommerce.report.ReportService reportService;
+
+    @Autowired
+    private com.araskos.ecommerce.purchase.PurchaseService purchaseService;
+
+    @Autowired
+    private com.araskos.ecommerce.stock.StockService stockService;
+
+    @Autowired
+    private com.araskos.ecommerce.product.ProductService productService;
+
+    @Autowired
+    private com.araskos.ecommerce.dashboard.DashboardService dashboardService;
+
+    @Autowired
+    private com.araskos.ecommerce.user.CustomerController customerController;
+
     @Test
     void migrationsMatchTheEntitiesAndTheDemoShopLoads() {
         // Versioned migrations only; Flyway also lists the creation of the schema itself
         var migrations = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null).toList();
-        assertThat(migrations).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+        assertThat(migrations).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertThat(migrations).allMatch(m -> m.getState().isApplied() && !m.getState().isFailed());
 
         assertThat(jdbc.queryForObject("select count(*) from depotly.orders", Long.class)).isGreaterThan(300);
@@ -249,6 +267,86 @@ class PostgresIntegrationTests {
                             + " where ip_address = '192.0.2.1' and created_datetime > now() - interval '1 day'", String.class));
         });
         assertThat(plans).contains("ix_sign_in_attempts_email").contains("ix_sign_in_attempts_ip");
+    }
+
+    @Test
+    void listsReportsAndSearchesCanUseTheirIndexes() {
+        assertThat(jdbc.queryForObject("select count(*) from pg_extension where extname = 'pg_trgm'", Long.class)).isEqualTo(1);
+        String plans = new TransactionTemplate(transactionManager).execute(status -> {
+            jdbc.execute("set local enable_seqscan = off");
+            String lists = String.join(" | ", List.of(
+                    // The orders list filtered by status, newest first, and the cancelled count of the sales report
+                    explain("select id from depotly.orders where deleted_datetime is null and status = 'CANCELLED'"
+                            + " order by created_datetime desc limit 25"),
+                    explain("select * from depotly.buying where deleted_datetime is null order by purchase_date desc, id desc limit 25"),
+                    explain("select * from depotly.stock_movements order by created_datetime desc, id desc limit 50")));
+            // Searches for a word anywhere in a name are answered from the trigram indexes (bitmap scans)
+            jdbc.execute("set local enable_indexscan = off");
+            return lists + " | " + String.join(" | ", List.of(
+                    // (without the "not removed" condition, which the small partial SKU index would answer instead)
+                    explain("select * from depotly.products where name ilike '%cable%' or sku ilike '%cable%'"),
+                    explain("select * from depotly.buying where deleted_datetime is null"
+                            + " and (supplier_name ilike '%supply%' or invoice_number ilike '%supply%')")));
+        });
+        assertThat(plans).contains("ix_orders_status_created", "ix_buying_date", "ix_stock_movements_created",
+                "ix_products_name_trgm", "ix_products_sku_trgm", "ix_buying_supplier_trgm");
+    }
+
+    @Test
+    void databaseTotalsMatchTheRowsOnPostgres() {
+        java.time.LocalDate to = java.time.LocalDate.now();
+        java.time.LocalDate from = to.minusDays(89);
+        var report = reportService.sales(from, to);
+        java.math.BigDecimal revenue = jdbc.queryForObject("select sum(total_amount) from depotly.orders where deleted_datetime is null"
+                + " and status <> 'CANCELLED' and created_datetime >= ? and created_datetime < ?", java.math.BigDecimal.class,
+                from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+        Integer units = jdbc.queryForObject("select sum(d.quantity) from depotly.orders_detail d join depotly.orders o on o.id = d.order_id"
+                + " where o.deleted_datetime is null and o.status <> 'CANCELLED' and o.created_datetime >= ? and o.created_datetime < ?",
+                Integer.class, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+        assertThat(report.revenue()).isEqualTo(revenue);
+        assertThat(report.unitsSold()).isEqualTo(units);
+        assertThat(report.byMonth().stream().map(s -> s.revenue()).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add))
+                .isEqualByComparingTo(revenue);
+        assertThat(report.cancelledOrders()).isEqualTo(jdbc.queryForObject("select count(*) from depotly.orders where deleted_datetime is null"
+                + " and status = 'CANCELLED' and created_datetime >= ? and created_datetime < ?", Integer.class,
+                from.atStartOfDay(), to.plusDays(1).atStartOfDay()));
+
+        var page = org.springframework.data.domain.PageRequest.of(0, 5);
+        assertThat(purchaseService.search(null, null, "", page).totalElements())
+                .isEqualTo(jdbc.queryForObject("select count(*) from depotly.buying where deleted_datetime is null", Long.class));
+        assertThat(purchaseService.search(com.araskos.ecommerce.purchase.PurchaseStatus.RECEIVED, from, "", page).content()).isNotEmpty();
+        assertThat(stockService.search("", true, true, page).totalElements()).isEqualTo(stockService.summary().lowStock());
+        assertThat(stockService.getMovements(null, "", page).content()).hasSize(5);
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test").header("alg", "none").subject("1")
+                .claim("name", "Owner").build();
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt,
+                        Role.OWNER.permissions().stream().map(p -> new org.springframework.security.core.authority.SimpleGrantedAuthority(p.name())).toList()));
+        try {
+            var dashboard = dashboardService.getSummary();
+            assertThat(dashboard.recentOrders()).hasSize(6);
+            assertThat(dashboard.salesLast14Days()).hasSize(14);
+            assertThat(dashboard.revenueLast30Days()).isEqualByComparingTo(jdbc.queryForObject("select coalesce(sum(total_amount), 0)"
+                    + " from depotly.orders where deleted_datetime is null and status <> 'CANCELLED' and created_datetime >= ?",
+                    java.math.BigDecimal.class, to.minusDays(29).atStartOfDay()));
+            assertThat(customerController.top("recent", 5).top()).hasSize(5);
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        // Case-insensitive search is done by the database, so the server's own language does not matter
+        java.util.Locale original = java.util.Locale.getDefault();
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+        try {
+            String name = jdbc.queryForObject("select name from depotly.products where deleted_datetime is null order by id limit 1", String.class);
+            assertThat(productService.search(name.toUpperCase(java.util.Locale.ROOT), null, page).totalElements()).isPositive();
+            assertThat(productService.search(name.toLowerCase(java.util.Locale.ROOT), null, page).totalElements()).isPositive();
+        } finally {
+            java.util.Locale.setDefault(original);
+        }
+    }
+
+    private String explain(String sql) {
+        return String.join(" ", jdbc.queryForList("explain (costs off) " + sql, String.class));
     }
 
     private static String unique() {

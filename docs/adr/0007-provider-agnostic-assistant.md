@@ -78,6 +78,13 @@ for data the person may not see; keys could leak into logs or the browser; cost 
   - Every model call, the checks included, first reserves its worst case (output limit plus prompt size) in
     a shared budget table under row locks and settles it afterwards, so parallel questions on any instance
     cannot overspend; a crashed call leaves its reservation until the day ends.
+- **Outages are not refusals.** A failing provider (network error, time-out, error status, unreadable
+  answer) during the question check, the answer or the answer check ends the question with a neutral
+  "temporarily unavailable" message in the person's language: nothing unchecked is shown, no provider detail
+  reaches the browser and no strike is counted. A check that answers but not in the exact JSON is still a
+  content refusal and a strike. After three failed calls in a row a provider counts as unavailable for a
+  minute (a circuit breaker kept by each instance, logged and audited as `assistant.unavailable`), and
+  questions are turned away at once without calling it.
 - **No conversation storage.** The browser keeps the thread and sends the person's last few questions with each new one.
   The server keeps only `assistant_usage` (tokens per person, model and UTC day) for the budgets and one
   `assistant.ask` audit entry per question with the model, tools used and outcome, never the text.

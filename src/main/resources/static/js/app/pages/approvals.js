@@ -20,6 +20,8 @@ export const APPROVAL_TYPES = { PURCHASE: ['Purchase', I.purchases], STOCK_ADJUS
 export const approvalState = { tab: 'PENDING', grid: {} };
 
 export async function renderApprovals(live = claimView('approvals')) {
+  // A control of a page that is no longer shown draws nothing
+  if (!live()) return;
   const decider = can('APPROVALS_DECIDE');
   const r = await rules();
   if (!live()) return;

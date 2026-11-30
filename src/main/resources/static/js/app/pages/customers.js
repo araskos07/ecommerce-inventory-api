@@ -14,6 +14,8 @@ import { avatar, grid, loading, pageHead, statusPill } from '../widgets.js';
 export const customerState = { search: '', grid: { sort: 'name', dir: 'asc' } };
 
 export async function renderCustomers(live = claimView('customers')) {
+  // A control of a page that is no longer shown draws nothing
+  if (!live()) return;
   view.innerHTML = pageHead('Customers', '', [`<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
     can('CUSTOMERS_MANAGE') && `<button class="btn btn-primary" data-new>${I.plus}${t('New customer')}</button>`].filter(Boolean).join(''), 'Sales') + `
     <div class="toolbar"><label class="search">${I.search}<input type="search" placeholder="${t('Name, email or phone')}" aria-label="${t('Search customers')}" value="${esc(customerState.search)}" data-search></label></div>

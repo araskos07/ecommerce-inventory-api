@@ -13,6 +13,8 @@ import { newPurchase } from './purchases.js';
 import { adjustStock } from './stock.js';
 
 export async function renderDashboard(live = claimView('dashboard')) {
+  // A control of a page that is no longer shown draws nothing
+  if (!live()) return;
   view.innerHTML = pageHead('Overview', '') + loading();
   const [d, pending] = await Promise.all([get('/api/dashboard'), get('/api/approvals?status=PENDING')]);
   if (!live()) return;

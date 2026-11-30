@@ -13,6 +13,8 @@ import { cell, grid, loading, meter, movePill, pageHead, productImage, thumb } f
 export const productQuery = { search: '', categoryId: '', sort: 'name_asc', page: 0 };
 
 export async function renderProducts(live = claimView('products')) {
+  // A control of a page that is no longer shown draws nothing
+  if (!live()) return;
   const categories = await lookups.categories();
   if (!live()) return;
   view.innerHTML = pageHead('Products', '', [can('PRODUCTS_MANAGE') && `<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,

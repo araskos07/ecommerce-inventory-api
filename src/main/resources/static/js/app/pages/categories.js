@@ -11,6 +11,8 @@ import { confirmInline, drawer } from '../ui.js';
 import { empty, loading, pageHead } from '../widgets.js';
 
 export async function renderCategories(live = claimView('categories')) {
+  // A control of a page that is no longer shown draws nothing
+  if (!live()) return;
   const edit = can('CATEGORIES_MANAGE');
   view.innerHTML = pageHead('Categories', '', edit ? `<button class="btn btn-primary" data-new>${I.plus}${t('New category')}</button>` : '', 'Inventory') + `<div id="list">${loading()}</div>`;
   const cats = await lookups.categories();

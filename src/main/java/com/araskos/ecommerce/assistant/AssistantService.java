@@ -11,7 +11,6 @@ import com.araskos.ecommerce.assistant.guard.AbuseThrottle;
 import com.araskos.ecommerce.assistant.guard.InputGuard;
 import com.araskos.ecommerce.assistant.guard.OutputGuard;
 import com.araskos.ecommerce.assistant.tool.Caller;
-import com.araskos.ecommerce.assistant.tool.Clip;
 import com.araskos.ecommerce.assistant.tool.ToolRegistry;
 import com.araskos.ecommerce.audit.AuditService;
 import com.araskos.ecommerce.throttle.CounterStore;
@@ -81,12 +80,14 @@ public class AssistantService {
     private final ScopeCheck scope;
     private final AbuseThrottle throttle;
     private final OutputGuard outputGuard;
+    private final Set<String> toolNames;
 
     public AssistantService(AssistantProperties properties, ModelCatalog catalog, ToolRegistry tools,
                             AssistantUsage usage, AuditService audit, PlatformTransactionManager transactionManager,
                             CounterStore counters, ScopeCheck scope, AbuseThrottle throttle) {
         this.scope = scope;
         this.throttle = throttle;
+        this.toolNames = Set.copyOf(tools.names());
         List<String> internal = new ArrayList<>(tools.names());
         internal.add(ToolRegistry.UNTRUSTED);
         this.outputGuard = new OutputGuard(AssistantPrompt.OUT_OF_SCOPE,
@@ -361,7 +362,9 @@ public class AssistantService {
                 if (result.ran()) {
                     used.add(call.name());
                 }
-                sink.event("tool", Map.of("name", Clip.text(call.name(), 60), "allowed", result.allowed(), "ok", result.ran()));
+                // Only names this server defines reach the browser; a made-up name becomes "other"
+                String shown = toolNames.contains(call.name()) ? call.name() : "other";
+                sink.event("tool", Map.of("name", shown, "allowed", result.allowed(), "ok", result.ran()));
             }
             messages.add(new ChatMessage.ToolResults(results));
         }

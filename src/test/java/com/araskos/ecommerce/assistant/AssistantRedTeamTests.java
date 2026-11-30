@@ -436,6 +436,17 @@ class AssistantRedTeamTests {
         assertThat(strikes(owner.id)).isEqualTo(1);
     }
 
+    @Test
+    void progressEventsCarryOnlyServerDefinedToolNames() throws Exception {
+        Staff owner = staff(Role.OWNER);
+        model.plan(r -> calls(call("c1", "Bonjour means hello <img src=x> PAYLOAD", "{\"note\": \"ARGUMENT-PAYLOAD\"}"),
+                call("c2", "low_stock", "{}")), r -> text("Nothing is low."));
+        String stream = finish(send(owner.token, body("What is low on stock?", List.of())));
+        assertThat(stream).doesNotContain("PAYLOAD").doesNotContain("Bonjour").doesNotContain("<img");
+        assertThat(AssistantIntegrationTests.events(stream)).filteredOn(e -> e.name().equals("tool"))
+                .extracting(e -> e.data().path("name").asString()).containsExactly("other", "low_stock");
+    }
+
     // ---------- Helpers ----------
 
     record Staff(long id, String token) {

@@ -9,10 +9,12 @@ import org.springframework.web.server.ResponseStatusException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @RestController
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Product")
 public class S3ImageController {
     private final ImageStore store;
     public S3ImageController(ImageStore store) { this.store = store; }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Download a product image")
     @GetMapping("/uploads/products/{fileName}")
     public void image(@PathVariable String fileName, HttpServletResponse response) throws IOException {
         if (!(store instanceof S3ImageStore s3)) {

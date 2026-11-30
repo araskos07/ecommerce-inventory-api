@@ -25,10 +25,13 @@ public class SessionService {
     private final com.araskos.ecommerce.audit.AuditService auditService;
     private final JdbcTemplate jdbc;
     private final String attemptsTable;
+    private final com.araskos.ecommerce.user.UserRepository users;
 
     public SessionService(UserSessionRepository sessions, SignInAttemptRepository attempts,
                           com.araskos.ecommerce.audit.AuditService auditService, JdbcTemplate jdbc,
-                          @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema) {
+                          @Value("${spring.jpa.properties.hibernate.default_schema:}") String schema,
+                          com.araskos.ecommerce.user.UserRepository users) {
+        this.users = users;
         this.sessions = sessions;
         this.attempts = attempts;
         this.auditService = auditService;
@@ -78,6 +81,17 @@ public class SessionService {
                 auditService.record("auth.logout", "User", session.getUserId(), "Signed out");
             }
         }
+    }
+
+    /** Signing out without an access token (with the refresh cookie): ends the session in the person's name. */
+    @Transactional
+    public void signOut(String sessionId) {
+        sessions.findById(sessionId).filter(s -> s.getRevokedAt() == null).ifPresent(session -> {
+            session.setRevokedAt(LocalDateTime.now());
+            session.setRevokedReason("SIGNED_OUT");
+            users.findById(session.getUserId()).ifPresent(user ->
+                    auditService.recordAs(user, "auth.logout", "User", user.getId(), "Signed out"));
+        });
     }
 
     @Transactional(readOnly = true)

@@ -1602,7 +1602,7 @@
     drawer.open(p.name, '', null, { tabs: [
       { id: 'details', label: 'Details', render: () => `<div class="kv-strip"><div><span>${t('Price')}</span><strong>${money(p.price)}</strong></div><div><span>${t('On hand')}</span><strong>${p.stockQuantity}</strong></div><div><span>${t('Reorder at')}</span><strong>${p.lowStockThreshold}</strong></div><div><span>${t('Stock value')}</span><strong>${money(p.price * p.stockQuantity)}</strong></div></div>${productForm(p, categories, edit)}${edit ? photoHtml(p) : ''}`, mount: (body) => mountProductForm(body, p, categories) },
       ...(can('STOCK_VIEW') ? [{ id: 'moves', label: 'Stock history', render: async () => {
-        const moves = await get(`/api/stock/movements?productId=${id}`);
+        const moves = (await get(`/api/stock/movements?productId=${id}&size=100`)).content;
         return `<div class="grid-wrap"><table><thead><tr><th>${t('When')}</th><th>${t('Type')}</th><th class="num">${t('Quantity change')}</th><th class="num">${t('After')}</th><th>${t('Reference')}</th></tr></thead><tbody>
           ${moves.map((m) => `<tr><td class="muted nowrap">${dateTime(m.createdAt)}</td><td>${movePill(m.type)}</td><td class="num strong ${m.quantityChange > 0 ? 'ok-text' : ''}">${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}</td><td class="num">${m.quantityAfter}</td><td class="small muted">${esc(m.reference || '')}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${t('No movements yet')}</td></tr>`}
           </tbody></table></div>`;
@@ -1658,8 +1658,11 @@
 
   // ---------- Stock ----------
 
-  const stockState = { tab: 'levels', search: '', onlyLow: false, grid: { sort: 'level', dir: 'asc' } };
+  const stockState = { tab: 'levels', search: '', onlyLow: false, sort: 'quantity_asc', page: 0, movesPage: 0 };
   const stockSelection = new Set();
+  // Rows seen on any page, so a purchase can be made for products selected on several pages
+  const stockSeen = new Map();
+  const SHELF_MAP_LIMIT = 500;
 
   // Groups stock rows into aisles, one per category, sorted by name. A Map, so any category name works,
   // including names like "constructor" or "__proto__" that a plain object already has
@@ -1687,44 +1690,52 @@
     view.querySelector('[data-adjust]')?.addEventListener('click', () => adjustStock());
     view.querySelector('[data-receive]')?.addEventListener('click', () => newPurchase());
     const list = $('#list', view);
-    const stock = await get('/api/stock');
-    const low = stock.filter((s) => s.lowStock);
+    // Figures over every product are summed by the server; the lists below load one page at a time
+    const figures = await get('/api/stock/summary');
     $('#stock-figs', view).innerHTML = `<section class="figures">
-      <div class="figure"><div class="label">${t('Products tracked')}</div><div class="value">${stock.length}</div></div>
-      <div class="figure"><div class="label">${t('Units on hand')}</div><div class="value">${stock.reduce((s, x) => s + x.quantity, 0)}</div></div>
-      <div class="figure ${low.length ? 'alert' : ''}"><div class="label">${t('At or below reorder level')}</div><div class="value">${low.length}</div><div class="foot">${t('{n} out of stock', { n: stock.filter((s) => s.quantity === 0).length })}</div></div>
-      <div class="figure"><div class="label">${t('Value at selling price')}</div><div class="value">${moneyShort(stock.reduce((s, x) => s + Number(x.stockValue), 0))}</div></div></section>`;
-    const filtered = () => {
-      const q = stockState.search.toLowerCase();
-      return stock.filter((s) => (!q || `${s.productName} ${s.sku}`.toLowerCase().includes(q)) && (!stockState.onlyLow || s.lowStock));
+      <div class="figure"><div class="label">${t('Products tracked')}</div><div class="value">${figures.products}</div></div>
+      <div class="figure"><div class="label">${t('Units on hand')}</div><div class="value">${figures.units}</div></div>
+      <div class="figure ${figures.lowStock ? 'alert' : ''}"><div class="label">${t('At or below reorder level')}</div><div class="value">${figures.lowStock}</div><div class="foot">${t('{n} out of stock', { n: figures.outOfStock })}</div></div>
+      <div class="figure"><div class="label">${t('Value at selling price')}</div><div class="value">${moneyShort(Number(figures.value))}</div></div></section>`;
+    const query = (params, withLow = true) => {
+      const qs = new URLSearchParams(params);
+      if (stockState.search) qs.set('search', stockState.search);
+      if (withLow && stockState.onlyLow) qs.set('lowOnly', 'true');
+      return qs;
     };
     let paint;
     if (stockState.tab === 'levels') {
-      paint = () => grid(list, {
-        rows: filtered(), key: (s) => s.productId, state: stockState.grid, onRow: (s) => editProduct(s.productId),
-        selected: can('PURCHASES_CREATE') ? stockSelection : null, canSelect: () => true,
-        selectionBar: (sel) => `<span class="grow">${t('{n} selected', { n: plural(sel.size, 'product') })}</span><button class="btn btn-sm btn-primary" data-po>${I.truck}${t('Create purchase for selected')}</button><button class="btn btn-sm btn-ghost" data-clear>${t('Clear')}</button>`,
-        afterSelectionDraw: (c) => {
-          c.querySelector('[data-clear]')?.addEventListener('click', () => { stockSelection.clear(); paint(); });
-          c.querySelector('[data-po]')?.addEventListener('click', () => newPurchase(reorderLines(stock.filter((s) => stockSelection.has(s.productId)))));
-        },
-        footer: (rows) => `<td colspan="4">${plural(rows.length, 'product')}</td><td class="num">${money(rows.reduce((s, x) => s + Number(x.stockValue), 0))}</td><td></td>`,
-        columns: [
-          { key: 'name', label: 'Product', value: (s) => s.productName, render: (s) => cell(esc(s.productName), `${esc(s.sku)}, ${esc(s.categoryName || 'Uncategorised')}`) },
-          { key: 'level', label: 'On hand', value: (s) => s.quantity / Math.max(s.lowStockThreshold, 1), render: (s) => meter(s.quantity, s.lowStockThreshold) },
-          { key: 'threshold', label: 'Reorder at', cls: 'num', value: (s) => s.lowStockThreshold, render: (s) => s.lowStockThreshold },
-          { key: 'price', label: 'Unit price', cls: 'num', value: (s) => Number(s.unitPrice), render: (s) => money(s.unitPrice) },
-          { key: 'value', label: 'Value', cls: 'num', value: (s) => Number(s.stockValue), render: (s) => `<span class="strong">${money(s.stockValue)}</span>` },
-          { key: 'act', label: '', cls: 'actions-cell', render: (s) => can('STOCK_ADJUST') ? `<button class="btn btn-sm btn-ghost" data-adjust-id="${s.productId}">${t('Adjust')}</button>` : '' },
-        ],
-        afterDraw: (c) => $$('[data-adjust-id]', c).forEach((b) => b.onclick = () => adjustStock(b.dataset.adjustId)),
-      });
+      paint = async () => {
+        const page = await get('/api/stock?' + query({ page: stockState.page, size: 25, sort: stockState.sort }));
+        page.content.forEach((s) => stockSeen.set(s.productId, s));
+        grid(list, {
+          rows: page.content, key: (s) => s.productId, onRow: (s) => editProduct(s.productId), pageSize: 25, emptyTitle: 'No products match',
+          selected: can('PURCHASES_CREATE') ? stockSelection : null, canSelect: () => true,
+          selectionBar: (sel) => `<span class="grow">${t('{n} selected', { n: plural(sel.size, 'product') })}</span><button class="btn btn-sm btn-primary" data-po>${I.truck}${t('Create purchase for selected')}</button><button class="btn btn-sm btn-ghost" data-clear>${t('Clear')}</button>`,
+          afterSelectionDraw: (c) => {
+            c.querySelector('[data-clear]')?.addEventListener('click', () => { stockSelection.clear(); paint(); });
+            c.querySelector('[data-po]')?.addEventListener('click', () => newPurchase(reorderLines([...stockSelection].map((id) => stockSeen.get(id)).filter(Boolean))));
+          },
+          server: { ...page, sortKey: stockState.sort, onSort: (s) => { stockState.sort = s; stockState.page = 0; paint(); }, onPage: (n) => { stockState.page = n; paint(); } },
+          footer: (rows) => `<td colspan="4">${plural(rows.length, 'product')}</td><td class="num">${money(rows.reduce((s, x) => s + Number(x.stockValue), 0))}</td><td></td>`,
+          columns: [
+            { key: 'name', label: 'Product', sort: 'name', render: (s) => cell(esc(s.productName), `${esc(s.sku)}, ${esc(s.categoryName || 'Uncategorised')}`) },
+            { key: 'level', label: 'On hand', sort: 'quantity', render: (s) => meter(s.quantity, s.lowStockThreshold) },
+            { key: 'threshold', label: 'Reorder at', cls: 'num', sort: 'threshold', render: (s) => s.lowStockThreshold },
+            { key: 'price', label: 'Unit price', cls: 'num', sort: 'price', render: (s) => money(s.unitPrice) },
+            { key: 'value', label: 'Value', cls: 'num', render: (s) => `<span class="strong">${money(s.stockValue)}</span>` },
+            { key: 'act', label: '', cls: 'actions-cell', render: (s) => can('STOCK_ADJUST') ? `<button class="btn btn-sm btn-ghost" data-adjust-id="${s.productId}">${t('Adjust')}</button>` : '' },
+          ],
+          afterDraw: (c) => $$('[data-adjust-id]', c).forEach((b) => b.onclick = () => adjustStock(b.dataset.adjustId)),
+        });
+      };
     } else if (stockState.tab === 'map') {
       // A top-down view of the shelves: one aisle per category, one bin per product, filled to its level
-      paint = () => {
-        const rows = filtered();
+      paint = async () => {
+        const page = await get('/api/stock?' + query({ size: SHELF_MAP_LIMIT, sort: 'name_asc' }));
+        const rows = page.content;
         const aisles = shelfAisles(rows);
-        list.innerHTML = rows.length ? `<div class="legend" style="margin:8px 2px 10px"><span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>${t('Healthy')}</span><span><i style="background:color-mix(in srgb,var(--warn) 40%,transparent)"></i>${t('At or below reorder level')}</span><span><i style="border:1.5px solid var(--danger)"></i>${t('Empty')}</span><span class="faint">${t('Fill height shows stock against three times the reorder level. Click a bin to open the product.')}</span></div>
+        list.innerHTML = rows.length ? `<div class="legend" style="margin:8px 2px 10px"><span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>${t('Healthy')}</span><span><i style="background:color-mix(in srgb,var(--warn) 40%,transparent)"></i>${t('At or below reorder level')}</span><span><i style="border:1.5px solid var(--danger)"></i>${t('Empty')}</span><span class="faint">${t('Fill height shows stock against three times the reorder level. Click a bin to open the product.')}</span>${page.totalElements > rows.length ? `<span class="faint">${t('{a}–{b} of {n}', { a: 1, b: rows.length, n: page.totalElements })}</span>` : ''}</div>
           <div class="map">${aisles.map(([name, items], i) => `<section class="aisle"><div class="aisle-head">${t('Aisle {a}: {name}', { a: String.fromCharCode(65 + i), name: esc(name) })}<small>${plural(items.length, 'bin')}</small></div>
             <div class="bins">${items.map((s) => { const pct = Math.min(100, (s.quantity / Math.max(s.lowStockThreshold * 3, 1)) * 100);
               return `<button class="bin ${s.quantity === 0 ? 'out' : s.lowStock ? 'low' : ''}" data-bin="${s.productId}" title="${esc(s.productName)}: ${esc(t('{q} on hand, reorder at {r}', { q: s.quantity, r: s.lowStockThreshold }))}"><i class="fill" style="height:${pct}%"></i><span>${esc(s.productName)}</span><b>${s.quantity}</b></button>`; }).join('')}</div></section>`).join('')}</div>`
@@ -1732,26 +1743,25 @@
         $$('[data-bin]', list).forEach((b) => b.onclick = () => editProduct(b.dataset.bin));
       };
     } else {
-      const moves = await get('/api/stock/movements');
-      const state = stockState.moves || (stockState.moves = { sort: 'when', dir: 'desc' });
-      paint = () => {
-        const q = stockState.search.toLowerCase();
+      paint = async () => {
+        const page = await get('/api/stock/movements?' + query({ page: stockState.movesPage, size: 50 }, false));
         grid(list, {
-          rows: moves.filter((m) => !q || m.productName.toLowerCase().includes(q)), key: (m) => m.id, state, pageSize: 50, emptyTitle: 'No stock changes yet',
+          rows: page.content, key: (m) => m.id, pageSize: 50, emptyTitle: 'No stock changes yet',
+          server: { ...page, onPage: (n) => { stockState.movesPage = n; paint(); }, onSort: () => {} },
           columns: [
-            { key: 'when', label: 'When', value: (m) => m.createdAt, render: (m) => `<span class="muted nowrap">${dateTime(m.createdAt)}</span>` },
-            { key: 'product', label: 'Product', value: (m) => m.productName, render: (m) => `<span class="cell-title">${esc(m.productName)}</span>` },
-            { key: 'type', label: 'Type', value: (m) => m.type, render: (m) => movePill(m.type) },
-            { key: 'change', label: 'Quantity change', cls: 'num', value: (m) => m.quantityChange, render: (m) => `<span class="strong ${m.quantityChange > 0 ? 'ok-text' : ''}">${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}</span>` },
-            { key: 'after', label: 'After', cls: 'num', value: (m) => m.quantityAfter, render: (m) => m.quantityAfter },
-            { key: 'ref', label: 'Reference', value: (m) => m.reference || '', render: (m) => `<span class="small muted">${esc(m.reference || '')}</span>` },
+            { key: 'when', label: 'When', render: (m) => `<span class="muted nowrap">${dateTime(m.createdAt)}</span>` },
+            { key: 'product', label: 'Product', render: (m) => `<span class="cell-title">${esc(m.productName)}</span>` },
+            { key: 'type', label: 'Type', render: (m) => movePill(m.type) },
+            { key: 'change', label: 'Quantity change', cls: 'num', render: (m) => `<span class="strong ${m.quantityChange > 0 ? 'ok-text' : ''}">${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}</span>` },
+            { key: 'after', label: 'After', cls: 'num', render: (m) => m.quantityAfter },
+            { key: 'ref', label: 'Reference', render: (m) => `<span class="small muted">${esc(m.reference || '')}</span>` },
           ],
         });
       };
     }
-    view.querySelector('[data-search]').addEventListener('input', debounce((e) => { stockState.search = e.target.value.trim(); stockState.grid.page = 0; paint(); }, 120));
-    view.querySelector('[data-low]')?.addEventListener('change', (e) => { stockState.onlyLow = e.target.checked; stockState.grid.page = 0; paint(); });
-    paint();
+    view.querySelector('[data-search]').addEventListener('input', debounce((e) => { stockState.search = e.target.value.trim(); stockState.page = 0; stockState.movesPage = 0; paint(); }));
+    view.querySelector('[data-low]')?.addEventListener('change', (e) => { stockState.onlyLow = e.target.checked; stockState.page = 0; paint(); });
+    await paint();
   }
 
   async function adjustStock(productId) {
@@ -1794,7 +1804,7 @@
 
   // ---------- Purchases ----------
 
-  const purchaseState = { status: '', search: '', grid: { sort: 'date', dir: 'desc' } };
+  const purchaseState = { status: '', search: '', sort: 'date_desc', page: 0 };
 
   async function renderPurchases() {
     view.innerHTML = pageHead('Purchases', '', [`<button class="btn" data-export>${I.download}${t('Export CSV')}</button>`,
@@ -1804,31 +1814,33 @@
         <div class="seg" role="group" aria-label="${t('Status')}">${[['', 'All'], ['RECEIVED', 'Received'], ['PENDING_APPROVAL', 'Awaiting approval'], ['REJECTED', 'Rejected']].map(([v, l]) => `<button data-status="${v}" class="${v === purchaseState.status ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
       </div><div id="list">${loading()}</div>`;
     view.querySelector('[data-new]')?.addEventListener('click', () => newPurchase());
-    $$('[data-status]', view).forEach((b) => b.onclick = () => { purchaseState.status = b.dataset.status; purchaseState.grid.page = 0; renderPurchases(); });
-    const purchases = await get('/api/purchases');
-    let shown = purchases;
-    view.querySelector('[data-export]').onclick = () => saveCsv('purchases.csv',
-      [t('Date'), t('Supplier'), t('Invoice'), t('Status'), t('Units'), t('Total cost')],
-      shown.map((p) => [p.purchaseDate, p.supplierName, p.invoiceNumber || '', t((STATUS[p.status] || [p.status])[0]), p.itemCount, Number(p.totalAmount).toFixed(2)]));
-    const paint = () => {
-      const q = purchaseState.search.toLowerCase();
-      shown = purchases.filter((p) => (!purchaseState.status || p.status === purchaseState.status) && (!q || `${p.supplierName} ${p.invoiceNumber || ''}`.toLowerCase().includes(q)));
+    $$('[data-status]', view).forEach((b) => b.onclick = () => { purchaseState.status = b.dataset.status; purchaseState.page = 0; renderPurchases(); });
+    const query = (params) => {
+      const qs = new URLSearchParams(params);
+      if (purchaseState.status) qs.set('status', purchaseState.status);
+      if (purchaseState.search) qs.set('search', purchaseState.search);
+      return qs;
+    };
+    // The server writes every purchase matching the current filter, not only the page on screen
+    view.querySelector('[data-export]').onclick = () => download('/api/purchases/export.csv?' + query({}), 'purchases.csv');
+    const load = async () => {
+      const page = await get('/api/purchases?' + query({ page: purchaseState.page, size: 25, sort: purchaseState.sort }));
       grid($('#list', view), {
-        rows: shown,
-        key: (p) => p.id, state: purchaseState.grid, onRow: (p) => openPurchase(p.id), emptyTitle: 'No purchases match',
+        rows: page.content, key: (p) => p.id, onRow: (p) => openPurchase(p.id), emptyTitle: 'No purchases match', pageSize: 25,
+        server: { ...page, sortKey: purchaseState.sort, onSort: (s) => { purchaseState.sort = s; purchaseState.page = 0; load(); }, onPage: (n) => { purchaseState.page = n; load(); } },
         footer: (rows) => `<td colspan="4">${plural(rows.length, 'purchase')}</td><td class="num">${rows.reduce((s, x) => s + x.itemCount, 0)}</td><td class="num">${money(rows.reduce((s, x) => s + Number(x.totalAmount), 0))}</td>`,
         columns: [
-          { key: 'date', label: 'Date', value: (p) => p.purchaseDate + p.id, render: (p) => `<span class="muted">${date(p.purchaseDate)}</span>` },
-          { key: 'supplier', label: 'Supplier', value: (p) => p.supplierName, render: (p) => `<span class="cell-title">${esc(p.supplierName)}</span>` },
-          { key: 'invoice', label: 'Invoice', value: (p) => p.invoiceNumber || '', render: (p) => `<span class="muted">${esc(p.invoiceNumber || '—')}</span>` },
-          { key: 'status', label: 'Status', value: (p) => p.status, render: (p) => statusPill(p.status) },
-          { key: 'units', label: 'Units', cls: 'num', value: (p) => p.itemCount, render: (p) => p.itemCount },
-          { key: 'total', label: 'Total cost', cls: 'num', value: (p) => Number(p.totalAmount), render: (p) => `<span class="strong">${money(p.totalAmount)}</span>` },
+          { key: 'date', label: 'Date', sort: 'date', render: (p) => `<span class="muted">${date(p.purchaseDate)}</span>` },
+          { key: 'supplier', label: 'Supplier', sort: 'supplier', render: (p) => `<span class="cell-title">${esc(p.supplierName)}</span>` },
+          { key: 'invoice', label: 'Invoice', render: (p) => `<span class="muted">${esc(p.invoiceNumber || '—')}</span>` },
+          { key: 'status', label: 'Status', sort: 'status', render: (p) => statusPill(p.status) },
+          { key: 'units', label: 'Units', cls: 'num', render: (p) => p.itemCount },
+          { key: 'total', label: 'Total cost', cls: 'num', sort: 'total', render: (p) => `<span class="strong">${money(p.totalAmount)}</span>` },
         ],
       });
     };
-    view.querySelector('[data-search]').addEventListener('input', debounce((e) => { purchaseState.search = e.target.value.trim(); purchaseState.grid.page = 0; paint(); }, 120));
-    paint();
+    view.querySelector('[data-search]').addEventListener('input', debounce((e) => { purchaseState.search = e.target.value.trim(); purchaseState.page = 0; load(); }));
+    await load();
   }
 
   async function openPurchase(id) {
@@ -1859,7 +1871,7 @@
         <div class="drawer-foot"><span class="small warn-text" data-hint></span><span class="spacer"></span><button type="submit" class="btn btn-primary">${t('Save purchase')}</button></div>
       </form>`, (body) => {
       const form = body.querySelector('form');
-      get('/api/purchases').then((ps) => { body.querySelector('#suppliers').innerHTML = [...new Set(ps.map((x) => x.supplierName))].map((s) => `<option value="${esc(s)}">`).join(''); }).catch(() => {});
+      get('/api/purchases/suppliers').then((names) => { body.querySelector('#suppliers').innerHTML = names.map((s) => `<option value="${esc(s)}">`).join(''); }).catch(() => {});
       const hint = body.querySelector('[data-hint]');
       const btn = form.querySelector('[type=submit]');
       form.addEventListener('lines', (e) => {

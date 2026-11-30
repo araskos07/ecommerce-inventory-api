@@ -6,9 +6,7 @@ import com.araskos.ecommerce.user.Permission;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 
 /** Current stock of the products whose name or SKU matches a search word. */
 @Component
@@ -48,17 +46,11 @@ public class StockLookupTool implements AssistantTool {
 
     @Override
     public Object run(ToolArgs args, Caller caller) {
-        String query = args.only("query").requiredString("query", 100).toLowerCase(Locale.ROOT);
-        List<StockResponse> matches = stock.getAll().stream()
-                .filter(s -> contains(s.productName(), query) || contains(s.sku(), query))
-                .sorted(Comparator.comparing(StockResponse::productName, String.CASE_INSENSITIVE_ORDER))
-                .toList();
-        List<Row> rows = matches.stream().limit(MAX_ROWS).map(Row::from).toList();
-        return new Result(matches.size(), rows.size(), rows);
-    }
-
-    static boolean contains(String value, String query) {
-        return value != null && value.toLowerCase(Locale.ROOT).contains(query);
+        String query = args.only("query").requiredString("query", 100);
+        // Only the rows that are shown are loaded; the database counts the rest
+        var page = stock.search(query, false, "name_asc", 0, MAX_ROWS);
+        List<Row> rows = page.content().stream().map(Row::from).toList();
+        return new Result(Math.toIntExact(page.totalElements()), rows.size(), rows);
     }
 
     record Row(Long productId, String product, String sku, String category, int quantity, int reorderLevel,

@@ -1,20 +1,24 @@
 package com.araskos.ecommerce.settings;
 
 import com.araskos.ecommerce.audit.AuditService;
+import com.araskos.ecommerce.common.LogSanitizer;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.function.Function;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class SettingsService {
 
@@ -29,9 +33,25 @@ public class SettingsService {
     public ApprovalRules approvalRules() {
         ApprovalRules d = ApprovalRules.DEFAULTS;
         return new ApprovalRules(
-                repository.findById(PURCHASE).map(s -> new BigDecimal(s.getValue())).orElse(d.purchaseThreshold()),
-                repository.findById(ADJUSTMENT).map(s -> Integer.parseInt(s.getValue())).orElse(d.stockAdjustmentThreshold()),
-                repository.findById(CANCEL).map(s -> Boolean.parseBoolean(s.getValue())).orElse(d.orderCancelNeedsApproval()));
+                read(PURCHASE, BigDecimal::new, d.purchaseThreshold()),
+                read(ADJUSTMENT, Integer::parseInt, d.stockAdjustmentThreshold()),
+                read(CANCEL, value -> {
+                    if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+                        throw new IllegalArgumentException("Invalid boolean setting");
+                    }
+                    return Boolean.parseBoolean(value);
+                }, d.orderCancelNeedsApproval()));
+    }
+
+    private <T> T read(String key, Function<String, T> parser, T fallback) {
+        return repository.findById(key).map(setting -> {
+            try {
+                return parser.apply(setting.getValue());
+            } catch (IllegalArgumentException ex) {
+                log.warn("Invalid stored setting {}={}, using default", key, LogSanitizer.sanitize(setting.getValue()));
+                return fallback;
+            }
+        }).orElse(fallback);
     }
 
     @Transactional

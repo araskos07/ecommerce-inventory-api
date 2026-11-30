@@ -1,5 +1,6 @@
 package com.araskos.ecommerce.order;
 
+import com.araskos.ecommerce.common.ConflictRetry;
 import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.Paging;
 import com.araskos.ecommerce.order.dto.OrderRequest;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 public class OrderController {
 
     private final OrderService orderService;
+    private final ConflictRetry conflictRetry;
 
     /** Paged list, e.g. /api/orders?status=PENDING&search=anna&sort=total_desc&page=0&size=20 */
     @GetMapping
@@ -40,7 +42,7 @@ public class OrderController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public OrderResponse create(@Valid @RequestBody OrderRequest request) {
-        return orderService.create(request);
+        return conflictRetry.run("Order", () -> orderService.create(request));
     }
 
     @PreAuthorize("hasAuthority('ORDERS_FULFIL')")

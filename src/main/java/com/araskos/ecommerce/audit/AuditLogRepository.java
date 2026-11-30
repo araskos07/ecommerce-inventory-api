@@ -13,14 +13,14 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     @Query(value = """
             select a from AuditLog a
             where (:action = '' or a.action like concat(:action, '%'))
-              and (:search = '' or lower(a.actorName) like concat('%', :search, '%')
-                               or lower(a.details) like concat('%', :search, '%'))
+              and (:search = '' or a.actorName ilike concat('%', :search, '%') escape '\\'
+                               or a.details ilike concat('%', :search, '%') escape '\\')
             """,
             countQuery = """
             select count(a) from AuditLog a
             where (:action = '' or a.action like concat(:action, '%'))
-              and (:search = '' or lower(a.actorName) like concat('%', :search, '%')
-                               or lower(a.details) like concat('%', :search, '%'))
+              and (:search = '' or a.actorName ilike concat('%', :search, '%') escape '\\'
+                               or a.details ilike concat('%', :search, '%') escape '\\')
             """)
     Page<AuditLog> search(@Param("action") String action, @Param("search") String search, Pageable pageable);
 

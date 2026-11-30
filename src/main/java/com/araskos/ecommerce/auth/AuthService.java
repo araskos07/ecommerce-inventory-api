@@ -4,6 +4,7 @@ import com.araskos.ecommerce.audit.AuditService;
 import com.araskos.ecommerce.auth.dto.AuthResponse;
 import com.araskos.ecommerce.auth.dto.LoginRequest;
 import com.araskos.ecommerce.common.AuthenticationFailedException;
+import com.araskos.ecommerce.common.LogSanitizer;
 import com.araskos.ecommerce.common.TooManyAttemptsException;
 import com.araskos.ecommerce.security.JwtService;
 import com.araskos.ecommerce.session.ClientInfo;
@@ -61,7 +62,7 @@ public class AuthService {
                 loginThrottle.succeeded(email, client.ip());
             } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException e) {
                 // The sign-in has committed; old failures then simply run out with their window
-                log.warn("Could not clear the sign-in failures after a successful sign-in: {}", e.getMessage());
+                log.warn("Could not clear the sign-in failures after a successful sign-in: {}", LogSanitizer.sanitize(e.getMessage()));
             }
             return response;
         }

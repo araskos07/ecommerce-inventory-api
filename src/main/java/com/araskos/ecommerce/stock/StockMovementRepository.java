@@ -1,18 +1,26 @@
 package com.araskos.ecommerce.stock;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.util.List;
-
 public interface StockMovementRepository extends JpaRepository<StockMovement, Long> {
 
-    @Query("""
+    /** Stock changes, newest first, of one product (or all) whose name or SKU matches the search word. */
+    @Query(value = """
             select m from StockMovement m join fetch m.product p
             where (:productId is null or p.id = :productId)
+              and (:search = '' or p.name ilike concat('%', :search, '%') escape '\\'
+                               or p.sku ilike concat('%', :search, '%') escape '\\')
             order by m.createdAt desc, m.id desc
-            limit 200
+            """,
+            countQuery = """
+            select count(m) from StockMovement m join m.product p
+            where (:productId is null or p.id = :productId)
+              and (:search = '' or p.name ilike concat('%', :search, '%') escape '\\'
+                               or p.sku ilike concat('%', :search, '%') escape '\\')
             """)
-    List<StockMovement> findLatest(@Param("productId") Long productId);
+    Page<StockMovement> search(@Param("productId") Long productId, @Param("search") String search, Pageable pageable);
 }

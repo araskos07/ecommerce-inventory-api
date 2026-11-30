@@ -29,7 +29,7 @@ class RateLimiterTest {
         assertThat(limiter.allow("1.1.1.1")).isTrue();
         assertThat(limiter.allow("1.1.1.1")).isFalse();
         assertThat(limiter.allow("2.2.2.2")).isTrue();
-        assertThat(limiter.retryAfterSeconds("1.1.1.1")).isBetween(1L, 60L);
+        assertThat(limiter.retryAfterSeconds()).isBetween(1L, 60L);
 
         now = now.plus(Duration.ofSeconds(61));
         assertThat(limiter.allow("1.1.1.1")).isTrue();

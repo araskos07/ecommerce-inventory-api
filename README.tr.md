@@ -289,8 +289,8 @@ Her şey `/swagger-ui.html` adresindeki Swagger UI'da belgelenmiştir ve buradan
 |---|---|---|
 | Kimlik doğrulama | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/sessions/end-others` | Herkese açık / giriş yapmış |
 | Katalog | `/api/categories`, `/api/products` (+ `/prices`, `/image`, `/export.csv`) | `PRODUCTS_*`, `CATEGORIES_*` |
-| Envanter | `/api/stock`, `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` | `STOCK_*`, `PURCHASES_*` |
-| Satış | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`) | `ORDERS_*`, `CUSTOMERS_*` |
+| Envanter | `/api/stock` (+ `/summary`), `/api/stock/movements`, `/api/stock/adjustments`, `/api/purchases` (+ `/suppliers`); listeler sayfalıdır (`page`, en fazla 500 `size`, `sort`) | `STOCK_*`, `PURCHASES_*` |
+| Satış | `/api/orders` (+ `/complete`, `/cancel`), `/api/customers` (+ `/addresses`, `/stats`, `/top`) | `ORDERS_*`, `CUSTOMERS_*` |
 | Analiz | `/api/dashboard`, `/api/reports/sales`, `/api/reports/sales.csv` | `DASHBOARD_VIEW`, `REPORTS_VIEW` |
 | Onaylar | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `.../reject` | Giriş yapmış / `APPROVALS_DECIDE` |
 | Herkes | `GET /api/search?q=`, `GET /api/notifications`, `POST /api/auth/password` | Giriş yapmış (sonuçlar role göre süzülür) |

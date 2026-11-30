@@ -45,7 +45,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
         response.setStatus(429);
-        response.setHeader("Retry-After", String.valueOf(limiter.retryAfterSeconds(client)));
+        response.setHeader("Retry-After", String.valueOf(limiter.retryAfterSeconds()));
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.getWriter().write("{\"status\":429,\"title\":\"Too Many Requests\","
                 + "\"detail\":\"Too many requests. Wait a moment and try again.\"}");

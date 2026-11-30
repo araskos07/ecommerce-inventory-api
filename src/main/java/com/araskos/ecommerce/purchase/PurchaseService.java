@@ -83,6 +83,11 @@ public class PurchaseService {
     @Transactional
     public void receive(Long purchaseId) {
         Purchase purchase = findPending(purchaseId);
+        // A product may have been removed while the purchase waited; never add stock nobody can see
+        purchase.getItems().stream().map(PurchaseItem::getProduct).filter(Product::isDeleted).findFirst().ifPresent(p -> {
+            throw new com.araskos.ecommerce.common.BusinessException(
+                    "%s was removed after this purchase was made. Reject the request instead.".formatted(p.getName()));
+        });
         purchase.setStatus(PurchaseStatus.RECEIVED);
         addToStock(purchase);
     }

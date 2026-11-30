@@ -87,6 +87,37 @@ class IntegrityRegressionTests {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void approvedAdjustmentIsRefusedWhenTheProductWasRemovedMeanwhile() throws Exception {
+        long productId = productWithStock(10);
+        long approvalId = ((Number) JsonPath.read(body(call(warehouse, post("/api/stock/adjustments",
+                "{\"productId\":%d,\"quantityChange\":20,\"reason\":\"Found in the back room\"}".formatted(productId)))
+                .andExpect(status().isCreated())), "$.approval.id")).longValue();
+        call(manager, delete("/api/products/" + productId)).andExpect(status().isNoContent());
+
+        call(owner, post("/api/approvals/" + approvalId + "/approve", "{}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("was removed after this request was made")));
+        assertThat(stockOf(productId)).isEqualTo(10);
+        call(owner, post("/api/approvals/" + approvalId + "/reject", "{}")).andExpect(status().isOk());
+    }
+
+    @Test
+    void approvedPurchaseIsRefusedWhenAProductWasRemovedMeanwhile() throws Exception {
+        long productId = productWithStock(0);
+        long purchaseId = idOf(call(warehouse, post("/api/purchases", purchase(productId, 1, "3000.00", null)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING_APPROVAL")));
+        long approvalId = jdbc.queryForObject("select id from approval_requests where type = 'PURCHASE' and target_id = ?",
+                Long.class, purchaseId);
+        call(manager, delete("/api/products/" + productId)).andExpect(status().isNoContent());
+
+        call(owner, post("/api/approvals/" + approvalId + "/approve", "{}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("was removed after this purchase was made")));
+        assertThat(stockOf(productId)).isZero();
+        call(owner, post("/api/approvals/" + approvalId + "/reject", "{}")).andExpect(status().isOk());
+    }
+
     // ---------- helpers ----------
 
     private long productWithStock(int quantity) throws Exception {
@@ -131,6 +162,14 @@ class IntegrityRegressionTests {
 
     private ResultActions call(String token, MockHttpServletRequestBuilder request) throws Exception {
         return mvc.perform(request.header("Authorization", "Bearer " + token));
+    }
+
+    private static String body(ResultActions result) throws Exception {
+        return result.andReturn().getResponse().getContentAsString();
+    }
+
+    private static MockHttpServletRequestBuilder delete(String url) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(url);
     }
 
     private static MockHttpServletRequestBuilder put(String url, String json) {

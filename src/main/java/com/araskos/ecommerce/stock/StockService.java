@@ -68,6 +68,11 @@ public class StockService {
     @Transactional
     public StockMovementResponse applyAdjustment(Long productId, int quantityChange, String reason) {
         Stock stock = findStock(productId);
+        // An approved request can arrive after the product was removed; never change stock nobody can see
+        if (stock.getProduct().isDeleted()) {
+            throw new BusinessException("%s was removed after this request was made. Reject the request instead."
+                    .formatted(stock.getProduct().getName()));
+        }
         StockMovement movement = change(stock, quantityChange, MovementType.ADJUSTMENT, reason);
         auditService.record("stock.adjust", "Product", productId,
                 "%s %+d (now %d): %s".formatted(stock.getProduct().getName(), quantityChange, movement.getQuantityAfter(), reason));

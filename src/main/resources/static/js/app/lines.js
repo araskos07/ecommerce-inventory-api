@@ -6,22 +6,38 @@ import { esc } from './helpers.js';
 import { I } from './icons.js';
 import { thumb } from './widgets.js';
 
-/** Searchable product picker. Type a name or SKU; arrows and Enter pick. */
+let comboCount = 0;
+
+/**
+ * Searchable product picker. Type a name or SKU; arrows and Enter pick. It follows the ARIA combobox pattern: the
+ * input owns a listbox, and the highlighted option is announced through aria-activedescendant.
+ */
 export function combo(products, { withStock = true } = {}) {
+  const id = `combo-${++comboCount}`;
   const wrap = document.createElement('div');
   wrap.className = 'combo';
-  wrap.innerHTML = `<input placeholder="${t('Search product or SKU')}" aria-label="${t('Product')}" autocomplete="off" data-product-input>`;
+  wrap.innerHTML = `<input placeholder="${t('Search product or SKU')}" aria-label="${t('Product')}" autocomplete="off" data-product-input
+    role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}">`;
   const inp = wrap.querySelector('input');
   let list = null, at = 0, shown = [];
   wrap.value = null;
-  const close = () => { list?.remove(); list = null; };
+  const close = () => { list?.remove(); list = null; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); };
   const pick = (p) => { wrap.value = p; inp.value = p.name; close(); wrap.dispatchEvent(new CustomEvent('pick', { detail: p })); };
   const paint = () => {
     const q = inp.value.trim().toLowerCase();
     shown = products.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)).slice(0, 40);
     at = Math.min(at, Math.max(shown.length - 1, 0));
-    if (!list) { list = document.createElement('ul'); list.className = 'combo-list'; wrap.appendChild(list); }
-    list.innerHTML = shown.length ? shown.map((p, i) => `<li data-i="${i}" class="${i === at ? 'on' : ''}">${thumb(p)}<div class="grow"><div>${esc(p.name)}</div><div>${esc(p.sku)}, ${money(p.price)}${withStock ? `, ${t('{n} on hand', { n: p.stockQuantity })}` : ''}</div></div></li>`).join('') : `<li class="none">${t('No product matches')}</li>`;
+    if (!list) {
+      list = document.createElement('ul');
+      list.className = 'combo-list';
+      list.id = id;
+      list.setAttribute('role', 'listbox');
+      list.setAttribute('aria-label', t('Products'));
+      wrap.appendChild(list);
+    }
+    list.innerHTML = shown.length ? shown.map((p, i) => `<li data-i="${i}" id="${id}-${i}" role="option" aria-selected="${i === at}" class="${i === at ? 'on' : ''}">${thumb(p)}<div class="grow"><div>${esc(p.name)}</div><div>${esc(p.sku)}, ${money(p.price)}${withStock ? `, ${t('{n} on hand', { n: p.stockQuantity })}` : ''}</div></div></li>`).join('') : `<li class="none" role="option" aria-disabled="true" aria-selected="false">${t('No product matches')}</li>`;
+    inp.setAttribute('aria-expanded', 'true');
+    if (shown.length) inp.setAttribute('aria-activedescendant', `${id}-${at}`); else inp.removeAttribute('aria-activedescendant');
     $$('[data-i]', list).forEach((li) => { li.onmousedown = (e) => { e.preventDefault(); pick(shown[li.dataset.i]); }; });
   };
   inp.addEventListener('focus', () => { inp.select(); paint(); });

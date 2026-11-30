@@ -131,8 +131,8 @@ service, E elevation of privilege), the controls in place and what remains.
 | R | Denying an action | Audit row for every business change, with actor id, name and current role; sign-in attempts with address and device | See boundary 2 for database-level tampering |
 | D | Removing the last owner | Last-owner check under a lock on the owner rows ([`staff/StaffService.java`](../src/main/java/com/araskos/ecommerce/staff/StaffService.java)); nobody can demote or deactivate themselves | — |
 | D | Blocking work with pending requests | One pending request per action and record | A pending request blocks other large adjustments of that product, or completion of that order, until someone decides it |
-| I | Roles seeing data outside their permission | Search results gated per group; approval list limited to one's own requests for non-deciders; notifications bound to the recipient | The dashboard shows revenue figures and recent orders with customer contact data to every staff role; whether that is intended is an owner decision (open item) |
-| E | Code running without a signed-in user treated as system | `/api/**` requires authentication, so every request has a user | `Actor` treats a missing principal as the system user; any future unauthenticated or asynchronous path must set an explicit actor |
+| I | Roles seeing data outside their permission | Search results gated per group; approval list limited to one's own requests for non-deciders; notifications bound to the recipient; the overview leaves out money figures without report access and customer contact data without customer access ([`dashboard/DashboardService.java`](../src/main/java/com/araskos/ecommerce/dashboard/DashboardService.java)) | Stock movement references can name suppliers to roles without purchase access (open item) |
+| E | Code running without a signed-in user treated as system | `/api/**` requires authentication, so every request has a user; acting as the system is explicit and limited to demo seeding and the nightly clean-up, and code without a user gets no permission ([`security/Actor.java`](../src/main/java/com/araskos/ecommerce/security/Actor.java)) | Asynchronous work must carry the caller's identity explicitly |
 | I | Public demo | Demo accounts are locked against changes ([`config/DemoGuard.java`](../src/main/java/com/araskos/ecommerce/config/DemoGuard.java)) | With the published owner password, any demo visitor can read other visitors' sign-in addresses and devices and change settings; the demo must never hold real data |
 
 ## Residual risks and open items
@@ -150,15 +150,12 @@ service, E elevation of privilege), the controls in place and what remains.
 4. **Token storage in the browser.** Tokens live in `localStorage` for eight hours. Planned hardening: a
    short-lived access token in memory with a rotating HttpOnly refresh cookie bound to the session row,
    and a second factor for owners.
-5. **Self password reset through staff management.** An owner can set a new password for their own
-   account through the staff endpoint without the current password; requiring it would stop a stolen owner
-   session from becoming a permanent takeover.
-6. **Audit log integrity at the database level.** Append-only is enforced by the application only.
-7. **Data exposure on the dashboard and in stock movement references** to roles without reporting,
-   customer or purchase permissions; pending an owner decision.
-8. **Supply chain.** Pin base images by digest, sign release images and publish provenance.
-9. **Operations.** No database backups or durable upload storage on the free plan.
-10. **Startup without `JWT_SECRET`** only logs a warning; outside the demo it should fail.
+5. **Audit log integrity at the database level.** Append-only is enforced by the application only.
+6. **Supplier names in stock movement references** are visible to roles without purchase permissions;
+   pending an owner decision.
+7. **Supply chain.** Pin base images by digest, sign release images and publish provenance.
+8. **Operations.** No database backups or durable upload storage on the free plan.
+9. **Startup without `JWT_SECRET`** only logs a warning; outside the demo it should fail.
 
 Changes to authentication, roles, approvals, uploads, the deployment or the build pipeline should update
 this document in the same pull request.

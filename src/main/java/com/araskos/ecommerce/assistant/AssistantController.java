@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * a worker thread that carries the caller's security context. The caller's id and authorities are captured
  * here, on the request thread, and every tool permission is checked against that captured identity.
  */
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Guidance")
 @RestController
 @RequestMapping("/api/assistant")
 public class AssistantController {
@@ -87,6 +88,7 @@ public class AssistantController {
                         "Please sign in to continue"));
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Get guidance availability")
     @GetMapping("/status")
     public Map<String, Object> status() {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -110,6 +112,7 @@ public class AssistantController {
     public record AskRequest(String question, String model, List<AssistantService.Turn> history) {
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Stream an answer to a question")
     @PostMapping("/ask")
     @PreAuthorize("hasAuthority('ASSISTANT_USE')")
     public ResponseEntity<SseEmitter> ask(@RequestBody AskRequest request) {

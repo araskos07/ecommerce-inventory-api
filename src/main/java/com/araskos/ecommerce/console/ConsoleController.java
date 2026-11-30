@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 /** One call for the owner console's overview page. */
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Console")
 @RestController
 @RequestMapping("/api/console")
 @PreAuthorize("hasAuthority('STAFF_MANAGE')")
@@ -32,6 +33,7 @@ public class ConsoleController {
     private final AuditService auditService;
     private final SettingsService settingsService;
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "Get the owner overview")
     @GetMapping("/overview")
     @Transactional(readOnly = true)
     public Overview overview() {

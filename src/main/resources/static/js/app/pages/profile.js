@@ -42,6 +42,7 @@ export function openProfile() {
 /** The account's authenticator: set it up, make new recovery codes, or turn it off where that is allowed. */
 export async function paintTwoFactor(box) {
   const s = await get('/api/auth/two-factor');
+  if (!box.isConnected) return;
   const section = box.closest('.section');
   section.hidden = !s.available && !s.enabled;
   if (section.hidden) return;
@@ -81,6 +82,7 @@ export function showRecoveryCodesIn(box, codes) {
 
 export async function paintMySessions(box) {
   const list = await get('/api/auth/sessions');
+  if (!box.isConnected) return;
   const others = list.filter((x) => !x.current).length;
   box.innerHTML = `<div class="grid-wrap flush"><table><tbody>${list.map((x) => `<tr>
       <td>${cell(esc(deviceLabel(x.device)), esc(x.ipAddress || ''))}</td>

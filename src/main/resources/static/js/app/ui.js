@@ -45,13 +45,19 @@ export const drawer = {
     drawerEl.hidden = false;
     backdrop.hidden = false;
     setBehind(true);
+    // A tab whose content arrives after another tab or panel was opened is dropped
     const show = async (tab) => {
+      const mine = ++drawer.shown;
       $$('button', tabsEl).forEach((b) => {
         b.classList.toggle('on', b.dataset.tab === tab.id);
         b.setAttribute('aria-pressed', String(b.dataset.tab === tab.id));
       });
       body.innerHTML = `<div class="skeleton"></div>`;
-      try { body.innerHTML = await tab.render(); body.scrollTop = 0; tab.mount?.(body); } catch (e) { body.innerHTML = `<p class="danger-text">${esc(e.message)}</p>`; }
+      try {
+        const content = await tab.render();
+        if (mine !== drawer.shown) return;
+        body.innerHTML = content; body.scrollTop = 0; tab.mount?.(body);
+      } catch (e) { if (mine === drawer.shown) body.innerHTML = `<p class="danger-text">${esc(e.message)}</p>`; }
     };
     if (opts.tabs?.length) {
       tabsEl.hidden = false;
@@ -63,6 +69,7 @@ export const drawer = {
     if (opts.tabs?.length && !html) {
       show(opts.tabs[0]);
     } else {
+      drawer.shown++;
       body.innerHTML = html;
       body.scrollTop = 0;
       if (onMount) onMount(body);
@@ -95,6 +102,8 @@ export const drawer = {
     backdrop.hidden = true;
     setBehind(false);
   },
+  // Counts what the panel has shown, so content that arrives late for an earlier tab or panel is dropped
+  shown: 0,
   get open_() { return !drawerEl.hidden; },
 };
 backdrop.addEventListener('click', () => drawer.close());

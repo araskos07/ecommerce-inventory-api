@@ -5,11 +5,11 @@ import com.araskos.ecommerce.assistant.provider.ToolCall;
 import com.araskos.ecommerce.assistant.provider.ToolSpec;
 import com.araskos.ecommerce.common.BusinessException;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
-import com.araskos.ecommerce.security.Actor;
 import com.araskos.ecommerce.user.Permission;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -21,9 +21,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * The read-only tools and the rules for running them. A tool runs only for a signed-in person (never as the
- * system), only when their role grants the assistant and the tool's permission (checked again on every call,
- * not just when the list is offered), and its output is size-capped and wrapped as untrusted data.
+ * The read-only tools and the rules for running them. Permissions are checked against the {@link Caller}
+ * captured when the question arrived, never against whatever happens to be on the current thread: a tool
+ * runs only when that caller's role grants the assistant and the tool's permission (checked again on every
+ * call, not just when the list is offered) and only while the thread carries that same caller's security
+ * context, so the controllers it reads through apply their own checks to the same person. Anything else is
+ * refused. Tool output is size-capped and wrapped as untrusted data.
  */
 @Component
 public class ToolRegistry {
@@ -42,12 +45,12 @@ public class ToolRegistry {
         this.json = json;
     }
 
-    /** The tools the signed-in person may use, as offered to the model. */
-    public List<ToolSpec> specsForCurrentUser() {
-        if (Actor.isSystem() || !Actor.can(Permission.ASSISTANT_USE)) {
+    /** The tools the caller may use, as offered to the model. */
+    public List<ToolSpec> specsFor(Caller caller) {
+        if (caller == null || !caller.can(Permission.ASSISTANT_USE)) {
             return List.of();
         }
-        return tools.values().stream().filter(ToolRegistry::allowed)
+        return tools.values().stream().filter(t -> allowed(t, caller))
                 .map(t -> new ToolSpec(t.name(), t.description(), json.readTree(t.schema())))
                 .toList();
     }
@@ -56,31 +59,35 @@ public class ToolRegistry {
         return List.copyOf(tools.keySet());
     }
 
-    private static boolean allowed(AssistantTool tool) {
-        return tool.permission() == null || Actor.can(tool.permission());
+    private static boolean allowed(AssistantTool tool, Caller caller) {
+        return tool.permission() == null || caller.can(tool.permission());
     }
 
     /** What happened to one tool call. */
     public record Outcome(ChatMessage.ToolResult result, boolean allowed, boolean ran) {
     }
 
-    /** Runs one tool call for the signed-in person and returns what goes back to the model. */
-    public Outcome execute(ToolCall call, int maxChars) {
+    /** Runs one tool call for the caller and returns what goes back to the model. */
+    public Outcome execute(ToolCall call, Caller caller, int maxChars) {
         AssistantTool tool = tools.get(call.name());
         if (tool == null) {
             return error(call, "There is no tool named " + Clip.text(call.name(), 60), true);
         }
-        // Fail closed: without a signed-in person Actor.can would allow everything
-        if (Actor.isSystem() || !Actor.can(Permission.ASSISTANT_USE) || !allowed(tool)) {
+        if (caller == null || !caller.can(Permission.ASSISTANT_USE) || !allowed(tool, caller)) {
             return error(call, "The signed-in person's role does not include this information."
                     + " Do not try to get it another way.", false);
+        }
+        // Fail closed when the thread does not carry this caller's own security context
+        if (!caller.matches(SecurityContextHolder.getContext().getAuthentication())) {
+            log.warn("Assistant tool {} refused: the caller's security context is missing on this thread", tool.name());
+            return error(call, "The lookup is not available right now.", false);
         }
         if (call.arguments() == null) {
             return error(call, "The arguments were not a valid JSON object: " + Clip.text(call.rawArguments(), 200), true);
         }
         Object value;
         try {
-            value = tool.run(new ToolArgs(call.arguments()));
+            value = tool.run(new ToolArgs(call.arguments()), caller);
         } catch (ToolArgumentException e) {
             return error(call, "Invalid arguments: " + e.getMessage(), true);
         } catch (AccessDeniedException e) {

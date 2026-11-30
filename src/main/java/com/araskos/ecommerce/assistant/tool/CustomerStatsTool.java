@@ -52,7 +52,7 @@ public class CustomerStatsTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         args.only("sortBy", "limit");
         String sortBy = args.word("sortBy", "spent", "spent", "orders", "recent");
         int limit = args.integer("limit", 1, MAX_ROWS, 10);

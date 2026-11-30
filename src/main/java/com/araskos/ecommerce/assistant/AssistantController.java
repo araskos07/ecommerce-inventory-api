@@ -1,7 +1,7 @@
 package com.araskos.ecommerce.assistant;
 
 import com.araskos.ecommerce.assistant.provider.CallGuard;
-import com.araskos.ecommerce.security.Actor;
+import com.araskos.ecommerce.assistant.tool.Caller;
 import com.araskos.ecommerce.user.Permission;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.MDC;
@@ -39,7 +39,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The assistant API. {@code GET /status} tells the interface whether to show the assistant at all and which
  * models to offer; it never reveals keys, provider addresses or why a provider is missing.
  * {@code POST /ask} streams the answer as server-sent events (start, delta, tool, notice, done or error) on
- * a worker thread that carries the caller's security context, so every tool runs as the caller.
+ * a worker thread that carries the caller's security context. The caller's id and authorities are captured
+ * here, on the request thread, and every tool permission is checked against that captured identity.
  */
 @RestController
 @RequestMapping("/api/assistant")
@@ -79,12 +80,20 @@ public class AssistantController {
         timers.shutdownNow();
     }
 
+    /** The signed-in person, captured from this request; permissions are checked against it, not the thread. */
+    private static Caller caller() {
+        return Caller.from(SecurityContextHolder.getContext().getAuthentication())
+                .orElseThrow(() -> new AssistantException(org.springframework.http.HttpStatus.UNAUTHORIZED, "signed_out",
+                        "Please sign in to continue"));
+    }
+
     @GetMapping("/status")
     public Map<String, Object> status() {
         Map<String, Object> out = new LinkedHashMap<>();
+        Caller caller = caller();
         ModelCatalog catalog = service.catalog();
         ModelCatalog.State state = catalog.state();
-        boolean available = state == ModelCatalog.State.AVAILABLE && !Actor.isSystem() && Actor.can(Permission.ASSISTANT_USE);
+        boolean available = state == ModelCatalog.State.AVAILABLE && caller.can(Permission.ASSISTANT_USE);
         out.put("available", available);
         if (!available) {
             out.put("reason", state == ModelCatalog.State.AVAILABLE ? "not_allowed"
@@ -93,7 +102,7 @@ public class AssistantController {
         }
         out.put("models", catalog.options());
         out.put("defaultModel", catalog.defaultModel());
-        out.put("remainingToday", service.remainingToday(Actor.id()));
+        out.put("remainingToday", service.remainingToday(caller.userId()));
         out.put("maxQuestionChars", properties.maxQuestionChars());
         return out;
     }
@@ -104,7 +113,12 @@ public class AssistantController {
     @PostMapping("/ask")
     @PreAuthorize("hasAuthority('ASSISTANT_USE')")
     public ResponseEntity<SseEmitter> ask(@RequestBody AskRequest request) {
-        AssistantService.Ticket ticket = service.admit(Actor.id(),
+        Caller caller = caller();
+        if (!caller.can(Permission.ASSISTANT_USE)) {
+            throw new AssistantException(org.springframework.http.HttpStatus.FORBIDDEN, "not_allowed",
+                    "Your account does not have access to this action");
+        }
+        AssistantService.Ticket ticket = service.admit(caller,
                 new AssistantService.Question(request.question(), request.model(), request.history()));
         long timeoutMs = TimeUnit.SECONDS.toMillis(Math.max(10, properties.timeoutSeconds()));
         SseEmitter emitter = new SseEmitter(timeoutMs + 15_000);

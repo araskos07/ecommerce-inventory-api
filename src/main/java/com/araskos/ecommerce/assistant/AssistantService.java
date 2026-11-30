@@ -7,6 +7,7 @@ import com.araskos.ecommerce.assistant.provider.ChatResponse;
 import com.araskos.ecommerce.assistant.provider.ProviderException;
 import com.araskos.ecommerce.assistant.provider.ToolCall;
 import com.araskos.ecommerce.assistant.provider.ToolSpec;
+import com.araskos.ecommerce.assistant.tool.Caller;
 import com.araskos.ecommerce.assistant.tool.Clip;
 import com.araskos.ecommerce.assistant.tool.ToolRegistry;
 import com.araskos.ecommerce.audit.AuditService;
@@ -33,7 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * streams what happens to an {@link AnswerSink}.
  * <p>
  * The loop makes at most {@code maxSteps} model calls and {@code maxToolCalls} tool calls. Every tool runs
- * with the person's own identity and permissions (see {@link ToolRegistry}). Tokens are counted after each
+ * with the person's own identity and permissions, captured when the question arrived (see
+ * {@link ToolRegistry}). Tokens are counted after each
  * model call and the budgets are checked again before the next one, so a question can overshoot a budget by
  * at most one model call. Only token counts and one audit entry (model, tools used, outcome; never the
  * question or the answer) are kept.
@@ -58,8 +60,11 @@ public class AssistantService {
     }
 
     /** A question that passed every check and holds this person's slot until it ends. */
-    public record Ticket(long userId, String modelId, ModelCatalog.Selected selected, String question,
+    public record Ticket(Caller caller, String modelId, ModelCatalog.Selected selected, String question,
                          List<ChatMessage> history) {
+        public long userId() {
+            return caller.userId();
+        }
     }
 
     private final AssistantProperties properties;
@@ -99,7 +104,8 @@ public class AssistantService {
      * rate, has no other answer running and has budget left. Takes the person's answering slot; the caller
      * must hand the ticket to {@link #answer} or {@link #release}.
      */
-    public Ticket admit(long userId, Question q) {
+    public Ticket admit(Caller caller, Question q) {
+        long userId = caller.userId();
         ModelCatalog.State state = catalog.state();
         if (state != ModelCatalog.State.AVAILABLE) {
             throw AssistantException.notAvailable(state);
@@ -128,7 +134,7 @@ public class AssistantService {
             throw new AssistantException(HttpStatus.TOO_MANY_REQUESTS, "busy",
                     "Wait for the current answer to finish first.");
         }
-        return new Ticket(userId, modelId, selected, question, history(q.history()));
+        return new Ticket(caller, modelId, selected, question, history(q.history()));
     }
 
     public void release(Ticket ticket) {
@@ -183,8 +189,9 @@ public class AssistantService {
     }
 
     /**
-     * Runs the answer on the current thread, which must carry the person's security context. Always ends
-     * with a "done" or an "error" event and releases the person's slot.
+     * Runs the answer on the current thread. Tools are checked against the caller captured in the ticket and
+     * only run while this thread carries that caller's security context. Always ends with a "done" or an
+     * "error" event and releases the person's slot.
      */
     public void answer(Ticket ticket, AnswerSink sink, CallGuard guard) {
         long userId = ticket.userId();
@@ -195,7 +202,7 @@ public class AssistantService {
         String outcome = "answered";
         try {
             usage.countQuestion(userId, modelId);
-            List<ToolSpec> specs = tools.specsForCurrentUser();
+            List<ToolSpec> specs = tools.specsFor(ticket.caller());
             List<ChatMessage> messages = new ArrayList<>(ticket.history());
             messages.add(new ChatMessage.User("Today is " + AssistantUsage.today() + ".\n\n" + ticket.question()));
             sink.event("start", Map.of("model", modelId));
@@ -245,7 +252,7 @@ public class AssistantService {
                         continue;
                     }
                     toolCalls++;
-                    ToolRegistry.Outcome result = tools.execute(call, properties.maxToolResultChars());
+                    ToolRegistry.Outcome result = tools.execute(call, ticket.caller(), properties.maxToolResultChars());
                     results.add(result.result());
                     if (result.ran()) {
                         used.add(call.name());

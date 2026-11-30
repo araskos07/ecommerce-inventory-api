@@ -52,7 +52,7 @@ public class PurchasesSummaryTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         int days = args.only("days").integer("days", 1, 366, 90);
         LocalDate to = LocalDate.now();
         LocalDate from = to.minusDays(days - 1L);

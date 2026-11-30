@@ -47,7 +47,7 @@ public class StockLookupTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         String query = args.only("query").requiredString("query", 100).toLowerCase(Locale.ROOT);
         List<StockResponse> matches = stock.getAll().stream()
                 .filter(s -> contains(s.productName(), query) || contains(s.sku(), query))

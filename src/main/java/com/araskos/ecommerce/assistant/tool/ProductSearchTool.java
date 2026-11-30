@@ -46,7 +46,7 @@ public class ProductSearchTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         args.only("query", "sort");
         String query = args.string("query", 100);
         String sort = switch (args.word("sort", "name", "name", "price_desc", "price_asc", "newest")) {

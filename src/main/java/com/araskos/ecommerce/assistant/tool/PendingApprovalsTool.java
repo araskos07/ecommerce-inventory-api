@@ -4,7 +4,6 @@ import com.araskos.ecommerce.approval.ApprovalController;
 import com.araskos.ecommerce.approval.ApprovalStatus;
 import com.araskos.ecommerce.approval.ApprovalType;
 import com.araskos.ecommerce.approval.dto.ApprovalResponse;
-import com.araskos.ecommerce.security.Actor;
 import com.araskos.ecommerce.user.Permission;
 import org.springframework.stereotype.Component;
 
@@ -52,7 +51,7 @@ public class PendingApprovalsTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         args.only();
         List<ApprovalResponse> pending = approvals.list(ApprovalStatus.PENDING);
         List<Row> rows = pending.stream()
@@ -61,7 +60,7 @@ public class PendingApprovalsTool implements AssistantTool {
                 .map(a -> new Row(a.id(), a.type(), Clip.text(a.summary()), a.amount(), a.quantity(),
                         Clip.text(a.reason()), Clip.text(a.requestedByName()), a.createdAt()))
                 .toList();
-        String scope = Actor.can(Permission.APPROVALS_DECIDE) ? "all pending requests" : "only requests you raised";
+        String scope = caller.can(Permission.APPROVALS_DECIDE) ? "all pending requests" : "only requests you raised";
         return new Result(scope, pending.size(), rows);
     }
 

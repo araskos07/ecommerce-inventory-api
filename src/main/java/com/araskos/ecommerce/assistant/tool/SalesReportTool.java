@@ -47,7 +47,7 @@ public class SalesReportTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         args.only("from", "to");
         LocalDate to = args.date("to");
         LocalDate from = args.date("from");

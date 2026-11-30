@@ -56,7 +56,7 @@ public class OrderLookupTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         args.only("orderNumber", "status", "search");
         String number = args.string("orderNumber", 40);
         if (number != null) {

@@ -45,7 +45,7 @@ public class LowStockTool implements AssistantTool {
     }
 
     @Override
-    public Object run(ToolArgs args) {
+    public Object run(ToolArgs args, Caller caller) {
         int limit = args.only("limit").integer("limit", 1, MAX_ROWS, 15);
         List<StockResponse> low = stock.getAll().stream().filter(StockResponse::lowStock)
                 .sorted(Comparator.comparingInt((StockResponse s) -> s.quantity() - s.lowStockThreshold())

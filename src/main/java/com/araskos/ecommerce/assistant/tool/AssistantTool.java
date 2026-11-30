@@ -20,6 +20,9 @@ public interface AssistantTool {
     /** The permission the signed-in person needs, or null when every assistant user may call it. */
     Permission permission();
 
-    /** Runs the tool for the signed-in person. Returns plain records, lists and maps (sent as JSON). */
-    Object run(ToolArgs args);
+    /**
+     * Runs the tool for the caller (whose permission was already checked). Returns plain records, lists and
+     * maps (sent as JSON).
+     */
+    Object run(ToolArgs args, Caller caller);
 }

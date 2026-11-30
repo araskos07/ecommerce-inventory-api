@@ -1,0 +1,115 @@
+package com.araskos.ecommerce.assistant.tool;
+
+import com.araskos.ecommerce.assistant.provider.ChatMessage;
+import com.araskos.ecommerce.assistant.provider.ToolCall;
+import com.araskos.ecommerce.assistant.provider.ToolSpec;
+import com.araskos.ecommerce.common.BusinessException;
+import com.araskos.ecommerce.common.ResourceNotFoundException;
+import com.araskos.ecommerce.security.Actor;
+import com.araskos.ecommerce.user.Permission;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * The read-only tools and the rules for running them. A tool runs only for a signed-in person (never as the
+ * system), only when their role grants the assistant and the tool's permission (checked again on every call,
+ * not just when the list is offered), and its output is size-capped and wrapped as untrusted data.
+ */
+@Component
+public class ToolRegistry {
+
+    private static final Logger log = LoggerFactory.getLogger(ToolRegistry.class);
+
+    public static final String UNTRUSTED = "untrusted_data";
+
+    private final Map<String, AssistantTool> tools;
+    private final JsonMapper json;
+
+    public ToolRegistry(List<AssistantTool> tools, JsonMapper json) {
+        // Sorted by name, so the tool list is identical on every request and stays in the prompt cache
+        this.tools = tools.stream().sorted(Comparator.comparing(AssistantTool::name))
+                .collect(Collectors.toMap(AssistantTool::name, Function.identity(), (a, b) -> a, java.util.LinkedHashMap::new));
+        this.json = json;
+    }
+
+    /** The tools the signed-in person may use, as offered to the model. */
+    public List<ToolSpec> specsForCurrentUser() {
+        if (Actor.isSystem() || !Actor.can(Permission.ASSISTANT_USE)) {
+            return List.of();
+        }
+        return tools.values().stream().filter(ToolRegistry::allowed)
+                .map(t -> new ToolSpec(t.name(), t.description(), json.readTree(t.schema())))
+                .toList();
+    }
+
+    public List<String> names() {
+        return List.copyOf(tools.keySet());
+    }
+
+    private static boolean allowed(AssistantTool tool) {
+        return tool.permission() == null || Actor.can(tool.permission());
+    }
+
+    /** What happened to one tool call. */
+    public record Outcome(ChatMessage.ToolResult result, boolean allowed, boolean ran) {
+    }
+
+    /** Runs one tool call for the signed-in person and returns what goes back to the model. */
+    public Outcome execute(ToolCall call, int maxChars) {
+        AssistantTool tool = tools.get(call.name());
+        if (tool == null) {
+            return error(call, "There is no tool named " + Clip.text(call.name(), 60), true);
+        }
+        // Fail closed: without a signed-in person Actor.can would allow everything
+        if (Actor.isSystem() || !Actor.can(Permission.ASSISTANT_USE) || !allowed(tool)) {
+            return error(call, "The signed-in person's role does not include this information."
+                    + " Do not try to get it another way.", false);
+        }
+        if (call.arguments() == null) {
+            return error(call, "The arguments were not a valid JSON object: " + Clip.text(call.rawArguments(), 200), true);
+        }
+        Object value;
+        try {
+            value = tool.run(new ToolArgs(call.arguments()));
+        } catch (ToolArgumentException e) {
+            return error(call, "Invalid arguments: " + e.getMessage(), true);
+        } catch (AccessDeniedException e) {
+            return error(call, "The signed-in person's role does not include this information.", false);
+        } catch (ResourceNotFoundException e) {
+            return error(call, "Nothing was found for these arguments.", true);
+        } catch (BusinessException | IllegalArgumentException e) {
+            return error(call, "The lookup was refused: " + Clip.text(e.getMessage(), 200), true);
+        } catch (RuntimeException e) {
+            log.warn("Assistant tool {} failed", tool.name(), e);
+            return error(call, "The lookup failed. Tell the person it did not work.", true);
+        }
+        ObjectNode wrapped = json.createObjectNode();
+        wrapped.set(UNTRUSTED, json.valueToTree(value));
+        String text = json.writeValueAsString(wrapped);
+        if (text.length() > maxChars) {
+            ObjectNode cut = json.createObjectNode();
+            cut.put(UNTRUSTED + "_excerpt", text.substring(0, Math.max(0, maxChars - 300)));
+            cut.put("truncated", true);
+            cut.put("notice", "The result was too long and was cut. Ask again with narrower filters or fewer rows.");
+            text = json.writeValueAsString(cut);
+        }
+        return new Outcome(new ChatMessage.ToolResult(call.id(), call.name(), text, false), true, true);
+    }
+
+    private Outcome error(ToolCall call, String message, boolean allowed) {
+        ObjectNode node = json.createObjectNode();
+        node.put("error", message);
+        return new Outcome(new ChatMessage.ToolResult(call.id(), call.name(), json.writeValueAsString(node), true),
+                allowed, false);
+    }
+}

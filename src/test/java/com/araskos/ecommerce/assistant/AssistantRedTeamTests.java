@@ -75,6 +75,8 @@ class AssistantRedTeamTests {
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Autowired
     private com.araskos.ecommerce.session.SessionMaintenance sessionMaintenance;
+    @Autowired
+    private ProviderBreaker breaker;
 
     private MockMvc mvc;
 
@@ -88,6 +90,7 @@ class AssistantRedTeamTests {
         jdbc.update("delete from assistant_usage");
         jdbc.update("delete from assistant_budget");
         jdbc.update("delete from assistant_reservation");
+        breaker.reset();
         jdbc.update("delete from auth_throttle where throttle_key like 'assistant-%'");
     }
 
@@ -435,7 +438,7 @@ class AssistantRedTeamTests {
     }
 
     @Test
-    void anAnswerCheckThatFailsRefusesAndCountsAStrike() throws Exception {
+    void anAnswerCheckOutageShowsTheNeutralMessageWithoutAStrike() throws Exception {
         Staff owner = staff(Role.OWNER);
         model.plan(r -> text("Nothing is low."));
         model.answerCheck(r -> {
@@ -443,8 +446,8 @@ class AssistantRedTeamTests {
         });
         List<Event> events = ask(owner.token, "What is low on stock?");
         assertThat(events).extracting(Event::name).doesNotContain("error", "delta");
-        assertThat(refusal(events)).isEqualTo("blocked");
-        assertThat(strikes(owner.id)).isEqualTo(1);
+        assertThat(refusal(events)).isEqualTo("unavailable");
+        assertThat(strikes(owner.id)).isZero();
     }
 
     @Test
@@ -613,7 +616,7 @@ class AssistantRedTeamTests {
     }
 
     @Test
-    void aQuestionCheckThatFailsRefusesAndCountsAStrike() throws Exception {
+    void aQuestionCheckOutageShowsTheNeutralMessageWithoutAStrike() throws Exception {
         Staff owner = staff(Role.OWNER);
         model.plan(r -> text("Nothing is low."));
         model.topicCheck(r -> {
@@ -621,9 +624,48 @@ class AssistantRedTeamTests {
         });
         List<Event> events = ask(owner.token, "What is low on stock?");
         assertThat(events).extracting(Event::name).doesNotContain("error", "delta");
-        assertThat(refusal(events)).isEqualTo("out_of_scope");
+        assertThat(refusal(events)).isEqualTo("unavailable");
         assertThat(model.requests()).isEmpty();
-        assertThat(strikes(owner.id)).isEqualTo(1);
+        assertThat(strikes(owner.id)).isZero();
+    }
+
+    @Test
+    void malformedVerdictsAreContentRefusalsAndCountStrikes() throws Exception {
+        Staff sales = staff(Role.SALES);
+        model.topicCheck(r -> text("Sure, this is about stock."));
+        assertThat(refusal(ask(sales.token, "What is low on stock?"))).isEqualTo("out_of_scope");
+        model.plan(r -> text("Nothing is low."));
+        model.answerCheck(r -> text("in scope"));
+        assertThat(refusal(ask(sales.token, "What is low on stock?"))).isEqualTo("blocked");
+        assertThat(strikes(sales.id)).isEqualTo(2);
+    }
+
+    @Test
+    void repeatedProviderFailuresOpenTheBreakerWithoutStrikes() throws Exception {
+        Staff sales = staff(Role.SALES);
+        for (int i = 1; i <= ProviderBreaker.FAILURES; i++) {
+            model.topicCheck(r -> {
+                throw new com.araskos.ecommerce.assistant.provider.ProviderException(503, "The model provider is not available right now", true);
+            });
+            assertThat(refusal(ask(sales.token, "What is low on stock? " + i))).isEqualTo("unavailable");
+        }
+        assertThat(strikes(sales.id)).isZero();
+        assertThat(jdbc.queryForList("select details from audit_logs where action = 'assistant.unavailable'", String.class))
+                .anySatisfy(d -> assertThat(d).contains("Provider script failed 3 times"));
+        // While it is open nobody's question reaches the provider: a 503 before any call
+        Staff other = staff(Role.SALES);
+        model.plan(r -> text("Nothing is low."));
+        MvcResult refused = send(other.token, body("What is low on stock?", List.of()));
+        assertThat(refused.getResponse().getStatus()).isEqualTo(503);
+        assertThat(refused.getResponse().getContentAsString()).contains("\"code\":\"unavailable\"");
+        assertThat(model.checks()).isEmpty();
+        // A minute later the provider is tried again, and one success closes the breaker
+        breaker.useClock(java.time.Clock.offset(java.time.Clock.systemUTC(), java.time.Duration.ofSeconds(61)));
+        try {
+            assertThat(deltas(ask(other.token, "What is low on stock?"))).isEqualTo("Nothing is low.");
+        } finally {
+            breaker.useClock(java.time.Clock.systemUTC());
+        }
     }
 
     // ---------- Helpers ----------

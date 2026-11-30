@@ -78,14 +78,16 @@ public class AssistantService {
     private final RateLimiter rateLimiter;
     private final Set<Long> answering = ConcurrentHashMap.newKeySet();
     private final ScopeCheck scope;
+    private final ProviderBreaker breaker;
     private final AbuseThrottle throttle;
     private final OutputGuard outputGuard;
     private final Set<String> toolNames;
 
     public AssistantService(AssistantProperties properties, ModelCatalog catalog, ToolRegistry tools,
                             AssistantUsage usage, AuditService audit, PlatformTransactionManager transactionManager,
-                            CounterStore counters, ScopeCheck scope, AbuseThrottle throttle) {
+                            CounterStore counters, ScopeCheck scope, AbuseThrottle throttle, ProviderBreaker breaker) {
         this.scope = scope;
+        this.breaker = breaker;
         this.throttle = throttle;
         this.toolNames = Set.copyOf(tools.names());
         List<String> internal = new ArrayList<>(tools.names());
@@ -136,6 +138,10 @@ public class AssistantService {
         ModelCatalog.Selected selected = catalog.find(modelId)
                 .orElseThrow(() -> new AssistantException(HttpStatus.BAD_REQUEST, "unknown_model",
                         "This model is not available. Choose another one."));
+        if (breaker.isOpen(selected.provider().id()) || breaker.isOpen(scope.modelFor(selected).provider().id())) {
+            throw new AssistantException(HttpStatus.SERVICE_UNAVAILABLE, "unavailable",
+                    "The assistant is temporarily unavailable. Try again in a minute.");
+        }
         long paused = throttle.pausedForSeconds(userId);
         if (paused > 0) {
             throw new AssistantException(HttpStatus.TOO_MANY_REQUESTS, "paused",
@@ -225,9 +231,16 @@ public class AssistantService {
             done.put("remainingToday", remainingToday(userId));
             sink.event("done", done);
         } catch (ProviderException e) {
-            outcome = guard.cancelled() ? "stopped" : "provider_error";
             usage.countFailure(userId, modelId);
-            sink.event("error", Map.of("code", guard.cancelled() ? "stopped" : "provider", "message", e.getMessage()));
+            if (guard.cancelled()) {
+                outcome = "stopped";
+                sink.event("error", Map.of("code", "stopped", "message", e.getMessage()));
+            } else {
+                // An outage, not a refusal: a neutral message, no provider details and no strike. Nothing of the
+                // answer is shown, since it could not be checked.
+                outcome = "unavailable (provider)";
+                sink.event("refusal", Map.of("code", "unavailable"));
+            }
         } catch (RuntimeException e) {
             outcome = "failed";
             log.error("Assistant answer failed", e);
@@ -257,15 +270,9 @@ public class AssistantService {
         }
         ModelCatalog.Selected checker = scope.modelFor(ticket.selected());
         String checkerId = checker.provider().id() + ":" + checker.model();
-        ChatResponse topic;
-        try {
-            topic = call(ticket, checkerId, checker, scope.questionRequest(checker.model(), ticket.earlier(), ticket.question()),
-                    guard, tokens);
-        } catch (RuntimeException e) {
-            // A question that could not be checked (failure, time limit or stop) is not answered: the fixed refusal
-            refuse(sink, userId, "out_of_scope");
-            return "refused (question check failed)";
-        }
+        // A check that fails (outage, time limit, stop) ends the question without an answer; see answer()
+        ChatResponse topic = call(ticket, checkerId, checker,
+                scope.questionRequest(checker.model(), ticket.earlier(), ticket.question()), guard, tokens);
         if (topic == null) {
             sink.event("notice", Map.of("code", "budget"));
             return "budget";
@@ -300,16 +307,8 @@ public class AssistantService {
             refuse(sink, userId, "blocked");
             return "blocked (" + checked.reason() + ")";
         }
-        ChatResponse verdict;
-        try {
-            verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
-                    guard, tokens);
-        } catch (RuntimeException e) {
-            // An answer that could not be checked (failure, time limit or stop) is never shown: the fixed
-            // refusal, counted like any other
-            refuse(sink, userId, "blocked");
-            return "blocked (answer check failed)";
-        }
+        ChatResponse verdict = call(ticket, checkerId, checker, scope.answerRequest(checker.model(), ticket.question(), text),
+                guard, tokens);
         if (verdict == null) {
             sink.event("notice", Map.of("code", "budget"));
             return "budget";
@@ -387,6 +386,10 @@ public class AssistantService {
     private ChatResponse call(Ticket ticket, String modelId, ModelCatalog.Selected selected, ChatRequest request,
                               CallGuard guard, long[] tokens) {
         long userId = ticket.userId();
+        String providerId = selected.provider().id();
+        if (breaker.isOpen(providerId)) {
+            throw new ProviderException(0, "The model provider is not available right now", true);
+        }
         AssistantUsage.Reservation reserved = usage.reserve(userId, modelId, request.maxTokens() + estimateTokens(request),
                 properties.dailyTokensPerUser(), properties.dailyTokensTotal());
         if (reserved == null) {
@@ -404,8 +407,12 @@ public class AssistantService {
             tokens[0] += in;
             tokens[1] += out;
             usage.settle(reserved, userId, modelId, in, out);
+            if (e instanceof ProviderException && !guard.cancelled() && breaker.failure(providerId)) {
+                recordOutage(providerId);
+            }
             throw e;
         }
+        breaker.success(providerId);
         // The provider's own counts when it reports them; otherwise the bounds
         long in = response.inputTokens() > 0 ? response.inputTokens() : estimateTokens(request);
         long out = response.outputTokens() > 0 ? response.outputTokens()
@@ -459,6 +466,17 @@ public class AssistantService {
             };
         }
         return estimateTokens(total);
+    }
+
+    /** One audit entry and log line for operators each time a provider is taken out for a while. */
+    private void recordOutage(String providerId) {
+        try {
+            tx.executeWithoutResult(status -> audit.record("assistant.unavailable", "Assistant", null,
+                    "Provider %s failed %d times in a row; paused for %d seconds".formatted(providerId,
+                            ProviderBreaker.FAILURES, ProviderBreaker.OPEN_FOR.toSeconds())));
+        } catch (RuntimeException e) {
+            log.warn("Could not write the assistant outage audit entry", e);
+        }
     }
 
     private void record(String modelId, Set<String> used, long tokens, String outcome) {

@@ -940,6 +940,7 @@
     out_of_scope: 'I can only help with questions about this shop: stock, products, orders, sales, purchases, approvals and customer figures, and with using Depotly.',
     blocked: 'This answer was withheld because it contained something the assistant does not give out, such as code or its own instructions.',
     no_answer: 'The assistant could not find an answer to this question. Try asking it differently.',
+    unavailable: 'The assistant is temporarily unavailable. Please try again in a little while.',
   };
   const NOTICE_LABEL = {
     step_limit: 'The question needed more lookups than allowed. Try asking something narrower.',
@@ -2003,6 +2004,7 @@
     'staff.role': 'Changed a role', 'staff.deactivate': 'Deactivated an account', 'staff.password': 'Reset a password',
     'settings.update': 'Changed approval rules', 'security.session': 'Ended sessions', 'assistant.ask': 'Asked the assistant',
     'assistant.pause': 'Assistant paused',
+    'assistant.unavailable': 'Assistant provider unavailable',
   };
   const PERM_LABEL = {
     DASHBOARD_VIEW: 'Overview', ORDERS_VIEW: 'See orders', ORDERS_CREATE: 'Take orders', ORDERS_FULFIL: 'Ship orders', ORDERS_CANCEL: 'Cancel orders',

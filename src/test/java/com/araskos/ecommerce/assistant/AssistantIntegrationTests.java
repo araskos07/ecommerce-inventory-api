@@ -120,6 +120,7 @@ class AssistantIntegrationTests {
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
                 .build();
         transport.reset();
+        context.getBean(ProviderBreaker.class).reset();
     }
 
     @AfterEach
@@ -410,7 +411,11 @@ class AssistantIntegrationTests {
                     throw new ScriptedProvider.PartialFailure("x".repeat(3000));
                 });
         List<Event> events = ask(sales.token, "Stop me halfway");
-        assertThat(events).last().extracting(Event::name).isEqualTo("error");
+        // An outage: the neutral message, no strike
+        assertThat(events).last().satisfies(e -> {
+            assertThat(e.name()).isEqualTo("refusal");
+            assertThat(e.data().path("code").asString()).isEqualTo("unavailable");
+        });
         // The first call reported 120 tokens; the broken second call is estimated from what was sent and streamed
         long used = usage.usedToday(sales.id);
         assertThat(used).isGreaterThan(120 + AssistantPrompt.SYSTEM.length() / 4 + 3000 / 4);
@@ -450,9 +455,10 @@ class AssistantIntegrationTests {
                 .extracting(e -> e.data().path("name").asString()).containsExactly("stock_lookup");
 
         String failed = finish(send(owner.token, body("Again?", "anthropic:claude-opus-5-5")));
-        // The question check fails on the refused key: the question is not answered, and no provider text is shown
+        // The question check fails on the refused key: an outage message, no provider text and no strike
         assertThat(events(failed)).filteredOn(e -> e.name().equals("refusal"))
-                .extracting(e -> e.data().path("code").asString()).containsExactly("out_of_scope");
+                .extracting(e -> e.data().path("code").asString()).containsExactly("unavailable");
+        assertThat(failed).doesNotContain("credentials");
         assertThat(output.getAll()).doesNotContain(KEY);
         assertThat(failed).doesNotContain(KEY);
         String status = mvc.perform(get("/api/assistant/status").header("Authorization", "Bearer " + owner.token))

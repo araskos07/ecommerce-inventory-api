@@ -56,6 +56,20 @@ public class StaffController {
         staffService.resetPassword(id, request.password());
     }
 
+    @io.swagger.v3.oas.annotations.Operation(summary = "List staff with two-step sign-in")
+    @GetMapping("/two-factor")
+    public List<Long> twoFactorEnabled() {
+        return staffService.twoFactorEnabled();
+    }
+
+    @io.swagger.v3.oas.annotations.Operation(summary = "Reset a staff member's two-step sign-in",
+            description = "Removes their authenticator and recovery codes and ends all their sessions")
+    @PostMapping("/{id}/two-factor/reset")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetTwoFactor(@PathVariable Long id) {
+        staffService.resetTwoFactor(id);
+    }
+
     @io.swagger.v3.oas.annotations.Operation(summary = "Deactivate a staff account")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

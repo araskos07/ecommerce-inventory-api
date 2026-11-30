@@ -32,6 +32,7 @@ public class StaffService {
     private final AuditService auditService;
     private final com.araskos.ecommerce.config.DemoGuard demoGuard;
     private final com.araskos.ecommerce.session.SessionService sessionService;
+    private final com.araskos.ecommerce.auth.twofactor.TwoFactorService twoFactorService;
 
     @Transactional(readOnly = true)
     public List<UserResponse> getAll() {
@@ -102,6 +103,30 @@ public class StaffService {
         userRepository.saveAndFlush(user);
         sessionService.endAll(user.getId(), "PASSWORD_RESET");
         auditService.record("staff.password", "User", id, "Password reset for " + user.getFullName());
+    }
+
+    /**
+     * Removes a staff member's authenticator and recovery codes, for example after a lost phone, and signs them out
+     * everywhere. An owner then has to set up a new authenticator at the next sign-in.
+     */
+    @Transactional
+    public void resetTwoFactor(Long id) {
+        User user = findStaff(id);
+        if (Objects.equals(user.getId(), Actor.id())) {
+            throw new BusinessException("Another owner has to reset your two-step sign-in");
+        }
+        demoGuard.protect(user);
+        if (!twoFactorService.remove(user.getId())) {
+            throw new BusinessException("Two-step sign-in is not on for this account");
+        }
+        sessionService.endAll(user.getId(), "TWO_FACTOR_RESET");
+        auditService.record("staff.two-factor", "User", id, "Reset two-step sign-in for " + user.getFullName());
+    }
+
+    /** Staff members whose two-step sign-in is on, for the team page. */
+    @Transactional(readOnly = true)
+    public List<Long> twoFactorEnabled() {
+        return twoFactorService.enabledUserIds();
     }
 
     private User findStaff(Long id) {

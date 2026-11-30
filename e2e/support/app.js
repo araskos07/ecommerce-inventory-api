@@ -56,3 +56,17 @@ export async function openOrder(page, orderNumber) {
   await expect(panel).toBeVisible();
   return panel;
 }
+
+/**
+ * Counts the API requests the page has in flight. The returned function waits until none is left, so a test can
+ * move on only after a page has finished loading.
+ */
+export function trackRequests(page) {
+  const pending = new Set();
+  const api = (request) => new URL(request.url()).pathname.startsWith('/api/');
+  page.on('request', (r) => { if (api(r)) pending.add(r); });
+  const done = (r) => pending.delete(r);
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  return () => expect.poll(() => [...pending].map((r) => r.url())).toEqual([]);
+}

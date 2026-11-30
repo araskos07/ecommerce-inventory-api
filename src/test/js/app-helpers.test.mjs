@@ -54,6 +54,17 @@ const checks = {
     // The shelf map view draws its aisles with this helper
     assert.match(src, /const aisles = shelfAisles\(rows\);/);
   },
+  'shortcut-modifier': () => {
+    const modKey = helper('modKey');
+    // navigator.userAgentData.platform values first, then navigator.platform values
+    for (const p of ['macOS', 'iOS', 'MacIntel', 'iPhone', 'iPad']) assert.equal(modKey(p), '⌘', p);
+    for (const p of ['Windows', 'Linux', 'Android', 'Chrome OS', 'Win32', 'Linux x86_64', 'X11']) assert.equal(modKey(p), 'Ctrl', p);
+    for (const p of ['', undefined, null, 'Unknown']) assert.equal(modKey(p), 'Ctrl/⌘', String(p));
+    // Every shortcut label in the app uses the platform modifier instead of a fixed ⌘
+    assert.match(src, /const MOD = modKey\(navigator\.userAgentData\?\.platform \|\| navigator\.platform\);/);
+    assert.doesNotMatch(src, /\['⌘ |>⌘ Enter</);
+    assert.equal(src.match(/\$\{MOD\} (K|Enter)/g)?.length, 3);
+  },
   'csv-cells': async () => {
     // Runs the real saveCsv with a fake document and reads back the file it would download
     const start = src.indexOf('function saveCsv(');

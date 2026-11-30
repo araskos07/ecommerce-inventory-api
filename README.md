@@ -2,6 +2,8 @@
 
 # Depotly — Inventory & Sales Back Office
 
+[English](README.md) · [Türkçe](README.tr.md)
+
 [![CI](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml/badge.svg)](https://github.com/araskos07/ecommerce-inventory-api/actions/workflows/ci.yml)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
@@ -15,7 +17,7 @@ A full-stack Spring Boot application for running the back office of a small shop
 
 The interface comes in **English, Polish, Turkish, German and Spanish**, in a light and a dark theme, and works on a phone.
 
-![Overview](docs/screenshots/overview.jpg)
+![Overview](docs/screenshots/en/overview.jpg)
 
 More screenshots: [sales](#sales), [inventory](#inventory), [approvals and the owner console](#approvals-and-the-owner-console), [languages and phone](#on-a-phone).
 
@@ -57,13 +59,13 @@ On the first start the app simulates **five months of shop history** through its
 - CSV export of orders, products, customers, purchases, reports and the audit log
 - Customers with multiple addresses; the list shows each customer's orders, lifetime value and last order
 - Reports for any period: revenue by month and category, units sold, top customers; CSV export
-- **Global search** in the top bar (<kbd>/</kbd> or <kbd>⌘K</kbd>): orders, products and customers from the server, plus pages and actions, filtered by role
+- **Global search** in the top bar (<kbd>/</kbd> or <kbd>Ctrl K</kbd>, <kbd>⌘K</kbd> on a Mac): orders, products and customers from the server, plus pages and actions, filtered by role
 - **Notifications**: deciders hear about new requests, requesters hear about decisions
 - **Shelf map**: a top-down view of the warehouse, one aisle per category, each bin filled to its stock level
 - Reorder in one step: select low products (or "Reorder all" on the overview) and get a purchase pre-filled up to three times the reorder level
 - Searchable product picker with live line totals and over-stock warnings; bulk "mark as shipped"
 - Customer history (lifetime value, average order, all orders), product stock and price history, printable packing slips
-- Unsaved changes are never lost silently; <kbd>⌘ Enter</kbd> saves, <kbd>?</kbd> lists all keyboard shortcuts
+- Unsaved changes are never lost silently; <kbd>Ctrl Enter</kbd> (<kbd>⌘ Enter</kbd> on a Mac) saves, <kbd>?</kbd> lists all keyboard shortcuts
 - My account page with own password change and a list of signed-in devices ("sign out other devices"); light and dark theme
 - **Phone-ready**: lists turn into cards, panels open full screen, and the app can be installed on the home screen like a native app
 - **Five languages**: English, Polish, Turkish, German and Spanish. Picked from the globe button in the top bar or on the sign-in page, remembered in the browser, and defaulting to the browser language. Dates, money and numbers follow the locale, plural forms are correct per language (Polish has three), and server messages such as errors and approval summaries are translated too
@@ -87,42 +89,42 @@ All screenshots come from a fresh installation with the demo data. Each one link
 
 | | |
 |---|---|
-| ![Orders with filters, sorting and bulk shipping](docs/screenshots/orders.jpg)<br>**Orders with filters, sorting and bulk shipping** | ![Order detail with progress and a printable packing slip](docs/screenshots/order.jpg)<br>**Order detail with progress and a printable packing slip** |
-| ![New order with a searchable product picker](docs/screenshots/new-order.jpg)<br>**New order with a searchable product picker** | ![Customer history and lifetime value](docs/screenshots/customer-detail.jpg)<br>**Customer history and lifetime value** |
+| ![Orders with filters, sorting and bulk shipping](docs/screenshots/en/orders.jpg)<br>**Orders with filters, sorting and bulk shipping** | ![Order detail with progress and a printable packing slip](docs/screenshots/en/order.jpg)<br>**Order detail with progress and a printable packing slip** |
+| ![New order with a searchable product picker](docs/screenshots/en/new-order.jpg)<br>**New order with a searchable product picker** | ![Customer history and lifetime value](docs/screenshots/en/customer-detail.jpg)<br>**Customer history and lifetime value** |
 
 ### Inventory
 
 | | |
 |---|---|
-| ![Stock levels with reorder meters](docs/screenshots/stock.jpg)<br>**Stock levels with reorder meters** | ![Shelf map of the warehouse](docs/screenshots/stock-map.jpg)<br>**Shelf map of the warehouse** |
-| ![Every stock movement, with its reason](docs/screenshots/stock-history.jpg)<br>**Every stock movement, with its reason** | ![Supplier purchases and their status](docs/screenshots/purchases.jpg)<br>**Supplier purchases and their status** |
-| ![Products (German, light theme)](docs/screenshots/products-de.jpg)<br>**Products (German, light theme)** | ![Price history of a product (German)](docs/screenshots/product-price-history-de.jpg)<br>**Price history of a product (German)** |
-| ![Receiving goods: over the limit it needs approval (Spanish)](docs/screenshots/receive-goods-es.jpg)<br>**Receiving goods: over the limit it needs approval (Spanish)** | ![Category tree](docs/screenshots/categories.jpg)<br>**Category tree** |
+| ![Stock levels with reorder meters](docs/screenshots/en/stock.jpg)<br>**Stock levels with reorder meters** | ![Shelf map of the warehouse](docs/screenshots/en/stock-map.jpg)<br>**Shelf map of the warehouse** |
+| ![Every stock movement, with its reason](docs/screenshots/en/stock-history.jpg)<br>**Every stock movement, with its reason** | ![Supplier purchases and their status](docs/screenshots/en/purchases.jpg)<br>**Supplier purchases and their status** |
+| ![Products (light theme)](docs/screenshots/en/products.jpg)<br>**Products (light theme)** | ![Price history of a product](docs/screenshots/en/product-price-history.jpg)<br>**Price history of a product** |
+| ![Receiving goods: over the limit it needs approval](docs/screenshots/en/receive-goods.jpg)<br>**Receiving goods: over the limit it needs approval** | ![Category tree](docs/screenshots/en/categories.jpg)<br>**Category tree** |
 
 ### Approvals and the owner console
 
 | | |
 |---|---|
-| ![Approval inbox with the four-eyes rule](docs/screenshots/approvals.jpg)<br>**Approval inbox with the four-eyes rule** | ![Notifications for requests and decisions](docs/screenshots/notifications.jpg)<br>**Notifications for requests and decisions** |
-| ![Owner console overview](docs/screenshots/console.jpg)<br>**Owner console overview** | ![Team, chain of command and permission matrix](docs/screenshots/team.jpg)<br>**Team, chain of command and permission matrix** |
-| ![Approval limits set by the owner](docs/screenshots/approval-rules.jpg)<br>**Approval limits set by the owner** | ![Audit log (Turkish)](docs/screenshots/audit-tr.jpg)<br>**Audit log (Turkish)** |
-| ![Security page: signed-in devices and every sign-in attempt](docs/screenshots/security.jpg)<br>**Security page: signed-in devices and every sign-in attempt** | ![My account with signed-in devices](docs/screenshots/my-account.jpg)<br>**My account with signed-in devices** |
+| ![Approval inbox with the four-eyes rule](docs/screenshots/en/approvals.jpg)<br>**Approval inbox with the four-eyes rule** | ![Notifications for requests and decisions](docs/screenshots/en/notifications.jpg)<br>**Notifications for requests and decisions** |
+| ![Owner console overview](docs/screenshots/en/console.jpg)<br>**Owner console overview** | ![Team, chain of command and permission matrix](docs/screenshots/en/team.jpg)<br>**Team, chain of command and permission matrix** |
+| ![Approval limits set by the owner](docs/screenshots/en/approval-rules.jpg)<br>**Approval limits set by the owner** | ![Audit log](docs/screenshots/en/audit.jpg)<br>**Audit log** |
+| ![Security page: signed-in devices and every sign-in attempt](docs/screenshots/en/security.jpg)<br>**Security page: signed-in devices and every sign-in attempt** | ![My account with signed-in devices](docs/screenshots/en/my-account.jpg)<br>**My account with signed-in devices** |
 
 ### Everyday comfort
 
 | | |
 |---|---|
-| ![Global search across orders, products, customers and pages](docs/screenshots/search.jpg)<br>**Global search across orders, products, customers and pages** | ![Keyboard shortcuts](docs/screenshots/shortcuts.jpg)<br>**Keyboard shortcuts** |
-| ![Five languages, switched from the top bar (Polish, light theme)](docs/screenshots/languages.jpg)<br>**Five languages, switched from the top bar (Polish, light theme)** | ![Sales report for any period, with CSV export](docs/screenshots/reports-light.jpg)<br>**Sales report for any period, with CSV export** |
-| ![What the warehouse role sees (Spanish)](docs/screenshots/warehouse-view-es.jpg)<br>**What the warehouse role sees (Spanish)** | ![Sign-in page with the demo accounts](docs/screenshots/sign-in.jpg)<br>**Sign-in page with the demo accounts** |
+| ![Global search across orders, products, customers and pages](docs/screenshots/en/search.jpg)<br>**Global search across orders, products, customers and pages** | ![Keyboard shortcuts](docs/screenshots/en/shortcuts.jpg)<br>**Keyboard shortcuts** |
+| ![Five languages, switched from the top bar (light theme)](docs/screenshots/en/languages.jpg)<br>**Five languages, switched from the top bar (light theme)** | ![Sales report for any period, with CSV export](docs/screenshots/en/reports-light.jpg)<br>**Sales report for any period, with CSV export** |
+| ![What the warehouse role sees](docs/screenshots/en/warehouse-view.jpg)<br>**What the warehouse role sees** | ![Sign-in page with the demo accounts](docs/screenshots/en/sign-in.jpg)<br>**Sign-in page with the demo accounts** |
 
 ### On a phone
 
 <p>
-  <img src="docs/screenshots/mobile.jpg" alt="Overview on a phone" width="250">
-  <img src="docs/screenshots/mobile-orders.jpg" alt="Orders on a phone" width="250">
-  <img src="docs/screenshots/mobile-menu.jpg" alt="Navigation menu on a phone" width="250">
-  <img src="docs/screenshots/mobile-security.jpg" alt="Security page on a phone" width="250">
+  <img src="docs/screenshots/en/mobile.jpg" alt="Overview on a phone" width="250">
+  <img src="docs/screenshots/en/mobile-orders.jpg" alt="Orders on a phone" width="250">
+  <img src="docs/screenshots/en/mobile-menu.jpg" alt="Navigation menu on a phone" width="250">
+  <img src="docs/screenshots/en/mobile-security.jpg" alt="Security page on a phone" width="250">
 </p>
 
 ## Tech stack

@@ -386,7 +386,7 @@ class HardeningTests {
 
     private void assertReferencesFit(long product) throws Exception {
         List<String> references = JsonPath.read(body(call(owner, get("/api/stock/movements").param("productId", "" + product))
-                .andExpect(status().isOk())), "$[*].reference");
+                .andExpect(status().isOk())), "$.content[*].reference");
         assertThat(references).isNotEmpty().allSatisfy(reference -> {
             assertThat(reference.length()).isLessThanOrEqualTo(120);
             assertThat(Character.isHighSurrogate(reference.charAt(reference.length() - 1))).isFalse();

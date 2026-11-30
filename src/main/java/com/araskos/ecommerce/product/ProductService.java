@@ -41,7 +41,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public PageResponse<ProductResponse> search(String search, Long categoryId, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
         Page<Product> page = productRepository.search(term, categoryId, pageable);
         Map<Long, Stock> stocks = stocksOf(page.getContent());
         return PageResponse.of(page, p -> ProductResponse.from(p, stocks.get(p.getId())));

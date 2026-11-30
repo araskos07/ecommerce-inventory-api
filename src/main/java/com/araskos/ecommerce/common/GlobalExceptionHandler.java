@@ -71,8 +71,8 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.UNAUTHORIZED, ex.getMessage());
     }
 
-    @ExceptionHandler(org.springframework.orm.ObjectOptimisticLockingFailureException.class)
-    public ProblemDetail handleConcurrentChange(org.springframework.orm.ObjectOptimisticLockingFailureException ex) {
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ProblemDetail handleConcurrentChange(org.springframework.dao.OptimisticLockingFailureException ex) {
         return problem(HttpStatus.CONFLICT, "Someone else changed this at the same time. Reload and try again.");
     }
 

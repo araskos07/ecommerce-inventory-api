@@ -43,7 +43,7 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public PageResponse<OrderResponse> search(OrderStatus status, Long customerId, String search, Pageable pageable) {
-        String term = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
         return PageResponse.of(orderRepository.search(status, customerId, term, pageable), OrderResponse::from);
     }
 

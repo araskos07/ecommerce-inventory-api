@@ -12,5 +12,7 @@ replaces the old one and says so.
 | [0004](0004-optimistic-locking.md) | Optimistic locking with row versions, targeted row locks for invariants | accepted |
 | [0005](0005-persistent-throttling.md) | Sign-in lock and request limit counters in PostgreSQL | accepted |
 | [0006](0006-client-address-and-proxy-trust.md) | Client address and proxy trust | accepted |
+| [0007](0007-provider-agnostic-assistant.md) | Provider-agnostic, read-only assistant | accepted |
+| [0008](0008-bounded-retry-for-stock-conflicts.md) | Bounded retry for stock conflicts in create and adjust commands | accepted |
 
 The [threat model](../threat-model.md) lists the risks these decisions address and the ones that remain.

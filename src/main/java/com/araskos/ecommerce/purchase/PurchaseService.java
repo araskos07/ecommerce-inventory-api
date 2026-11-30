@@ -3,6 +3,7 @@ package com.araskos.ecommerce.purchase;
 import com.araskos.ecommerce.approval.ApprovalService;
 import com.araskos.ecommerce.approval.ApprovalType;
 import com.araskos.ecommerce.audit.AuditService;
+import com.araskos.ecommerce.common.PageResponse;
 import com.araskos.ecommerce.common.ResourceNotFoundException;
 import com.araskos.ecommerce.security.Actor;
 import com.araskos.ecommerce.settings.ApprovalRules;
@@ -15,11 +16,15 @@ import com.araskos.ecommerce.purchase.dto.PurchaseResponse;
 import com.araskos.ecommerce.stock.MovementType;
 import com.araskos.ecommerce.stock.StockService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -32,9 +37,81 @@ public class PurchaseService {
     private final ApprovalService approvalService;
     private final AuditService auditService;
 
+    public static final Map<String, String> SORTABLE = Map.of(
+            "date", "purchaseDate", "total", "totalAmount", "supplier", "supplierName", "status", "status");
+
+    public static final Sort DEFAULT_SORT = Sort.by(Sort.Direction.DESC, "purchaseDate").and(Sort.by(Sort.Direction.DESC, "id"));
+
+    private static final int MAX_SUPPLIERS = 500;
+
+    /**
+     * One page of purchases, newest first by default.
+     *
+     * @param since  only purchases dated on or after this day (null: all)
+     * @param search part of the supplier name or invoice number
+     */
     @Transactional(readOnly = true)
-    public List<PurchaseResponse> getAll() {
-        return purchaseRepository.findAllWithItems().stream().map(PurchaseResponse::from).toList();
+    public PageResponse<PurchaseResponse> search(PurchaseStatus status, LocalDate since, String search, Pageable pageable) {
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
+        return PageResponse.of(purchaseRepository.search(status, since, term, pageable), PurchaseResponse::from);
+    }
+
+    /**
+     * Every purchase matching the filter as CSV, one row per purchase, newest first. Read a page at a time,
+     * so a long history never sits in memory as entities all at once.
+     */
+    @Transactional(readOnly = true)
+    public String exportCsv(PurchaseStatus status, String search) {
+        String term = com.araskos.ecommerce.common.SearchTerm.of(search);
+        StringBuilder csv = new StringBuilder(com.araskos.ecommerce.common.Csv.row("date", "supplier", "invoice", "status",
+                "units", "total_cost_eur"));
+        org.springframework.data.domain.Page<Purchase> page;
+        int number = 0;
+        do {
+            page = purchaseRepository.search(status, null, term, PageRequest.of(number++, EXPORT_PAGE, DEFAULT_SORT));
+            for (Purchase p : page.getContent()) {
+                csv.append(com.araskos.ecommerce.common.Csv.row(p.getPurchaseDate(), p.getSupplierName(),
+                        p.getInvoiceNumber() == null ? "" : p.getInvoiceNumber(), p.getStatus(),
+                        p.getItems().stream().mapToInt(PurchaseItem::getQuantity).sum(), p.getTotalAmount()));
+            }
+        } while (page.hasNext());
+        return csv.toString();
+    }
+
+    private static final int EXPORT_PAGE = 500;
+
+    public record Total(long count, java.math.BigDecimal amount) {
+    }
+
+    public record SupplierTotal(String supplier, long purchases, java.math.BigDecimal amount) {
+    }
+
+    /** Count and amount per status, and the top received suppliers, over every purchase since a day. */
+    public record Summary(LocalDate since, long purchases, Map<PurchaseStatus, Total> byStatus, List<SupplierTotal> topSuppliers) {
+    }
+
+    @Transactional(readOnly = true)
+    public Summary summary(LocalDate since, int topSuppliers) {
+        Map<PurchaseStatus, Total> byStatus = new java.util.EnumMap<>(PurchaseStatus.class);
+        for (PurchaseStatus status : PurchaseStatus.values()) {
+            byStatus.put(status, new Total(0, java.math.BigDecimal.ZERO));
+        }
+        long purchases = 0;
+        for (Object[] row : purchaseRepository.totalsByStatus(since)) {
+            long count = ((Number) row[1]).longValue();
+            purchases += count;
+            byStatus.put((PurchaseStatus) row[0], new Total(count, row[2] == null ? java.math.BigDecimal.ZERO : (java.math.BigDecimal) row[2]));
+        }
+        List<SupplierTotal> suppliers = purchaseRepository.topSuppliers(since, PurchaseStatus.RECEIVED, PageRequest.of(0, topSuppliers))
+                .stream().map(row -> new SupplierTotal((String) row[0], ((Number) row[1]).longValue(), (java.math.BigDecimal) row[2]))
+                .toList();
+        return new Summary(since, purchases, byStatus, suppliers);
+    }
+
+    /** Supplier names used so far, for suggestions when receiving goods. */
+    @Transactional(readOnly = true)
+    public List<String> supplierNames() {
+        return purchaseRepository.findSupplierNames(PageRequest.of(0, MAX_SUPPLIERS));
     }
 
     @Transactional(readOnly = true)

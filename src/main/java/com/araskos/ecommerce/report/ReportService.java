@@ -6,12 +6,14 @@ import com.araskos.ecommerce.order.OrderItem;
 import com.araskos.ecommerce.order.OrderRepository;
 import com.araskos.ecommerce.order.OrderStatus;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -21,52 +23,73 @@ import java.util.*;
 @RequiredArgsConstructor
 public class ReportService {
 
+    private static final int TOP_CUSTOMERS = 8;
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyy-MM");
 
     private final OrderRepository orderRepository;
 
+    /** Every figure is grouped and summed by the database; no order is loaded, however long the range. */
     @Transactional(readOnly = true)
     public SalesReport sales(LocalDate from, LocalDate to) {
         validate(from, to);
-        List<Order> orders = load(from, to);
-        long cancelled = orderRepository.findSince(from.atStartOfDay(), OrderStatus.PENDING).stream()
-                .filter(o -> o.getStatus() == OrderStatus.CANCELLED && o.getCreatedAt().isBefore(to.plusDays(1).atStartOfDay()))
-                .count();
+        LocalDateTime start = from.atStartOfDay();
+        LocalDateTime end = to.plusDays(1).atStartOfDay();
+        OrderStatus excluded = OrderStatus.CANCELLED;
 
-        BigDecimal revenue = BigDecimal.ZERO;
+        Object[] totals = orderRepository.reportTotals(start, end, excluded).getFirst();
+        BigDecimal revenue = totals[0] == null ? BigDecimal.ZERO : (BigDecimal) totals[0];
+        int orders = toInt(totals[1]);
+        long cancelled = orderRepository.countByStatusBetween(OrderStatus.CANCELLED, start, end);
+
         int units = 0;
         Map<String, SalesReport.Slice> byCategory = new HashMap<>();
-        Map<String, SalesReport.Slice> byMonth = new TreeMap<>();
-        Map<Long, SalesReport.CustomerTotal> byCustomer = new HashMap<>();
+        for (Object[] row : orderRepository.reportByCategory(start, end, excluded)) {
+            String category = row[0] != null ? (String) row[0] : "Uncategorised";
+            int quantity = toInt(row[2]);
+            units += quantity;
+            byCategory.merge(category, new SalesReport.Slice(category, (BigDecimal) row[1], quantity), ReportService::add);
+        }
 
+        Map<String, SalesReport.Slice> byMonth = new TreeMap<>();
         for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
             byMonth.put(m.format(MONTH), new SalesReport.Slice(m.format(MONTH), BigDecimal.ZERO, 0));
         }
-
-        for (Order order : orders) {
-            revenue = revenue.add(order.getTotalAmount());
-            int orderUnits = 0;
-            for (OrderItem item : order.getItems()) {
-                orderUnits += item.getQuantity();
-                String category = item.getProduct().getCategory() != null
-                        ? item.getProduct().getCategory().getName() : "Uncategorised";
-                byCategory.merge(category, new SalesReport.Slice(category, item.getLineTotal(), item.getQuantity()), ReportService::add);
-            }
-            units += orderUnits;
-            String month = order.getCreatedAt().format(MONTH);
-            byMonth.merge(month, new SalesReport.Slice(month, order.getTotalAmount(), orderUnits), ReportService::add);
-            var c = order.getCustomer();
-            byCustomer.merge(c.getId(), new SalesReport.CustomerTotal(c.getId(), c.getFullName(), c.getEmail(), 1, order.getTotalAmount()),
-                    (a, b) -> new SalesReport.CustomerTotal(a.customerId(), a.name(), a.email(), a.orders() + b.orders(), a.revenue().add(b.revenue())));
+        for (Object[] row : orderRepository.reportRevenueByMonth(start, end, excluded)) {
+            String month = month(row);
+            byMonth.merge(month, new SalesReport.Slice(month, (BigDecimal) row[2], 0), ReportService::add);
+        }
+        for (Object[] row : orderRepository.reportUnitsByMonth(start, end, excluded)) {
+            String month = month(row);
+            byMonth.merge(month, new SalesReport.Slice(month, BigDecimal.ZERO, toInt(row[2])), ReportService::addUnits);
         }
 
-        BigDecimal average = orders.isEmpty() ? BigDecimal.ZERO
-                : revenue.divide(BigDecimal.valueOf(orders.size()), 2, RoundingMode.HALF_UP);
+        List<SalesReport.CustomerTotal> topCustomers = orderRepository
+                .reportTopCustomers(start, end, excluded, PageRequest.of(0, TOP_CUSTOMERS)).stream()
+                .map(row -> new SalesReport.CustomerTotal((Long) row[0], row[1] + " " + row[2], (String) row[3],
+                        toInt(row[4]), (BigDecimal) row[5]))
+                .toList();
 
-        return new SalesReport(from, to, revenue, orders.size(), units, average, (int) cancelled,
-                byCategory.values().stream().sorted(Comparator.comparing(SalesReport.Slice::revenue).reversed()).toList(),
+        BigDecimal average = orders == 0 ? BigDecimal.ZERO
+                : revenue.divide(BigDecimal.valueOf(orders), 2, RoundingMode.HALF_UP);
+
+        return new SalesReport(from, to, revenue, orders, units, average, Math.toIntExact(cancelled),
+                byCategory.values().stream().sorted(Comparator.comparing(SalesReport.Slice::revenue).reversed()
+                        .thenComparing(SalesReport.Slice::label)).toList(),
                 new ArrayList<>(byMonth.values()),
-                byCustomer.values().stream().sorted(Comparator.comparing(SalesReport.CustomerTotal::revenue).reversed()).limit(8).toList());
+                topCustomers);
+    }
+
+    private static String month(Object[] row) {
+        return YearMonth.of(toInt(row[0]), toInt(row[1])).format(MONTH);
+    }
+
+    private static int toInt(Object value) {
+        return value == null ? 0 : Math.toIntExact(((Number) value).longValue());
+    }
+
+    // Revenue already counted by the revenue query; only the units are added here
+    private static SalesReport.Slice addUnits(SalesReport.Slice a, SalesReport.Slice b) {
+        return new SalesReport.Slice(a.label(), a.revenue(), a.units() + b.units());
     }
 
     /** One CSV row per order line, ready for Excel or Google Sheets. */

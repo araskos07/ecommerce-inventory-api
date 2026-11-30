@@ -1,5 +1,4 @@
 // Orders: the list, one order's panel and the new-order form.
-import { editCustomer } from '../../app.js';
 import { api, download, get } from '../api.js';
 import { $, $$, view } from '../dom.js';
 import { MOD, dateTime, money, plural, t } from '../format.js';
@@ -8,6 +7,7 @@ import { debounce, esc } from '../helpers.js';
 import { I } from '../icons.js';
 import { linesEditor } from '../lines.js';
 import { sentForApproval } from './approvals.js';
+import { editCustomer } from './customers.js';
 import { route } from '../router.js';
 import { can, lookups, rules } from '../session.js';
 import { drawer, toast } from '../ui.js';

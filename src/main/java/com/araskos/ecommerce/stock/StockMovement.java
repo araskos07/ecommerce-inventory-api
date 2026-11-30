@@ -39,6 +39,11 @@ public class StockMovement {
     @Column(length = 120)
     private String reference;
 
+    // The person who made the change; for an approved request the one who asked for it. Null for the system
+    // and for rows older than V12.
+    @Column(name = "created_by")
+    private Long createdById;
+
     @CreationTimestamp
     @Column(name = "created_datetime", nullable = false, updatable = false)
     private LocalDateTime createdAt;

@@ -41,9 +41,9 @@ lines, products have a price history, categories form a tree).
 - Feature packages keep related code together, but the boundaries are a convention: nothing in the build
   stops one package from using another's internals. Reviews have to keep cross-feature calls going through
   services.
-- The front end is one large script ([`app.js`](../../src/main/resources/static/js/app.js)). It loads fast
-  and needs no tooling, but it has no module boundaries and no type checks, and browser behaviour is tested
-  only through a few helper tests.
+- The front end started as one large script. It is now split into native ES modules, one per area and page,
+  loaded by [`app.js`](../../src/main/resources/static/js/app.js) without a build step. It still has no type
+  checks; browser behaviour is covered by helper checks under Node.js and by Playwright tests in `e2e/`.
 - Scaling out means running more identical instances; every piece of shared state is already in
   PostgreSQL, so that works without code changes.
 
@@ -56,7 +56,7 @@ lines, products have a price history, categories form a tree).
   touch many packages, and the feature boundaries would be invisible.
 - **A front-end framework with a build pipeline** (React, Angular). Rejected for now: it adds a toolchain,
   a dependency tree to keep patched and a separate deployment for an interface that is mostly forms and
-  tables. Splitting `app.js` into native ES modules is the expected next step if it keeps growing.
+  tables. Splitting the single script into native ES modules was the expected next step and has since been done.
 - **MySQL or a document store.** PostgreSQL was chosen for its transactional guarantees, partial unique
   indexes (used for "one pending request per target"), `ON CONFLICT` and row locks, and because the common
   hosting platforms offer it managed.

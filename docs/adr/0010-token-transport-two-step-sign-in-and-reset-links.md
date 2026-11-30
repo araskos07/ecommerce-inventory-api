@@ -18,7 +18,7 @@ description was public everywhere.
 - **Access token**: the same HS256 JWT as before (session id as `jti`, checked against the session row on every
   request), now with a `use: access` claim and a lifetime of 15 minutes (`app.jwt.expiration-minutes`), never
   beyond the session's end. The browser keeps it in a JavaScript closure only
-  ([`app.js`](../../src/main/resources/static/js/app.js), `createTokenStore`). Nothing about the session is in
+  ([`helpers.js`](../../src/main/resources/static/js/app/helpers.js), `createTokenStore`). Nothing about the session is in
   `localStorage` or `sessionStorage`; a token left there by an older version is removed on load. The theme,
   language and assistant model choices stay in `localStorage`.
 - **Refresh token**: 256 random bits in the cookie `__Host-depotly-refresh` with `HttpOnly; Secure;

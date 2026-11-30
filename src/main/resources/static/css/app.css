@@ -16,7 +16,7 @@
   --select: #e3f1f1;
   --ink: #16191d;
   --ink-2: #4f575f;
-  --ink-3: #848b93;
+  --ink-3: #636b73;
   --line: #dde1e5;
   --line-2: #c9ced4;
   --accent: #0d6c72;
@@ -25,7 +25,7 @@
   --accent-ink: #ffffff;
   --ok: #18794e;
   --ok-soft: #e3f3ea;
-  --warn: #a65a12;
+  --warn: #9a520f;
   --warn-soft: #fbeedd;
   --danger: #c0262d;
   --danger-soft: #fbe5e6;
@@ -54,7 +54,7 @@
   --select: #12312f;
   --ink: #e4e7ea;
   --ink-2: #a5acb3;
-  --ink-3: #737b83;
+  --ink-3: #8e959c;
   --line: #262c32;
   --line-2: #343b42;
   --accent: #3fb6bb;
@@ -133,6 +133,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .theme-dark { display: none; }
 :root[data-theme="dark"] .theme-dark { display: block; }
 :root[data-theme="dark"] .theme-light { display: none; }
+:root[data-theme="dark"] .bar-btn .count, :root[data-theme="dark"] .badge { color: #1b1f24; }
 
 .gsearch { position: relative; flex: 0 1 520px; margin: 0 auto 0 12px; }
 .gsearch > svg { z-index: 1; position: absolute; left: 10px; top: 9px; color: var(--bar-ink-2); }

@@ -23,26 +23,26 @@ class LoginThrottleTest {
     @Test
     void locksAnAddressAfterFiveWrongPasswordsAndUnlocksAfterFifteenMinutes() {
         for (int i = 0; i < LoginThrottle.MAX_FAILURES - 1; i++) {
-            throttle.failed("Ana@Shop.local");
+            throttle.failed("Ana@Shop.local", "192.0.2.1");
         }
-        assertThatCode(() -> throttle.check("ana@shop.local")).doesNotThrowAnyException();
+        assertThatCode(() -> throttle.check("ana@shop.local", "192.0.2.1")).doesNotThrowAnyException();
 
-        throttle.failed("ana@shop.local");
-        assertThatThrownBy(() -> throttle.check(" ANA@shop.local "))
+        throttle.failed("ana@shop.local", "192.0.2.1");
+        assertThatThrownBy(() -> throttle.check(" ANA@shop.local ", "192.0.2.1"))
                 .isInstanceOf(TooManyAttemptsException.class)
                 .hasMessage("Too many failed sign-ins. Try again in 15 minutes.");
 
         now = now.plus(LoginThrottle.LOCK).plus(Duration.ofSeconds(1));
-        assertThatCode(() -> throttle.check("ana@shop.local")).doesNotThrowAnyException();
+        assertThatCode(() -> throttle.check("ana@shop.local", "192.0.2.1")).doesNotThrowAnyException();
     }
 
     @Test
     void aSuccessfulSignInClearsEarlierMistakes() {
         for (int i = 0; i < LoginThrottle.MAX_FAILURES - 1; i++) {
-            throttle.failed("ola@shop.local");
+            throttle.failed("ola@shop.local", "192.0.2.1");
         }
-        throttle.succeeded("ola@shop.local");
-        throttle.failed("ola@shop.local");
-        assertThatCode(() -> throttle.check("ola@shop.local")).doesNotThrowAnyException();
+        throttle.succeeded("ola@shop.local", "192.0.2.1");
+        throttle.failed("ola@shop.local", "192.0.2.1");
+        assertThatCode(() -> throttle.check("ola@shop.local", "192.0.2.1")).doesNotThrowAnyException();
     }
 }

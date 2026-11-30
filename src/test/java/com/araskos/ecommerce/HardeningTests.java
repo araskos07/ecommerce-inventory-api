@@ -105,6 +105,26 @@ class HardeningTests {
         assertStock(other, 0);
     }
 
+    @Test
+    void failedSignInsLockOnlyTheEmailAndClientPair() throws Exception {
+        String email = unique("victim");
+        userService.create(new CreateUserRequest("Test", "Staff", email, null, "Secret123!", Role.SALES));
+        String attacker = clientIp();
+        String victim = clientIp();
+        for (int i = 0; i < 5; i++) login(email, "Wrong123!", attacker).andExpect(status().isUnauthorized());
+        login(email.toUpperCase(Locale.ROOT), "Secret123!", attacker).andExpect(status().isTooManyRequests());
+        login(email, "Secret123!", victim).andExpect(status().isOk());
+        login(email, "Secret123!", attacker).andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void clientLimitStillAppliesAcrossDifferentAccounts() throws Exception {
+        String ip = clientIp();
+        for (int i = 0; i < 20; i++) login(unique("unknown"), "Wrong123!", ip).andExpect(status().isUnauthorized());
+        login(unique("unknown"), "Wrong123!", ip).andExpect(status().isTooManyRequests());
+        login(unique("unknown"), "Wrong123!", clientIp()).andExpect(status().isUnauthorized());
+    }
+
     private String staff(Role role) throws Exception {
         String email = unique("staff");
         userService.create(new CreateUserRequest("Test", role.label(), email, null, "Secret123!", role));

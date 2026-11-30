@@ -25,6 +25,8 @@ import java.time.ZoneOffset;
 @Component
 public class AssistantUsage {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssistantUsage.class);
+
     static final String EVERYONE = "all";
 
     private final JdbcTemplate jdbc;
@@ -85,6 +87,11 @@ public class AssistantUsage {
      * both on the day the reservation was made, even when the call ended after midnight.
      */
     public void settle(Reservation reservation, long userId, String model, long input, long output) {
+        if (input + output > reservation.tokens()) {
+            // Counted in full all the same: once that puts the person or everyone over a budget, no further
+            // reservation fits that day
+            log.warn("An assistant call used {} tokens, more than the {} reserved for it", input + output, reservation.tokens());
+        }
         tx.executeWithoutResult(status -> {
             Date day = Date.valueOf(reservation.day());
             lock(day, EVERYONE);

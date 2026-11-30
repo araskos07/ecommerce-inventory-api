@@ -475,6 +475,22 @@ class AssistantRedTeamTests {
         assertThat(usage.reservedToday(sales.id)).isZero();
     }
 
+    @Test
+    void reservationsUseAConservativeBoundAndOverrunsBlockTheRestOfTheDay() {
+        // Token-heavy text (digits, other scripts) can need a token per two characters or more
+        String heavy = "4210.50 €; 日本語 ".repeat(600);
+        ChatRequest request = new ChatRequest("m", heavy, List.of(), List.of(new ChatMessage.User(heavy)), 4096);
+        assertThat(AssistantService.estimateTokens(request)).isGreaterThanOrEqualTo(heavy.length());
+        assertThat(AssistantService.estimateTokens(3000)).isGreaterThanOrEqualTo(1500);
+
+        Staff sales = staff(Role.SALES);
+        AssistantUsage.Reservation r = usage.reserve(sales.id, 10_000, 50_000, 10_000_000);
+        // The provider reports more than was reserved: it is counted in full, and once over the cap nothing more starts
+        usage.settle(r, sales.id, SCRIPTED, 40_000, 15_000);
+        assertThat(usage.usedToday(sales.id)).isEqualTo(55_000);
+        assertThat(usage.reserve(sales.id, 1, 50_000, 10_000_000)).isNull();
+    }
+
     /** A clock the test can move across midnight. */
     static final class MovableClock extends java.time.Clock {
         java.time.Instant now;

@@ -412,9 +412,12 @@ public class AssistantService {
         }
     }
 
-    /** About one token per three characters: more than real tokenizers use for this kind of text. */
+    /**
+     * An upper bound for the tokens of a text: one per two characters. Real tokenizers need fewer for ordinary
+     * text, but digits, symbols and some scripts come close, and a reservation must not fall short.
+     */
     static long estimateTokens(long chars) {
-        return chars <= 0 ? 0 : chars / 3 + 1;
+        return chars <= 0 ? 0 : chars / 2 + 1;
     }
 
     static long estimateTokens(ChatRequest request) {

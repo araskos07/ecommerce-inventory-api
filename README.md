@@ -208,11 +208,22 @@ src/main/java/com/araskos/ecommerce
 
 ### Option 1: Docker (nothing else to install)
 
+To try the demo shop with the published demo accounts:
+
 ```bash
+docker compose -f docker-compose.demo.yml up --build
+```
+
+To run your own installation, put two secrets into a git-ignored `.env` file first; Compose refuses to start
+without them and never turns on demo mode:
+
+```bash
+cp .env.example .env
+# fill in JWT_SECRET and TOTP_ENCRYPTION_KEY, e.g. with: openssl rand -base64 32
 docker compose up --build
 ```
 
-Compose starts the app as a public demo (`DEMO_MODE=true`). For anything else set `DEMO_MODE=false` with `JWT_SECRET` and `TOTP_ENCRYPTION_KEY`.
+The demo file runs as its own Compose project, so its database never mixes with your installation's.
 
 ### Option 2: Local Java and PostgreSQL
 

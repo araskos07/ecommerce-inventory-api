@@ -208,11 +208,22 @@ src/main/java/com/araskos/ecommerce
 
 ### Seçenek 1: Docker (başka bir şey kurmanız gerekmez)
 
+Yayımlanmış demo hesaplarıyla demo mağazayı denemek için:
+
 ```bash
+docker compose -f docker-compose.demo.yml up --build
+```
+
+Kendi kurulumunuzu çalıştırmak için önce git tarafından yok sayılan bir `.env` dosyasına iki sır yazın; Compose
+bunlar olmadan başlamaz ve demo modunu asla açmaz:
+
+```bash
+cp .env.example .env
+# JWT_SECRET ve TOTP_ENCRYPTION_KEY değerlerini doldurun, örneğin: openssl rand -base64 32
 docker compose up --build
 ```
 
-Compose uygulamayı herkese açık demo olarak başlatır (`DEMO_MODE=true`). Başka her kullanım için `DEMO_MODE=false` ile birlikte `JWT_SECRET` ve `TOTP_ENCRYPTION_KEY` verin.
+Demo dosyası ayrı bir Compose projesi olarak çalışır; veritabanı kendi kurulumunuzunkiyle asla karışmaz.
 
 ### Seçenek 2: Yerel Java ve PostgreSQL
 

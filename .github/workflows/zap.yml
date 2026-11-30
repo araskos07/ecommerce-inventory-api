@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Start application and database
-        run: docker compose up -d --build
+        run: docker compose -f docker-compose.demo.yml up -d --build
 
       - name: Wait for application health
         shell: bash
@@ -28,7 +28,7 @@ jobs:
             fi
             sleep 5
           done
-          docker compose logs
+          docker compose -f docker-compose.demo.yml logs
           exit 1
 
       - name: Run passive baseline scan
@@ -42,8 +42,8 @@ jobs:
 
       - name: Show application logs
         if: failure()
-        run: docker compose logs
+        run: docker compose -f docker-compose.demo.yml logs
 
       - name: Stop application and database
         if: always()
-        run: docker compose down --volumes
+        run: docker compose -f docker-compose.demo.yml down --volumes

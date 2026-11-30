@@ -132,7 +132,10 @@ of that person and is audited; used, replaced and expired links and links of dea
   reuse and the person signs in again. This is rare and errs on the safe side.
 - Over plain HTTP on a host other than `localhost` browsers drop the Secure cookie; `SESSION_COOKIE_SECURE=false`
   exists for that test setup only.
-- Every deployment needs two secrets. The hosting blueprint generates both; Docker Compose starts the demo.
+- Every deployment needs two secrets. The hosting blueprint generates both; `docker-compose.yml` requires them
+  from a git-ignored `.env` (see `.env.example`) and keeps `DEMO_MODE` off, while the demo has its own file and
+  Compose project (`docker-compose.demo.yml`), which the passive web scan uses. An existing installation can never
+  slip into demo mode by an upgrade.
 - Losing `TOTP_ENCRYPTION_KEY` makes every authenticator unreadable; recovery codes and the owner reset still work.
 - The owner's role in password resets shrinks to handing over a link; owners can no longer know a staff
   member's password.

@@ -23,8 +23,13 @@ public class DemoGuard {
         this.enabled = enabled;
     }
 
+    /** True for the four published demo accounts while DEMO_MODE is on. */
+    public boolean isDemoAccount(User user) {
+        return enabled && user.getEmail() != null && DEMO_ACCOUNTS.contains(user.getEmail().toLowerCase(java.util.Locale.ROOT));
+    }
+
     public void protect(User user) {
-        if (enabled && user.getEmail() != null && DEMO_ACCOUNTS.contains(user.getEmail().toLowerCase(java.util.Locale.ROOT))) {
+        if (isDemoAccount(user)) {
             throw new BusinessException("This is a public demo: the demo accounts cannot be changed. Add a new team member to try it.");
         }
     }

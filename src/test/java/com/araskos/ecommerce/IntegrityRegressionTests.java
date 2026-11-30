@@ -128,6 +128,22 @@ class IntegrityRegressionTests {
                 String.class, purchaseId)).isEqualTo(note);
     }
 
+    @Test
+    void customerStatsCountOnlyTheOrdersThatMakeUpTheLifetimeValue() throws Exception {
+        long productId = productWithStock(5);
+        long customerId = customer();
+        String order = "{\"customerId\":%d,\"items\":[{\"productId\":%d,\"quantity\":1}]}".formatted(customerId, productId);
+        call(sales, post("/api/orders", order)).andExpect(status().isCreated());
+        long cancelled = idOf(call(sales, post("/api/orders", order)).andExpect(status().isCreated()));
+        call(manager, post("/api/orders/" + cancelled + "/cancel", "{}")).andExpect(status().isOk());
+
+        String stats = body(call(owner, get("/api/customers/stats")).andExpect(status().isOk()));
+        String row = "$[?(@.customerId == %d)]".formatted(customerId);
+        assertThat((java.util.List<Object>) JsonPath.read(stats, row + ".orders")).containsExactly(2);
+        assertThat((java.util.List<Object>) JsonPath.read(stats, row + ".countedOrders")).containsExactly(1);
+        assertThat((java.util.List<Object>) JsonPath.read(stats, row + ".spent")).containsExactly(10.0);
+    }
+
     // ---------- helpers ----------
 
     private long productWithStock(int quantity) throws Exception {
@@ -176,6 +192,10 @@ class IntegrityRegressionTests {
 
     private static String body(ResultActions result) throws Exception {
         return result.andReturn().getResponse().getContentAsString();
+    }
+
+    private static MockHttpServletRequestBuilder get(String url) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url);
     }
 
     private static MockHttpServletRequestBuilder delete(String url) {

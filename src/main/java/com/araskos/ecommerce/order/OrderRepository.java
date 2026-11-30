@@ -76,6 +76,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("""
             select o.customer.id as customerId, count(o) as orders,
                    sum(case when o.status <> :excluded then o.totalAmount else null end) as spent,
+                   sum(case when o.status <> :excluded then 1 else 0 end) as countedOrders,
                    max(o.createdAt) as lastOrderAt
             from Order o
             where o.deletedAt is null
@@ -87,6 +88,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
         Long getCustomerId();
         Long getOrders();
         java.math.BigDecimal getSpent();
+        Long getCountedOrders();
         LocalDateTime getLastOrderAt();
     }
 }

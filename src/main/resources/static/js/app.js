@@ -1150,6 +1150,9 @@
     paint();
   }
 
+  // One customer's lifetime figures from /api/customers/stats, which covers every order (an order page holds at most 100)
+  const customerTotals = (statRows, id) => statRows.find((r) => String(r.customerId) === String(id)) || { orders: 0, countedOrders: 0, spent: 0, lastOrderAt: null };
+
   async function editCustomer(id) {
     const edit = can('CUSTOMERS_MANAGE');
     if (!id) {
@@ -1160,11 +1163,11 @@
     drawer.open(u.fullName, '', null, { tabs: [
       { id: 'details', label: 'Details', render: async () => customerForm(u, edit) + await addressesHtml(id, edit), mount: (body) => mountCustomerForm(body, u) },
       ...(can('ORDERS_VIEW') ? [{ id: 'orders', label: 'Orders', render: async () => {
-        const page = await get(`/api/orders?customerId=${id}&size=100&sort=created_desc`);
-        const live = page.content.filter((o) => o.status !== 'CANCELLED');
-        const spent = live.reduce((s, o) => s + Number(o.totalAmount), 0);
+        const [page, statRows] = await Promise.all([get(`/api/orders?customerId=${id}&size=100&sort=created_desc`), get('/api/customers/stats')]);
+        const totals = customerTotals(statRows, id);
+        const spent = Number(totals.spent);
         return `<div class="kv-strip"><div><span>${t('Orders')}</span><strong>${page.totalElements}</strong></div><div><span>${t('Lifetime value')}</span><strong>${money(spent)}</strong></div>
-          <div><span>${t('Average order')}</span><strong>${live.length ? money(spent / live.length) : '—'}</strong></div><div><span>${t('Last order')}</span><strong style="font-size:13px">${page.content[0] ? date(page.content[0].createdAt) : '—'}</strong></div></div>
+          <div><span>${t('Average order')}</span><strong>${totals.countedOrders ? money(spent / totals.countedOrders) : '—'}</strong></div><div><span>${t('Last order')}</span><strong style="font-size:13px">${page.content[0] ? date(page.content[0].createdAt) : '—'}</strong></div></div>
           <div class="grid-wrap"><table><thead><tr><th>${t('Order')}</th><th>${t('Placed')}</th><th>${t('Status')}</th><th class="num">${t('Total')}</th></tr></thead><tbody>
           ${page.content.map((o) => `<tr class="clickable" data-order="${o.id}"><td class="strong">${esc(o.orderNumber)}</td><td class="muted">${dateTime(o.createdAt)}</td><td>${statusPill(o.status)}</td><td class="num strong">${money(o.totalAmount)}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${t('No orders yet')}</td></tr>`}
           </tbody></table></div>`;

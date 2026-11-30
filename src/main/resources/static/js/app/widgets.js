@@ -28,9 +28,11 @@ export const cell = (title, sub) => `<div class="cell-title">${title}</div>${sub
 export function meter(qty, threshold) {
   const scale = Math.max(threshold * 4, qty, 10);
   const cls = qty === 0 ? 'low out' : qty <= threshold ? 'low' : '';
-  return `<div class="meter ${cls}" title="${esc(t('{q} on hand, reorder at {r}', { q: qty, r: threshold }))}">
-    <div class="meter-track"><div class="meter-fill" style="width:${Math.min(100, (qty / scale) * 100)}%"></div><div class="meter-mark" style="left:${Math.min(100, (threshold / scale) * 100)}%"></div></div>
-    <span class="meter-qty">${qty}</span></div>`;
+  const text = esc(t('{q} on hand, reorder at {r}', { q: qty, r: threshold }));
+  // The bar is drawn for the eye; screen readers read the same sentence the tooltip shows
+  return `<div class="meter ${cls}" title="${text}">
+    <div class="meter-track" aria-hidden="true"><div class="meter-fill" style="width:${Math.min(100, (qty / scale) * 100)}%"></div><div class="meter-mark" style="left:${Math.min(100, (threshold / scale) * 100)}%"></div></div>
+    <span class="meter-qty" aria-hidden="true">${qty}</span><span class="sr-only">${text}</span></div>`;
 }
 
 /**

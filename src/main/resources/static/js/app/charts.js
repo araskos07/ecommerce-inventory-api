@@ -14,6 +14,10 @@ export function sparkline(values) {
   const pts = values.map((v, i) => `${(i / Math.max(values.length - 1, 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}"/></svg>`;
 }
+/**
+ * Bars per day or month. Screen readers get the same figures as a table: the drawing is labelled as one image and
+ * the values of single bars would otherwise only be reachable by pointing at them.
+ */
 export function barChart(points, { monthly = false } = {}) {
   const w = 640, h = 190, padL = 58, padB = 20, padT = 16;
   const max = Math.max(...points.map((d) => Number(d.total)), 1);
@@ -32,10 +36,16 @@ export function barChart(points, { monthly = false } = {}) {
       <text class="tip" x="${x + bw * 0.32}" y="${h - padB - bh - 5}" text-anchor="middle">${(Number(d.total) >= 10000 ? moneyShort(d.total) : moneyRound(d.total))}</text>
       ${monthly || i % 2 === (points.length - 1) % 2 ? `<text class="axis" x="${x + bw * 0.32}" y="${h - 4}" text-anchor="middle">${!monthly && last ? t('Today') : label}</text>` : ''}</g>`;
   }).join('');
-  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${monthly ? t('Revenue by month') : t('Sales, last 14 days')}">${grid_}${bars}</svg>`;
+  const title = monthly ? t('Revenue by month') : t('Sales, last 14 days');
+  const rows = points.map((d) => `<tr><th scope="row">${esc(monthly ? d.label : new Date(d.date).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'long' }))}</th>
+    <td>${money(d.total)}</td>${monthly ? '' : `<td>${plural(d.orders, 'order')}</td>`}</tr>`).join('');
+  const table = `<table class="sr-only"><caption>${esc(title)}</caption><thead><tr><th scope="col">${t(monthly ? 'Period' : 'Date')}</th>
+    <th scope="col">${t('Revenue')}</th>${monthly ? '' : `<th scope="col">${t('Orders')}</th>`}</tr></thead><tbody>${rows}</tbody></table>`;
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">${grid_}${bars}</svg>${table}`;
 }
+/** Horizontal bars; each one is a list item with its label and value as text, the bar itself is decoration. */
 export function hbars(slices, valueFn, labelFn) {
   const max = Math.max(...slices.map(valueFn), 1);
   return `<ul class="hbars">${slices.map((s) => `<li><div class="lbl"><span>${esc(s.label)}</span><span class="strong">${labelFn(s)}</span></div>
-    <div class="track"><span style="--w:${(valueFn(s) / max) * 100}%"></span></div></li>`).join('')}</ul>`;
+    <div class="track" aria-hidden="true"><span style="--w:${(valueFn(s) / max) * 100}%"></span></div></li>`).join('')}</ul>`;
 }

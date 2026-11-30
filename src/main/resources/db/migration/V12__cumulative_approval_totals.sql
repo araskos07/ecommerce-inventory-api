@@ -26,17 +26,25 @@ update buying b set created_by = (
     order by l.id limit 1)
 where b.created_by is null;
 
--- Backfill, manual adjustments: an approved request applied within seconds of the movement belongs to the
--- person who asked for it; any other adjustment to the author of its "stock.adjust" audit entry, written in
--- the same transaction with the same change and resulting quantity. Sales, deliveries and adjustments
--- without such a trace (made by the system) stay without an author.
+-- Backfill, manual adjustments. An approved request applied within seconds of the movement, for the same
+-- product and change, belongs to the person who asked for it, but only when the match is one to one: exactly
+-- one such request for the movement and exactly one such movement for the request. Any other adjustment
+-- goes to the author of its "stock.adjust" audit entry, written in the same transaction with the same change
+-- and resulting quantity, again only when exactly one entry matches. Ambiguous matches, sales, deliveries
+-- and adjustments without such a trace (made by the system) stay without an author.
 update stock_movements m set created_by = (
     select a.requested_by_id from approval_requests a
     where a.type = 'STOCK_ADJUSTMENT' and a.status = 'APPROVED' and a.target_id = m.product_id
       and a.quantity = m.quantity_change and a.requested_by_id is not null
       and a.decided_datetime between m.created_datetime - interval '5 seconds' and m.created_datetime + interval '5 seconds'
-    order by abs(extract(epoch from a.decided_datetime - m.created_datetime)), a.id limit 1)
-where m.type = 'ADJUSTMENT' and m.created_by is null;
+      and (select count(*) from stock_movements o
+           where o.type = 'ADJUSTMENT' and o.product_id = a.target_id and o.quantity_change = a.quantity
+             and o.created_datetime between a.decided_datetime - interval '5 seconds' and a.decided_datetime + interval '5 seconds') = 1)
+where m.type = 'ADJUSTMENT' and m.created_by is null
+  and (select count(*) from approval_requests a
+       where a.type = 'STOCK_ADJUSTMENT' and a.status = 'APPROVED' and a.target_id = m.product_id
+         and a.quantity = m.quantity_change and a.requested_by_id is not null
+         and a.decided_datetime between m.created_datetime - interval '5 seconds' and m.created_datetime + interval '5 seconds') = 1;
 update stock_movements m set created_by = (
     select l.actor_id from audit_logs l
     where l.action = 'stock.adjust' and l.entity_type = 'Product' and l.entity_id = m.product_id
@@ -44,9 +52,15 @@ update stock_movements m set created_by = (
                          || ' (now ' || m.quantity_after || '): %'
       and l.details not like '%(approved request #%'
       and l.created_datetime between m.created_datetime - interval '5 seconds' and m.created_datetime + interval '5 seconds'
-      and exists (select 1 from users u where u.id = l.actor_id)
-    order by abs(extract(epoch from l.created_datetime - m.created_datetime)), l.id limit 1)
-where m.type = 'ADJUSTMENT' and m.created_by is null;
+      and exists (select 1 from users u where u.id = l.actor_id))
+where m.type = 'ADJUSTMENT' and m.created_by is null
+  and (select count(*) from audit_logs l
+       where l.action = 'stock.adjust' and l.entity_type = 'Product' and l.entity_id = m.product_id
+         and l.details like '% ' || case when m.quantity_change > 0 then '+' else '' end || m.quantity_change
+                            || ' (now ' || m.quantity_after || '): %'
+         and l.details not like '%(approved request #%'
+         and l.created_datetime between m.created_datetime - interval '5 seconds' and m.created_datetime + interval '5 seconds'
+         and exists (select 1 from users u where u.id = l.actor_id)) = 1;
 
 -- One row per person and product or supplier, locked while their 24-hour total is checked, so two parallel
 -- actions of the same person cannot both pass the check on totals that do not include each other

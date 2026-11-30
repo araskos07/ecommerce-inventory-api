@@ -430,6 +430,20 @@ class PostgresIntegrationTests {
         jdbc.update("insert into " + s + "audit_logs (actor_id, actor_name, action, entity_type, entity_id, details, created_datetime)"
                 + " values (?, 'Old Manager', 'stock.adjust', 'Product', ?, 'Kettle -20 (now 76): Count (approved request #1)',"
                 + " now() + interval '1 minute')", manager, product);
+        // Another product: a direct adjustment by someone else, same change, two seconds after an approved one
+        Long other = jdbc.queryForObject("insert into " + s + "users (first_name, last_name, email, password_hash, role,"
+                + " created_datetime, updated_datetime) values ('Other', 'Staff', 'other@test.local', 'x', 'WAREHOUSE', now(), now())"
+                + " returning id", Long.class);
+        Long toaster = jdbc.queryForObject("insert into " + s + "products (name, sku, current_price, created_datetime, updated_datetime)"
+                + " values ('Toaster', 'T-1', 10, now(), now()) returning id", Long.class);
+        Long approvedTwin = movement(s, toaster, -20, 80, "now() + interval '3 minutes'");
+        jdbc.update("insert into " + s + "approval_requests (type, status, target_id, quantity, summary, requested_by_id, requested_by_name,"
+                + " decided_by_id, decided_by_name, decided_datetime, created_datetime) values ('STOCK_ADJUSTMENT', 'APPROVED', ?, -20,"
+                + " 'Adjust Toaster by -20', ?, 'Old Staff', ?, 'Old Manager', now() + interval '3 minutes', now())", toaster, staff, manager);
+        Long directTwin = movement(s, toaster, -20, 60, "now() + interval '3 minutes 2 seconds'");
+        jdbc.update("insert into " + s + "audit_logs (actor_id, actor_name, action, entity_type, entity_id, details, created_datetime)"
+                + " values (?, 'Other Staff', 'stock.adjust', 'Product', ?, 'Toaster -20 (now 60): Dropped',"
+                + " now() + interval '3 minutes 2 seconds')", other, toaster);
         // An adjustment the system made leaves no trace and keeps no author
         Long untraced = movement(s, product, -1, 75, "now() + interval '2 minutes'");
         try {
@@ -443,6 +457,9 @@ class PostgresIntegrationTests {
             assertThat(column(s + "stock_movements", "created_by", direct)).isEqualTo(String.valueOf(staff));
             assertThat(column(s + "stock_movements", "created_by", approved)).isEqualTo(String.valueOf(staff));
             assertThat(column(s + "stock_movements", "created_by", untraced)).isNull();
+            // Two movements fit the approved request: it is not used, each falls back to its own audit entry
+            assertThat(column(s + "stock_movements", "created_by", directTwin)).isEqualTo(String.valueOf(other));
+            assertThat(column(s + "stock_movements", "created_by", approvedTwin)).isNull();
         } finally {
             jdbc.execute("drop schema backfill cascade");
         }

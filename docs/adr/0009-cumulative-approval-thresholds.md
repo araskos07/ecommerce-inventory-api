@@ -47,7 +47,8 @@ page.
   Existing rows are backfilled in the same migration where the author can be derived: a purchase from the
   requester of its approval request (so every purchase still waiting counts) or from its `purchase.create`
   audit entry; an adjustment from the approved request applied within seconds of it with the same change, or
-  from its `stock.adjust` audit entry with the same change and resulting quantity.
+  from its `stock.adjust` audit entry with the same change and resulting quantity, each only when the match
+  is one to one (an ambiguous match leaves the row without an author rather than blaming someone else).
   `V12_1__Backfill_supplier_keys` (a Java migration, because the key uses the application's normalisation)
   fills the supplier key of every existing purchase. Rows without such a trace (made by the system) keep no
   author and are not counted; waiting adjustment requests always counted, since they carry their requester.
